@@ -297,7 +297,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Temas e cores",true){palettes.forEachIndexed{i,p->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(paletteIndex==i,{paletteIndex=i;save()});Box(Modifier.size(16.dp).background(Color(p.accent)));Spacer(Modifier.width(8.dp));Text(p.name)}}}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.3.0 DEV · Projetos locais");Text("EFG Tune e DSP em tempo real em desenvolvimento.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.3.1 DEV · Projetos locais");Text("EFG Tune e DSP em tempo real em desenvolvimento.")}
       }
      }
      HorizontalDivider();Text(status,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(vertical=3.dp))
