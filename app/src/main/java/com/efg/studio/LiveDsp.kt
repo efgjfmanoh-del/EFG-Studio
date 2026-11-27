@@ -19,6 +19,13 @@ object LiveDsp {
   private val audible=BooleanArray(ids.size)
   private var initialized=false
   fun gainReduction(lane:String,slot:String):Float{val i=ids.indexOf(lane);return if(i<0)0f else chains[i].reductionDb(slot)}
+  private var tapId=""
+  var requestedTap=""
+  private val tapInL=FloatArray(block);private val tapInR=FloatArray(block);private val tapOutL=FloatArray(block);private val tapOutR=FloatArray(block)
+  fun copyStereoTap(id:String,preL:FloatArray,preR:FloatArray,postL:FloatArray,postR:FloatArray,offset:Int,n:Int):Boolean{
+   if(id!=tapId||id.isEmpty())return false
+   tapInL.copyInto(preL,offset,0,n);tapInR.copyInto(preR,offset,0,n);tapOutL.copyInto(postL,offset,0,n);tapOutR.copyInto(postR,offset,0,n);return true
+  }
   fun copyTap(id:String,dest:FloatArray,offset:Int,n:Int):Boolean{
    val i=ids.indexOf(id);if(i<0)return false
    for(j in 0 until n)dest[offset+j]=(left[i][j]+right[i][j])*.5f
@@ -27,6 +34,7 @@ object LiveDsp {
   fun render(inputL:Array<FloatArray>,inputR:Array<FloatArray>,frames:Int,snapshot:Snapshot,micIndex:Int,monitor:Boolean,out:ShortArray):Float{
    require(frames in 1..block && out.size>=frames*2)
    for(i in ids.indices){controls[i]=snapshot.channels[ids[i]]?:Control(muted=true);sources[i]=ids.indexOf(controls[i].source)}
+   tapId=requestedTap.takeIf{it in ids}.orEmpty()
    val hasSolo=controls.any{it.solo&&!it.muted}
    for(i in ids.indices){
     val c=controls[i];audible[i]=!c.muted&&(!hasSolo||c.solo)
@@ -35,7 +43,10 @@ object LiveDsp {
     val gr=if(audible[i])gain*min(1f,1+pan)else 0f
     val fromL=if(initialized)previousL[i]else gl;val fromR=if(initialized)previousR[i]else gr
     inputL[i].copyInto(left[i],0,0,frames);inputR[i].copyInto(right[i],0,0,frames)
+    val tap=ids[i]==tapId
+    if(tap){left[i].copyInto(tapInL,0,0,frames);right[i].copyInto(tapInR,0,0,frames)}
     chains[i].process(c.inserts?:Inserts.legacy(c.hp,c.drive),left[i],right[i],frames)
+    if(tap){left[i].copyInto(tapOutL,0,0,frames);right[i].copyInto(tapOutR,0,0,frames)}
     for(j in 0 until frames){val t=(j+1f)/frames
      left[i][j]*=fromL+(gl-fromL)*t;right[i][j]*=fromR+(gr-fromR)*t
     }

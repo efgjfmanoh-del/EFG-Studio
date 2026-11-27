@@ -1,7 +1,7 @@
 name: Android preview
 on:
   push:
-    branches: [main, 'dev/live-audio']
+    branches: [main, 'dev/live-audio', 'dev/eq-professional']
   workflow_dispatch:
     inputs:
       publish_qa:

@@ -25,6 +25,7 @@ object FxAnalysis {
   fun low(h:Double):C{val p=exp(-2*PI*h/48000);return C(1-p,0.0)/(one-z*p)}
   fun gain(v:Float)=10.0.pow(v/20.0)
   return when(s.kind){
+   Inserts.Kind.MULTI_EQ->MultiEq.response(s.bands,hz)
    Inserts.Kind.PARAMETRIC->{val b=bell(s.a,s.b,s.c);((C(b.b0,0.0)+z*b.b1+z*z*b.b2)/(one+z*b.a1+z*z*b.a2)).db()}
    Inserts.Kind.FILTER->{val p=exp(-2*PI*s.a.coerceIn(20f,500f)/48000);((one-z)*p/(one-z*p)).db()}
    Inserts.Kind.EQ->{val l=low(250.0);val h=low(3000.0);(l*gain(s.a)+(h-l)*gain(s.b)+(one-h)*gain(s.c)).db()}
