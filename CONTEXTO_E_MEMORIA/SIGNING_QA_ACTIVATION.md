@@ -1,0 +1,2 @@
+# Ativação QA
+Criador confirmou cadastro do Secret. Certificado do pacote local conferido: SHA-256 0df714f507724b56c7b07df23f47bb16a24e46195a7920c3a4dc6fb40f936ccf, RSA 3072. Compilação release separada do passo com segredos, publicação QA serializada. Primeira publicação autorizada pelo criador; validação do Secret no runner e release ainda pendentes. Não publicar versão oficial. Teste de atualização física pendente.

@@ -68,6 +68,9 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    concurrency:
+      group: efg-studio-signed-qa
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -78,7 +81,9 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: bash automation/prepare-android-sdk.sh
-      - name: Build signed candidate
+      - name: Build unsigned release without signing secrets
+        run: gradle :app:assembleRelease :app:lintRelease --no-daemon
+      - name: Sign verified release candidate
         env:
           SIGNING_BUNDLE: ${{ secrets.EFG_STUDIO_SIGNING_BUNDLE }}
           EXPECTED_CERT: 0df714f507724b56c7b07df23f47bb16a24e46195a7920c3a4dc6fb40f936ccf
@@ -93,7 +98,6 @@ jobs:
           export STORE_PASSWORD KEY_PASSWORD KEY_ALIAS
           echo "::add-mask::$STORE_PASSWORD"
           echo "::add-mask::$KEY_PASSWORD"
-          gradle :app:assembleRelease :app:lintRelease --no-daemon
           tools="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p signed
           "$tools/zipalign" -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
