@@ -56,7 +56,8 @@ import java.util.UUID
    slot.bands.forEachIndexed{i,b->val at=Offset(x(b.hz.toDouble()),y(if(MultiEq.gainType(b.type))b.gain.toDouble()else 0.0));val col=colors[i%colors.size].copy(alpha=if(b.enabled)1f else .4f);drawCircle(col,if(b.id==active?.id)9.dp.toPx()else 6.dp.toPx(),at);if(b.id==active?.id)drawCircle(c.onPrimary,3.dp.toPx(),at)}
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){listOf("20 Hz","100","1k","10k","20k").forEach{Text(it,fontSize=10.sp)}}
-  Text("Cinza: entrada · cor do tema: saída · espectro −90 a 0 dBFS",fontSize=10.sp,color=c.onSurfaceVariant)
+  SpectrumLegend(pre!=null&&post!=null)
+  Text("Curva ±18 dB · espectro −90 a 0 dBFS",fontSize=10.sp,color=c.onSurfaceVariant)
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
    TextButton(onClick={val b=MultiEq.Band(UUID.randomUUID().toString());selected=b.id;change(slot.bands+b)},enabled=enabled&&slot.bands.size<MultiEq.MAX_BANDS){Text("+ Banda")}
    TextButton(onClick={if(active!=null){val n=slot.bands.filterNot{it.id==active.id};selected=n.firstOrNull()?.id.orEmpty();change(n)}},enabled=enabled&&active!=null){Text("Remover")}

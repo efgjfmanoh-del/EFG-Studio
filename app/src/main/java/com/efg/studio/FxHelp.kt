@@ -1,5 +1,7 @@
 package com.efg.studio
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,7 +45,7 @@ object FxHelp {
 @Composable fun HelpDot(label:String,description:String=FxHelp.text(label)){
  var show by remember{mutableStateOf(false)}
  Box(Modifier.size(28.dp).semantics{contentDescription="Ajuda: $label"}.clickable{show=true},contentAlignment=Alignment.Center){
-  Text("?",fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
+  Box(Modifier.size(17.dp).border(1.dp,MaterialTheme.colorScheme.outline,CircleShape),contentAlignment=Alignment.Center){Text("?",fontSize=11.sp,color=MaterialTheme.colorScheme.primary)}
  }
  if(show)AlertDialog(onDismissRequest={show=false},title={Text(label)},text={Text(description)},confirmButton={TextButton(onClick={show=false}){Text("Entendi")}})
 }

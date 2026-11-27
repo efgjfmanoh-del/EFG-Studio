@@ -23,6 +23,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
 
 @Composable fun MixerMark(){
  val tint=MaterialTheme.colorScheme.primary
@@ -48,6 +50,7 @@ import kotlin.math.*
  val c=MaterialTheme.colorScheme
  val current by rememberUpdatedState(value);val callback by rememberUpdatedState(onChange)
  val pan=value.coerceIn(-1f,1f)
+ val view=LocalView.current;val haptics by rememberUpdatedState(LocalKnobHaptics.current)
  val label=if(abs(pan)<.01f)"C" else (if(pan<0)"L " else "R ")+(abs(pan)*100).roundToInt()
  Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.width(76.dp)){
   Row(verticalAlignment=Alignment.CenterVertically){
@@ -57,18 +60,11 @@ import kotlin.math.*
     progressBarRangeInfo=ProgressBarRangeInfo(pan,-1f..1f)
     if(enabled)setProgress{callback(it.coerceIn(-1f,1f));true}
    }.pointerInput(enabled){
-    if(enabled){var acc=0f;detectDragGestures(onDragStart={acc=current}){p,d->
-     p.consume();acc=(acc+(d.x-d.y)/size.width.coerceAtLeast(1)).coerceIn(-1f,1f);callback(if(abs(acc)<.025f)0f else acc)
+    if(enabled){var acc=0f;var tick=0;detectDragGestures(onDragStart={acc=current;tick=AnalogKnobMath.detent((acc+1)/2)}){p,d->
+     p.consume();acc=(acc+(d.x-d.y)/size.width.coerceAtLeast(1)).coerceIn(-1f,1f);val next=AnalogKnobMath.detent((acc+1)/2);if(next!=tick){if(haptics)view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);tick=next};callback(if(abs(acc)<.025f)0f else acc)
     }}
    }){
-    val mid=Offset(size.width/2,size.height/2);val r=size.minDimension*.5f-5.dp.toPx()
-    drawCircle(c.background,r-2.dp.toPx())
-    drawArc(c.outline,135f,270f,false,Offset(mid.x-r,mid.y-r),Size(r*2,r*2),style=Stroke(2.dp.toPx(),cap=StrokeCap.Round))
-    val angle=270f+pan*135f
-    drawArc(color,min(270f,angle),abs(angle-270f),false,Offset(mid.x-r,mid.y-r),Size(r*2,r*2),style=Stroke(3.dp.toPx(),cap=StrokeCap.Round))
-    val t=angle*PI/180
-    drawLine(c.onSurface,mid,Offset(mid.x+cos(t).toFloat()*r*.77f,mid.y+sin(t).toFloat()*r*.77f),2.dp.toPx(),StrokeCap.Round)
-    drawCircle(c.onSurface,1.5.dp.toPx(),Offset(mid.x,mid.y-r))
+    drawAnalogKnob((pan+1f)/2f,color,enabled,centered=true)
    }
    Text("R",fontSize=10.sp,color=c.onSurfaceVariant)
   }
@@ -88,7 +84,7 @@ import kotlin.math.*
      Text(index.toString(),fontSize=11.sp,color=color,fontWeight=FontWeight.Bold);Spacer(Modifier.width(5.dp))
      Text(name,maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=12.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Normal,color=if(selected)color else c.onSurface)
     }
-    TextButton(onClick=onFx,contentPadding=PaddingValues(horizontal=4.dp),modifier=Modifier.widthIn(min=42.dp)){Text(if(fxCount==0)"+FX" else "FX $fxCount",fontSize=11.sp)}
+    OutlinedButton(onClick=onFx,contentPadding=PaddingValues(horizontal=4.dp),modifier=Modifier.widthIn(min=42.dp),shape=RoundedCornerShape(6.dp)){Text(if(fxCount==0)"+FX" else "FX $fxCount",fontSize=11.sp)}
     MixLetter("M","Mute",muted,enabled,Color(0xFFFFC66D),onMute)
     MixLetter("S","Solo",solo,enabled,c.primary,onSolo)
     Box{

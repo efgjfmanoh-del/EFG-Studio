@@ -46,6 +46,7 @@ import kotlin.math.*
 class MainActivity:ComponentActivity(){
  private var paletteIndex by mutableIntStateOf(0)
  private var motion by mutableStateOf("Suave")
+ private var knobHaptics by mutableStateOf(true)
  private data class Palette(val name:String,val bg:Long,val card:Long,val line:Long,val fg:Long,val muted:Long,val accent:Long,val onAccent:Long)
  private val palettes=listOf(
   Palette("Godot Solarized",0xFF0B2530,0xFF103343,0xFF1D4A5E,0xFFE6EFF4,0xFF8FB0C0,0xFF4FB0D8,0xFF000000),
@@ -228,7 +229,7 @@ class MainActivity:ComponentActivity(){
  }
  private fun prepareRecord(){startLive(target)}
  override fun onCreate(savedInstanceState:Bundle?){
-  super.onCreate(savedInstanceState);refreshDevices();audioManager.registerAudioDeviceCallback(deviceCallback,Handler(Looper.getMainLooper()));paletteIndex=prefs.getInt("theme",0).coerceIn(palettes.indices);motion=prefs.getString("motion","Suave")?:"Suave";loadProjects();load()
+  super.onCreate(savedInstanceState);refreshDevices();audioManager.registerAudioDeviceCallback(deviceCallback,Handler(Looper.getMainLooper()));paletteIndex=prefs.getInt("theme",0).coerceIn(palettes.indices);motion=prefs.getString("motion","Suave")?:"Suave";knobHaptics=prefs.getBoolean("knobHaptics",true);loadProjects();load()
   updates=UpdateCenter(this){label->updateLabel=label}
   setContent {
    val p=palettes[paletteIndex]
@@ -244,7 +245,7 @@ class MainActivity:ComponentActivity(){
     outline=Color(brand.line),outlineVariant=Color(brand.line),inverseSurface=Color(brand.text),inverseOnSurface=Color(brand.deep),inversePrimary=Color(brand.container))
     else if(paletteIndex==4) lightColorScheme(primary=Color(p.accent),onPrimary=Color(p.onAccent),background=Color(p.bg),surface=Color(p.card),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),onSurfaceVariant=Color(p.muted))
     else darkColorScheme(primary=Color(p.accent),onPrimary=Color(p.onAccent),background=Color(p.bg),surface=Color(p.card),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),onSurfaceVariant=Color(p.muted))
-   MaterialTheme(colorScheme=scheme){ CompositionLocalProvider(LocalContentColor provides scheme.onSurface){ Studio() } }
+   MaterialTheme(colorScheme=scheme){ CompositionLocalProvider(LocalContentColor provides scheme.onSurface,LocalKnobHaptics provides knobHaptics){ Studio() } }
   }
  }
 
@@ -280,7 +281,7 @@ class MainActivity:ComponentActivity(){
   var fx by remember{mutableStateOf("")}
   var fxFrom by remember{mutableStateOf("Estúdio")}
   var addFx by remember{mutableStateOf(false)}
-  var meterSlot by remember{mutableStateOf("")}
+  var meterSlot by remember(fx){mutableStateOf("")}
   var fxCategory by remember{mutableStateOf("Equalizadores")}
   var spectrum by remember{mutableStateOf<FloatArray?>(null)}
   var inputSpectrum by remember{mutableStateOf<FloatArray?>(null)}
@@ -304,14 +305,19 @@ class MainActivity:ComponentActivity(){
     finally{session.analysisLane="";session.analysisSlot=""}
    }
   }
+  var dismissedStatus by remember(status){mutableStateOf(false)}
   val active=lanes.firstOrNull{it.id==selected}
   val pages=listOf("Estúdio","Letra","Projeto")
-  val menuPages=pages+listOf("Projetos","Master","Personalizar")
+  val menuGroups=listOf("Sessão" to listOf("Estúdio","Letra","Projeto","Projetos"),"Produção" to listOf("Master"),"Aplicativo" to listOf("Personalizar","Atualizações"))
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground){
    Box(Modifier.fillMaxSize()){
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=10.dp)){
      Row(Modifier.height(50.dp),verticalAlignment=Alignment.CenterVertically){
-      Box{TextButton(onClick={menu=true}){Text("☰",fontSize=20.sp)};DropdownMenu(menu,{menu=false}){menuPages.forEach{p->DropdownMenuItem(text={Text(p)},onClick={page=p;menu=false})}}}
+      Box{TextButton(onClick={menu=true}){Text("☰",fontSize=20.sp)};DropdownMenu(menu,{menu=false}){menuGroups.forEachIndexed{i,(group,entries)->
+       if(i>0)HorizontalDivider()
+       Text(group,modifier=Modifier.padding(horizontal=14.dp,vertical=6.dp),fontSize=11.sp,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
+       entries.forEach{p->DropdownMenuItem(text={Text(if(p=="Projetos")"Biblioteca de projetos" else if(p=="Master")"Masterização" else p)},onClick={menu=false;if(p=="Atualizações"){if(idle)updates.show()else status="Finalize a sessão de áudio antes de atualizar."}else page=p})}
+      }}}
       Brand();Spacer(Modifier.weight(1f));TextButton(onClick={updates.show()},enabled=idle){Text(if(updateLabel.startsWith("Nova")||updateLabel.startsWith("Atualização pronta"))"↓ •" else "↓",fontSize=20.sp)};TextButton(onClick={page="Projeto"}){Text("⚙",fontSize=20.sp)}
      }
      Row(Modifier.fillMaxWidth().padding(vertical=4.dp).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(8.dp)),horizontalArrangement=Arrangement.spacedBy(3.dp)){pages.forEach{p->
@@ -403,10 +409,10 @@ class MainActivity:ComponentActivity(){
        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={page=fxFrom}){Text("← Voltar")};Text(lane?.name?:"Pista",fontWeight=FontWeight.Bold);Spacer(Modifier.weight(1f))}
         if(lane!=null){
-         Text("INSERTS DA PISTA · "+slots(lane).size+"/12",fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
+         StudioSectionLabel("Cadeia de efeitos",slots(lane).size.toString()+"/12")
          Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={meterSlot=""}){Text(if(meterSlot.isEmpty())"✓ Medir pista" else "Medir pista")};HelpDot("Análise","Selecione Analisar no plugin para medir apenas a entrada e saída dele. Medir pista mostra toda a cadeia.")}
-         StereoSignalMeters(preLevel,postLevel,if(meterSlot.isEmpty())"pista · pré/pós cadeia" else "plugin selecionado")
-         slots(lane).forEachIndexed{i,s->key(s.id){Disclosure((i+1).toString()+". "+s.kind.label+(if(s.enabled)"" else " · bypass"),true){
+         Disclosure("Análise de sinal",true){StereoSignalMeters(preLevel,postLevel,if(meterSlot.isEmpty())"pista · pré/pós cadeia" else "plugin selecionado");if(meterSlot.isEmpty())SpectrumPanel(inputSpectrum,spectrum,"Cadeia completa · entrada / saída")}
+         slots(lane).forEachIndexed{i,s->key(s.id){Disclosure((i+1).toString()+". "+s.kind.label+(if(s.enabled)"" else " · bypass"),i==0){
           Row(verticalAlignment=Alignment.CenterVertically){Switch(s.enabled,{v->editSlot(lane.id,s.id){it.copy(enabled=v)}},enabled=canMix);TextButton(onClick={editSlots(lane.id){all->all.toMutableList().also{java.util.Collections.swap(it,i,i-1)}}},enabled=canMix&&i>0){Text("↑")};TextButton(onClick={editSlots(lane.id){all->all.toMutableList().also{java.util.Collections.swap(it,i,i+1)}}},enabled=canMix&&i<slots(lane).lastIndex){Text("↓")};TextButton(onClick={editSlots(lane.id){all->all.filterNot{it.id==s.id}}},enabled=canMix){Text("Remover")}}
           val analyzing=meterSlot==s.id
           val pre=if(analyzing)inputSpectrum else null;val post=if(analyzing)spectrum else null
@@ -435,11 +441,12 @@ class MainActivity:ComponentActivity(){
            Inserts.Kind.DRIVE->FxSlider("Drive",s.a,0f..1f,"",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
           }
          }}}
+         StudioSectionLabel("Biblioteca de plugins","${Inserts.Kind.values().size} efeitos")
          OutlinedButton(onClick={addFx=!addFx},enabled=canMix&&slots(lane).size<12,modifier=Modifier.fillMaxWidth()){Text(if(addFx)"− Fechar biblioteca" else "+ Adicionar efeito")}
          if(addFx){
           Inserts.Kind.values().groupBy{it.category}.forEach{(category,kinds)->
            Card(Modifier.fillMaxWidth()){Column(Modifier.padding(4.dp)){
-            TextButton(onClick={fxCategory=if(fxCategory==category)"" else category},modifier=Modifier.fillMaxWidth()){Text(category+if(fxCategory==category)"  ▾" else "  ›")}
+            TextButton(onClick={fxCategory=if(fxCategory==category)"" else category},modifier=Modifier.fillMaxWidth()){Text(category+" · "+kinds.size+if(fxCategory==category)"  ▾" else "  ›")}
             if(fxCategory==category)kinds.forEach{k->TextButton(onClick={editSlots(lane.id){it+Inserts.newSlot(UUID.randomUUID().toString(),k)};addFx=false},enabled=canMix&&slots(lane).size<12,modifier=Modifier.fillMaxWidth()){Text(k.label)}}
            }}
           }
@@ -493,6 +500,7 @@ class MainActivity:ComponentActivity(){
        }
       }
       else->Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){
+       StudioSectionLabel("Personalização","Identidade EFG")
        Disclosure("Temas e cores",true){palettes.forEachIndexed{i,p->
         Row(Modifier.fillMaxWidth().clickable{paletteIndex=i;save()},verticalAlignment=Alignment.CenterVertically){
          RadioButton(paletteIndex==i,{paletteIndex=i;save()});Column(Modifier.weight(1f).padding(vertical=6.dp)){
@@ -502,15 +510,16 @@ class MainActivity:ComponentActivity(){
          }
         }
        }}
+       Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.4.6 SOLARIZED · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.4.7 STUDIO REFINED · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={monitor=!monitor;live?.snapshot=liveSnapshot()}){Text(if(monitor)"Monitor ON" else "Monitor OFF",fontSize=11.sp)};Spacer(Modifier.weight(1f));Text(if(recording&&monitor&&!monitoring)"Use fones com fio/USB" else if(recording&&monitoring)"Monitor ativo" else "Offline",fontSize=10.sp,maxLines=2)}
      if(playing||recording){LinearProgressIndicator(progress={outputLevel.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth());if(recording)LinearProgressIndicator(progress={inputLevel.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth(),color=Color(0xFFE15C68));Text("XRuns saída: "+dropouts,fontSize=10.sp)}
-     HorizontalDivider();Text(status,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(vertical=3.dp))
-     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){
+     if(!dismissedStatus||busy||recording)StudioNotice(status,busy||recording){dismissedStatus=true}
+     Row(Modifier.fillMaxWidth().padding(vertical=4.dp).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(10.dp)).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(10.dp)),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){
       IconButton(onClick={page="Estúdio";mixOpen=!mixOpen}){Box(Modifier.background(if(mixOpen)MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,RoundedCornerShape(8.dp)).padding(8.dp)){MixerMark()}}
       TextButton(onClick={seekTo(0)},enabled=!busy&&!recording){Text("|◀")}
       Button(onClick={if(recording){stopPlayer();status="Finalizando…"}else requestRecord()},enabled=!busy,colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB83A49),contentColor=Color.White)){Text(if(recording)"■" else "● REC")}

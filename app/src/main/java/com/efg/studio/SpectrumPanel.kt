@@ -31,6 +31,7 @@ import kotlin.math.*
    trace(pre,Color(BrandThemes.SPECTRUM_INPUT));trace(post,c.primary,true)
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){listOf("20 Hz","100","1k","10k","20k").forEach{Text(it,fontSize=10.sp)}}
-  Text(if(pre==null||post==null)"Aguardando sinal" else "Cinza: entrada · cor do tema: saída · −90 a 0 dBFS",fontSize=10.sp,color=c.onSurfaceVariant)
+  SpectrumLegend(pre!=null&&post!=null)
+  Text("Espectro −90 a 0 dBFS · 2048 amostras",fontSize=10.sp,color=c.onSurfaceVariant)
  }
 }
