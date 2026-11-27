@@ -4,8 +4,8 @@ import kotlin.math.*
 
 /** Per-channel insert chain. Each instance owns its filter and envelope history. */
 object Inserts {
- enum class Kind(val label:String){FILTER("EFG Filter"),EQ("EFG EQ · 3 bandas"),PARAMETRIC("EFG EQ · Paramétrico"),COMP("EFG Compressor"),DRIVE("EFG Drive")}
- data class Slot(val id:String,val kind:Kind,val enabled:Boolean=true,val a:Float=0f,val b:Float=0f,val c:Float=0f,val attack:Float=5f,val release:Float=100f,val mix:Float=1f)
+ enum class Kind(val label:String){FILTER("EFG Filter"),EQ("EFG EQ · 3 bandas"),PARAMETRIC("EFG EQ · Paramétrico"),MULTI_EQ("EFG EQ Professional"),COMP("EFG Compressor"),DRIVE("EFG Drive")}
+ data class Slot(val id:String,val kind:Kind,val enabled:Boolean=true,val a:Float=0f,val b:Float=0f,val c:Float=0f,val attack:Float=5f,val release:Float=100f,val mix:Float=1f,val bands:List<MultiEq.Band> = emptyList())
  fun legacy(hp:Boolean,drive:Float):List<Slot> = buildList{
   if(hp)add(Slot("legacy-filter",Kind.FILTER,a=80f))
   if(drive>0f)add(Slot("legacy-drive",Kind.DRIVE,a=drive))
@@ -13,6 +13,7 @@ object Inserts {
  fun newSlot(id:String,kind:Kind)=when(kind){
   Kind.FILTER->Slot(id,kind,a=80f)
   Kind.EQ->Slot(id,kind)
+  Kind.MULTI_EQ->Slot(id,kind,bands=listOf(MultiEq.Band("band-1")))
   Kind.PARAMETRIC->Slot(id,kind,a=1000f,b=0f,c=1f)
   Kind.COMP->Slot(id,kind,a=-18f,b=3f,c=0f)
   Kind.DRIVE->Slot(id,kind,a=.25f)
@@ -21,6 +22,7 @@ object Inserts {
   private class State(val kind:Kind){
    val low=FloatArray(2);val high=FloatArray(2);val prior=FloatArray(2);val hp=FloatArray(2)
    var gain=1f
+   val multi=if(kind==Kind.MULTI_EQ)MultiEq.Processor() else null
    val z1=DoubleArray(2);val z2=DoubleArray(2)
   }
   private val states=HashMap<String,State>()
@@ -41,6 +43,7 @@ object Inserts {
       for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i];state.low[k]=lo*state.low[k]+(1-lo)*x;state.high[k]=hi*state.high[k]+(1-hi)*x
        buf[i]=state.low[k]*gl+(state.high[k]-state.low[k])*gm+(x-state.high[k])*gh}
      }
+     Kind.MULTI_EQ->state.multi!!.process(s.bands,left,right,n)
      Kind.PARAMETRIC->{val b=FxAnalysis.bell(s.a,s.b,s.c)
       for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i].toDouble();val y=b.b0*x+state.z1[k];state.z1[k]=b.b1*x-b.a1*y+state.z2[k];state.z2[k]=b.b2*x-b.a2*y;buf[i]=y.toFloat()}
      }

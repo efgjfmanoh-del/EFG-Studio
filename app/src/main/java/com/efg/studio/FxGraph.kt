@@ -24,7 +24,7 @@ import kotlin.math.*
   latest((20.0*1000.0.pow(x.toDouble())).toFloat(),18f-36f*y)
  }}else Modifier
  Column(Modifier.fillMaxWidth().background(c.background,RoundedCornerShape(8.dp)).padding(8.dp)){
-  Text(when(slot.kind){Inserts.Kind.COMP->"Curva estática · entrada / saída";Inserts.Kind.DRIVE->"Curva de saturação";else->"Resposta do filtro · espectro pós-pista"},fontSize=11.sp,color=c.onSurfaceVariant)
+  Text(when(slot.kind){Inserts.Kind.COMP->"Curva estática · entrada / saída";Inserts.Kind.DRIVE->"Curva de saturação";else->"Resposta do filtro · espectro pós-inserts"},fontSize=11.sp,color=c.onSurfaceVariant)
   Canvas(Modifier.fillMaxWidth().height(180.dp).then(drag)){
    val w=size.width;val h=size.height;val grid=c.outline.copy(alpha=.38f)
    fun xHz(hz:Double)=(ln(hz/20)/ln(1000.0)*w).toFloat()
@@ -60,7 +60,7 @@ import kotlin.math.*
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
    (if(frequency)listOf("20 Hz","100","1k","10k","20k")else if(slot.kind==Inserts.Kind.COMP)listOf("−60 dB","−30","0 dB")else listOf("−1","0","+1")).forEach{Text(it,fontSize=10.sp,color=c.onSurfaceVariant)}
   }
-  if(frequency)Text(if(spectrum==null)"Espectro: aguardando áudio da pista" else "FFT real · 2048 amostras · pós-fader",fontSize=10.sp,color=c.onSurfaceVariant)
+  if(frequency)Text(if(spectrum==null)"Espectro: aguardando áudio da pista" else "FFT real · 2048 amostras · pré-fader",fontSize=10.sp,color=c.onSurfaceVariant)
   if(bell)Text("Arraste o ponto para frequência e ganho. Q no controle abaixo.",fontSize=11.sp,color=accent)
  }
 }

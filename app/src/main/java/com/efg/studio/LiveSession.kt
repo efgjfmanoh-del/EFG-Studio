@@ -11,7 +11,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  private val take:File?,initial:LiveDsp.Snapshot,private val done:(Result)->Unit){
  data class Clip(val id:String,val file:File,val start:Int,val trimIn:Int,val trimOut:Int)
  data class Result(val frames:Int,val error:String?)
- data class AnalysisFrame(val lane:String,val pcm:FloatArray,val reduction:Map<String,Float>)
+ data class AnalysisFrame(val lane:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray,val reduction:Map<String,Float>)
  @Volatile var analysisLane=""
  @Volatile var analysisFrame:AnalysisFrame?=null;private set
  @Volatile var snapshot=initial
@@ -63,7 +63,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val dsp=LiveDsp.Mixer(ids,block)
    val left=Array(ids.size){FloatArray(block)};val right=Array(ids.size){FloatArray(block)}
    val raw=ByteArray(block*4);val rawMic=ByteArray(block*2);val mic=ShortArray(block);val mixed=ShortArray(block*2)
-   val tap=FloatArray(FxAnalysis.N);var tapOffset=0;var tapLane=""
+   val tap=FloatArray(FxAnalysis.N);val preL=FloatArray(tap.size);val preR=FloatArray(tap.size);val postL=FloatArray(tap.size);val postR=FloatArray(tap.size);var tapOffset=0;var tapLane=""
    var position=startFrame
    track.play()
    while(!stopping&&position<end){
@@ -87,12 +87,13 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     if(micIndex>=0)for(j in 0 until n){left[micIndex][j]=mic[j].toFloat();right[micIndex][j]=mic[j].toFloat()}
     val state=snapshot
     monitorActive=micIndex>=0&&state.monitor&&safeRoute(track)
+    dsp.requestedTap=analysisLane
     outputPeak=dsp.render(left,right,n,state,micIndex,monitorActive,mixed)
     val requested=analysisLane
     if(requested!=tapLane){tapLane=requested;tapOffset=0;analysisFrame=null}
     if(tapLane.isNotEmpty()){
      val takeCount=min(n,tap.size-tapOffset)
-     if(dsp.copyTap(tapLane,tap,tapOffset,takeCount)){tapOffset+=takeCount;if(tapOffset==tap.size){analysisFrame=AnalysisFrame(tapLane,tap.copyOf(),state.channels[tapLane]?.inserts.orEmpty().filter{it.kind==Inserts.Kind.COMP&&it.enabled}.associate{it.id to dsp.gainReduction(tapLane,it.id)});tapOffset=0}}
+     if(dsp.copyStereoTap(tapLane,preL,preR,postL,postR,tapOffset,takeCount)){tapOffset+=takeCount;if(tapOffset==tap.size){analysisFrame=AnalysisFrame(tapLane,preL.copyOf(),preR.copyOf(),postL.copyOf(),postR.copyOf(),state.channels[tapLane]?.inserts.orEmpty().filter{it.kind==Inserts.Kind.COMP&&it.enabled}.associate{it.id to dsp.gainReduction(tapLane,it.id)});tapOffset=0}}
     }
     var sent=0
     while(sent<n*2&&!stopping){val k=track.write(mixed,sent,n*2-sent,AudioTrack.WRITE_BLOCKING);check(k>0){"Saída interrompida: $k"};sent+=k}
