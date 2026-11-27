@@ -5,6 +5,7 @@ import android.os.Process
 import java.io.*
 import kotlin.math.*
 import kotlin.concurrent.thread
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Streaming prototype. Transport owns one worker; never reads Compose state from it. */
 class LiveSession(private val clips:List<Clip>,private val startFrame:Int,private val micId:String?,
@@ -18,6 +19,8 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var actualOutput:String?=null;private set
  @Volatile var snapshot=initial
  @Volatile private var stopping=false
+ private val seekRequest=AtomicInteger(-1)
+ fun seek(ms:Int){if(micId==null&&!stopping)seekRequest.set(ms.coerceIn(0,599999)*48)}
  @Volatile var positionMs=startFrame/48;private set
  @Volatile var inputPeak=0f;private set
  @Volatile var outputPeak=0f;private set
@@ -64,14 +67,17 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     val file=RandomAccessFile(requireNotNull(take),"rw");dry=file;file.setLength(0);Wav.header(file,1,0)
     rec.startRecording();check(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING){"Microfone não iniciou"}
    }
-   val dsp=LiveDsp.Mixer(ids,block)
+   var dsp=LiveDsp.Mixer(ids,block)
    val left=Array(ids.size){FloatArray(block)};val right=Array(ids.size){FloatArray(block)}
    val raw=ByteArray(block*4);val rawMic=ByteArray(block*2);val mic=ShortArray(block);val mixed=ShortArray(block*2)
    val tap=FloatArray(FxAnalysis.N);val preL=FloatArray(tap.size);val preR=FloatArray(tap.size);val postL=FloatArray(tap.size);val postR=FloatArray(tap.size);var tapOffset=0;var tapLane=""
-   var position=startFrame
+   var position=startFrame;var origin=startFrame
    track.play()
    var routeChecks=0;var inputChecks=0
-   while(!stopping&&position<end){
+   while(!stopping){
+    val seek=seekRequest.getAndSet(-1)
+    if(seek>=0&&micId==null){track.pause();track.flush();position=seek.coerceIn(0,(end-1).coerceAtLeast(0));origin=position;positionMs=position/48;dsp=LiveDsp.Mixer(ids,block);tapOffset=0;analysisFrame=null;track.play()}
+    if(position>=end)break
     var n=min(block,end-position)
     val rec=input
     if(rec!=null){
@@ -112,7 +118,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     position+=n;positionMs=position/48;underruns=track.underrunCount
    }
    // Let queued playback finish on natural completion, not on user stop.
-   if(!stopping&&micId==null){val remaining=(position-startFrame)-track.playbackHeadPosition.toLong()
+   if(!stopping&&micId==null){val remaining=(position-origin)-track.playbackHeadPosition.toLong()
     if(remaining>0)Thread.sleep(min(150L,remaining*1000/48000))}
   }catch(e:Exception){error=e.message?:e.javaClass.simpleName}
   finally{

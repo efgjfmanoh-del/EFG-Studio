@@ -4,7 +4,7 @@ import kotlin.math.*
 
 /** Per-channel insert chain. Each instance owns its filter and envelope history. */
 object Inserts {
- enum class Kind(val label:String){FILTER("EFG Filter"),EQ("EFG EQ · 3 bandas"),PARAMETRIC("EFG EQ · Paramétrico"),MULTI_EQ("EFG EQ Professional"),COMP("EFG Compressor"),DRIVE("EFG Drive")}
+ enum class Kind(val label:String,val category:String){FILTER("EFG Filter","Equalizadores"),EQ("EFG EQ · 3 bandas","Equalizadores"),PARAMETRIC("EFG EQ · Paramétrico","Equalizadores"),MULTI_EQ("EFG EQ Professional","Equalizadores"),COMP("EFG Compressor","Compressores"),DRIVE("EFG Drive","Saturação")}
  data class Slot(val id:String,val kind:Kind,val enabled:Boolean=true,val a:Float=0f,val b:Float=0f,val c:Float=0f,val attack:Float=5f,val release:Float=100f,val mix:Float=1f,val bands:List<MultiEq.Band> = emptyList())
  fun legacy(hp:Boolean,drive:Float):List<Slot> = buildList{
   if(hp)add(Slot("legacy-filter",Kind.FILTER,a=80f))
@@ -13,7 +13,7 @@ object Inserts {
  fun newSlot(id:String,kind:Kind)=when(kind){
   Kind.FILTER->Slot(id,kind,a=80f)
   Kind.EQ->Slot(id,kind)
-  Kind.MULTI_EQ->Slot(id,kind,bands=listOf(MultiEq.Band("band-1")))
+  Kind.MULTI_EQ->Slot(id,kind,bands=MultiEq.defaultBands())
   Kind.PARAMETRIC->Slot(id,kind,a=1000f,b=0f,c=1f)
   Kind.COMP->Slot(id,kind,a=-18f,b=3f,c=0f)
   Kind.DRIVE->Slot(id,kind,a=.25f)

@@ -6,6 +6,8 @@ object MultiEq {
  enum class Type(val label:String){BELL("Bell"),LOW_SHELF("Low shelf"),HIGH_SHELF("High shelf"),HIGH_PASS("High pass"),LOW_PASS("Low pass"),NOTCH("Notch")}
  data class Band(val id:String,val type:Type=Type.BELL,val hz:Float=1000f,val gain:Float=0f,val q:Float=1f,val enabled:Boolean=true)
  const val MAX_BANDS=24
+ fun defaultBands()=listOf(Band("low",Type.LOW_SHELF,80f),Band("mid",Type.BELL,1000f),Band("high",Type.HIGH_SHELF,10000f))
+ fun gainType(t:Type)=t==Type.BELL||t==Type.LOW_SHELF||t==Type.HIGH_SHELF
  fun coefficients(b:Band):FxAnalysis.Biquad {
   if(!b.enabled)return FxAnalysis.Biquad(1.0,0.0,0.0,0.0,0.0)
   val w=2*PI*b.hz.coerceIn(20f,20000f)/48000.0;val c=cos(w);val s=sin(w);val alpha=s/(2*b.q.coerceIn(.1f,12f));val amp=10.0.pow(b.gain.coerceIn(-18f,18f)/40.0)

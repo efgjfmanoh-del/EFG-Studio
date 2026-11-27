@@ -77,7 +77,7 @@ class MainActivity:ComponentActivity(){
  private var actualOut by mutableStateOf<String?>(null)
  private val audioManager by lazy{getSystemService(AudioManager::class.java)}
  private var audioDevices by mutableStateOf<List<AudioDeviceInfo>>(emptyList())
- private fun refreshDevices(){audioDevices=audioManager.getDevices(AudioManager.GET_DEVICES_ALL).toList()}
+ private fun refreshDevices(){audioDevices=(AudioRoutes.devices(audioManager,true)+AudioRoutes.devices(audioManager,false)).distinctBy{it.id}}
  private val deviceCallback=object:AudioDeviceCallback(){
   override fun onAudioDevicesAdded(addedDevices:Array<out AudioDeviceInfo>){refreshDevices()}
   override fun onAudioDevicesRemoved(removedDevices:Array<out AudioDeviceInfo>){refreshDevices()}
@@ -161,7 +161,9 @@ class MainActivity:ComponentActivity(){
   val second=l.copy(id=UUID.randomUUID().toString(),name=l.name+" · B",start=l.start+cut,trimIn=l.trimIn+cut)
   change(l.id){it.copy(trimOut=it.trimOut+length(l)-cut)};lanes.add(second);selected=second.id;save()
  }
- private fun stopPlayer(){live?.stop()}
+ private var recordAfterStop:Int?=null
+ private fun stopPlayer(){recordAfterStop=null;live?.stop()}
+ private fun seekTo(ms:Int){if(recording||busy)return;val at=ms.coerceIn(0,599999);if(playing){live?.seek(at);cursor=at}else cursor=at}
  private fun startLive(micId:String?){
   if(!idle)return
   val at=cursor.coerceIn(0,599000)
@@ -181,7 +183,9 @@ class MainActivity:ComponentActivity(){
    runOnUiThread{
     live=null;playing=false;recording=false;monitoring=false;inputLevel=0f;outputLevel=0f
     if(micId!=null&&result.frames>0&&projectId==activeProject)change(micId){it.copy(file=filename,frames=result.frames,peaks=peaks,start=TakeTiming.correctedStart(at*48,result.frames,offset))}
+    val pending=recordAfterStop;recordAfterStop=null
     if(!closed)status=if(result.error!=null)"Áudio: "+result.error+(if(result.frames>0)" · take parcial salvo" else "")else if(micId!=null)"Take salvo." else "Reprodução encerrada."
+    if(!closed&&pending!=null&&result.error==null&&projectId==activeProject){cursor=pending;requestRecord()}
    }
   }
   live=session;session.start()
@@ -200,6 +204,7 @@ class MainActivity:ComponentActivity(){
  }
  private val perm=registerForActivityResult(ActivityResultContracts.RequestPermission()){if(it)prepareRecord()else status="Microfone não autorizado."}
  private fun requestRecord(){
+  if(playing&&!busy){if(recordAfterStop==null){recordAfterStop=cursor;status="Preparando gravação…";live?.stop()};return}
   if(!idle)return
   if(lanes.none{it.id==selected}||lanes.firstOrNull{it.id==selected}?.frames!=0){if(lanes.size>=32){status="Limite de 32 pistas.";return};add("Voz "+(lanes.size+1))}
   target=selected
@@ -247,6 +252,7 @@ class MainActivity:ComponentActivity(){
   var fx by remember{mutableStateOf("")}
   var fxFrom by remember{mutableStateOf("Estúdio")}
   var addFx by remember{mutableStateOf(false)}
+  var fxCategory by remember{mutableStateOf("Equalizadores")}
   var spectrum by remember{mutableStateOf<FloatArray?>(null)}
   var inputSpectrum by remember{mutableStateOf<FloatArray?>(null)}
   var preLevel by remember{mutableStateOf<SignalMeter.Level?>(null)}
@@ -286,7 +292,7 @@ class MainActivity:ComponentActivity(){
        val total=duration();val visible=(total/zoom).toInt().coerceAtLeast(1000);val window=(cursor-visible/2).coerceIn(0,(total-visible).coerceAtLeast(0))
        val gestureWindow by rememberUpdatedState(window);val gestureVisible by rememberUpdatedState(visible)
        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(clock(cursor),fontWeight=FontWeight.Bold);Spacer(Modifier.weight(1f));Text(projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",fontSize=12.sp,maxLines=1)}
-       Slider(value=cursor.toFloat(),onValueChange={cursor=it.toInt()},valueRange=0f..total.toFloat(),enabled=idle)
+       Slider(value=cursor.toFloat(),onValueChange={seekTo(it.toInt())},valueRange=0f..total.toFloat(),enabled=!busy&&!recording)
        Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={zoom=(zoom/1.5f).coerceAtLeast(1f)}){Text("−")};Text("Zoom "+String.format(java.util.Locale.ROOT,"%.1f×",zoom),fontSize=12.sp);TextButton(onClick={zoom=(zoom*1.5f).coerceAtMost(12f)}){Text("+")};Spacer(Modifier.weight(1f));Text("Pinça na régua",fontSize=10.sp)}
        Row(Modifier.fillMaxWidth().padding(start=76.dp).pointerInput(Unit){detectTransformGestures{_,_,z,_->zoom=(zoom*z).coerceIn(1f,12f)}},horizontalArrangement=Arrangement.SpaceBetween){for(i in 0..4)Text(clock(window+visible*i/4),fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
@@ -351,7 +357,7 @@ class MainActivity:ComponentActivity(){
          StereoSignalMeters(preLevel,postLevel)
          slots(lane).forEachIndexed{i,s->key(s.id){Disclosure((i+1).toString()+". "+s.kind.label+(if(s.enabled)"" else " · bypass"),true){
           Row(verticalAlignment=Alignment.CenterVertically){Switch(s.enabled,{v->editSlot(lane.id,s.id){it.copy(enabled=v)}},enabled=canMix);TextButton(onClick={editSlots(lane.id){all->all.toMutableList().also{java.util.Collections.swap(it,i,i-1)}}},enabled=canMix&&i>0){Text("↑")};TextButton(onClick={editSlots(lane.id){all->all.toMutableList().also{java.util.Collections.swap(it,i,i+1)}}},enabled=canMix&&i<slots(lane).lastIndex){Text("↓")};TextButton(onClick={editSlots(lane.id){all->all.filterNot{it.id==s.id}}},enabled=canMix){Text("Remover")}}
-          if(s.kind!=Inserts.Kind.MULTI_EQ)FxGraph(s,spectrum,canMix&&s.enabled){f,g->editSlot(lane.id,s.id){it.copy(a=f,b=g)}}
+          if(s.kind!=Inserts.Kind.MULTI_EQ){FxGraph(s,spectrum,canMix&&s.enabled){f,g->editSlot(lane.id,s.id){it.copy(a=f,b=g)}};if(s.kind==Inserts.Kind.COMP||s.kind==Inserts.Kind.DRIVE)SpectrumPanel(inputSpectrum,spectrum)}
           when(s.kind){
            Inserts.Kind.MULTI_EQ->MultiEqPanel(s,inputSpectrum,spectrum,canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(bands=v.take(MultiEq.MAX_BANDS))}}
            Inserts.Kind.FILTER->FxSlider("Corte",s.a,20f..500f,"Hz",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
@@ -373,7 +379,15 @@ class MainActivity:ComponentActivity(){
            Inserts.Kind.DRIVE->FxSlider("Drive",s.a,0f..1f,"",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
           }
          }}}
-         Box{OutlinedButton(onClick={addFx=true},enabled=canMix&&slots(lane).size<12,modifier=Modifier.fillMaxWidth()){Text("+ Adicionar efeito")};DropdownMenu(addFx,{addFx=false}){Inserts.Kind.values().forEach{k->DropdownMenuItem(text={Text(k.label)},onClick={editSlots(lane.id){it+Inserts.newSlot(UUID.randomUUID().toString(),k)};addFx=false})}}}
+         OutlinedButton(onClick={addFx=!addFx},enabled=canMix&&slots(lane).size<12,modifier=Modifier.fillMaxWidth()){Text(if(addFx)"− Fechar biblioteca" else "+ Adicionar efeito")}
+         if(addFx){
+          Inserts.Kind.values().groupBy{it.category}.forEach{(category,kinds)->
+           Card(Modifier.fillMaxWidth()){Column(Modifier.padding(4.dp)){
+            TextButton(onClick={fxCategory=if(fxCategory==category)"" else category},modifier=Modifier.fillMaxWidth()){Text(category+if(fxCategory==category)"  ▾" else "  ›")}
+            if(fxCategory==category)kinds.forEach{k->TextButton(onClick={editSlots(lane.id){it+Inserts.newSlot(UUID.randomUUID().toString(),k)};addFx=false},enabled=canMix&&slots(lane).size<12,modifier=Modifier.fillMaxWidth()){Text(k.label)}}
+           }}
+          }
+         }
          Disclosure("Sidechain · roteamento individual",false){
           TextButton(onClick={change(lane.id){it.copy(sidechain="")}},enabled=canMix){Text(if(lane.sidechain.isEmpty())"✓ Desligado" else "Desligar")}
           lanes.filter{it.id!=lane.id}.forEach{source->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(lane.sidechain==source.id,{change(lane.id){it.copy(sidechain=source.id)}},enabled=canMix);Text(source.name)}}
@@ -434,8 +448,8 @@ class MainActivity:ComponentActivity(){
      HorizontalDivider();Text(status,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(vertical=3.dp))
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){
       IconButton(onClick={page="Estúdio";mixOpen=!mixOpen}){Box(Modifier.background(if(mixOpen)MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,RoundedCornerShape(8.dp)).padding(8.dp)){MixerMark()}}
-      TextButton(onClick={cursor=0},enabled=idle){Text("|◀")}
-      Button(onClick={if(recording){stopPlayer();status="Finalizando…"}else requestRecord()},enabled=idle||recording,colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB83A49),contentColor=Color.White)){Text(if(recording)"■" else "● REC")}
+      TextButton(onClick={seekTo(0)},enabled=!busy&&!recording){Text("|◀")}
+      Button(onClick={if(recording){stopPlayer();status="Finalizando…"}else requestRecord()},enabled=!busy,colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB83A49),contentColor=Color.White)){Text(if(recording)"■" else "● REC")}
       OutlinedButton(onClick={if(playing)stopPlayer()else preview()},enabled=!recording&&!busy&&(playing||audio().isNotEmpty())){Text(if(playing)"■" else "▶")}
       TextButton(onClick={exporter.launch("EFG-mix.wav")},enabled=idle&&audio().isNotEmpty()){Text("WAV")}
      }

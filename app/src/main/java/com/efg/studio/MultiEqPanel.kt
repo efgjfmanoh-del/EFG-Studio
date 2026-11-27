@@ -2,6 +2,9 @@ package com.efg.studio
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -27,12 +30,14 @@ import java.util.UUID
  Column(Modifier.fillMaxWidth().background(c.background,RoundedCornerShape(8.dp)).padding(6.dp)){
   Text("Resposta EQ · Pré-inserts / Pós-inserts da pista",fontSize=11.sp)
   Canvas(Modifier.fillMaxWidth().height(224.dp).pointerInput(slot.id,enabled){
+   detectTapGestures(onTap={p->val nearest=bands.minByOrNull{b->val x=(ln(b.hz/20.0)/ln(1000.0)*size.width).toFloat();val y=size.height*(18-if(MultiEq.gainType(b.type))b.gain else 0f)/36;hypot(p.x-x,p.y-y)};if(nearest!=null)selected=nearest.id},onDoubleTap={p->if(enabled&&bands.size<MultiEq.MAX_BANDS){val hz=(20*1000.0.pow((p.x/size.width).coerceIn(0f,1f).toDouble())).toFloat();val gain=18-36*(p.y/size.height).coerceIn(0f,1f);val b=MultiEq.Band(UUID.randomUUID().toString(),hz=hz,gain=gain);selected=b.id;edit(bands+b)}})
+  }.pointerInput(slot.id,enabled){
    if(enabled){var dragged="";detectDragGestures(onDragStart={p->
-    val nearest=bands.minByOrNull{b->val x=(ln(b.hz/20.0)/ln(1000.0)*size.width).toFloat();val y=size.height*(18-b.gain)/36;hypot(p.x-x,p.y-y)}
+    val nearest=bands.minByOrNull{b->val x=(ln(b.hz/20.0)/ln(1000.0)*size.width).toFloat();val y=size.height*(18-if(MultiEq.gainType(b.type))b.gain else 0f)/36;hypot(p.x-x,p.y-y)}
     dragged=nearest?.id.orEmpty();selected=dragged
    }){p,_->p.consume();if(dragged.isNotEmpty()){
     val hz=(20*1000.0.pow((p.position.x/size.width).coerceIn(0f,1f).toDouble())).toFloat();val gain=18-36*(p.position.y/size.height).coerceIn(0f,1f)
-    edit(bands.map{if(it.id==dragged)it.copy(hz=hz,gain=gain)else it})
+    edit(bands.map{if(it.id==dragged)it.copy(hz=hz,gain=if(MultiEq.gainType(it.type))gain else it.gain)else it})
    }}}
   }){
    val w=size.width;val h=size.height
@@ -47,7 +52,7 @@ import java.util.UUID
    trace(pre,c.onSurfaceVariant.copy(alpha=.7f));trace(post,c.primary.copy(alpha=.65f))
    val p=Path();for(i in 0..160){val hz=20*1000.0.pow(i/160.0);val yy=y(if(slot.enabled)MultiEq.response(slot.bands,hz)else 0.0);if(i==0)p.moveTo(0f,yy)else p.lineTo(w*i/160,yy)}
    drawPath(p,c.primary,style=Stroke(2.5.dp.toPx()))
-   slot.bands.forEachIndexed{i,b->val at=Offset(x(b.hz.toDouble()),y(b.gain.toDouble()));val col=colors[i%colors.size].copy(alpha=if(b.enabled)1f else .4f);drawCircle(col,if(b.id==active?.id)9.dp.toPx()else 6.dp.toPx(),at);if(b.id==active?.id)drawCircle(c.onPrimary,3.dp.toPx(),at)}
+   slot.bands.forEachIndexed{i,b->val at=Offset(x(b.hz.toDouble()),y(if(MultiEq.gainType(b.type))b.gain.toDouble()else 0.0));val col=colors[i%colors.size].copy(alpha=if(b.enabled)1f else .4f);drawCircle(col,if(b.id==active?.id)9.dp.toPx()else 6.dp.toPx(),at);if(b.id==active?.id)drawCircle(c.onPrimary,3.dp.toPx(),at)}
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){listOf("20 Hz","100","1k","10k","20k").forEach{Text(it,fontSize=10.sp)}}
   Text("Cinza: entrada · Azul: saída · espectro −90 a 0 dBFS",fontSize=10.sp,color=c.onSurfaceVariant)
@@ -56,13 +61,17 @@ import java.util.UUID
    TextButton(onClick={if(active!=null){val n=slot.bands.filterNot{it.id==active.id};selected=n.firstOrNull()?.id.orEmpty();change(n)}},enabled=enabled&&active!=null){Text("Remover")}
    Text(slot.bands.size.toString()+"/24",fontSize=12.sp)
   }
+  Text("Toque no nó para selecionar; dois toques criam banda.",fontSize=10.sp,color=c.onSurfaceVariant)
   if(active!=null){
    val i=slot.bands.indexOf(active)
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
     TextButton(onClick={selected=slot.bands[(i+slot.bands.size-1)%slot.bands.size].id}){Text("‹")}
-    TextButton(onClick={typeMenu=true},enabled=enabled){Text((i+1).toString()+" · "+active.type.label)}
+    TextButton(onClick={typeMenu=true},enabled=enabled){Text((i+1).toString()+" · "+active.type.label+" ▾")}
     DropdownMenu(typeMenu,{typeMenu=false}){MultiEq.Type.values().forEach{t->DropdownMenuItem(text={Text(t.label)},onClick={alter(active.id){it.copy(type=t)};typeMenu=false})}}
     TextButton(onClick={selected=slot.bands[(i+1)%slot.bands.size].id}){Text("›")}
+   }
+   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+    MultiEq.Type.values().forEach{t->FilterChip(selected=active.type==t,onClick={alter(active.id){it.copy(type=t)}},label={Text(t.label,fontSize=11.sp)},enabled=enabled)}
    }
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
     FxKnob("Freq",active.hz,20f..20000f,"Hz",enabled){v->alter(active.id){it.copy(hz=v)}}
