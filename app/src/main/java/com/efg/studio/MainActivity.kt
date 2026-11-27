@@ -17,6 +17,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -52,7 +53,9 @@ class MainActivity:ComponentActivity(){
   Palette("Diaro Azul",0xFF000000,0xFF101010,0xFF262626,0xFFFFFFFF,0xFF9A9A9A,0xFF5AB4FF,0xFF000000),
   Palette("Laranja Rua",0xFF0A0A0A,0xFF161616,0xFF2E2E2E,0xFFF5F5F5,0xFF999999,0xFFFF6A1A,0xFF000000),
   Palette("Claro",0xFFF2F4F5,0xFFFFFFFF,0xFFD5DDE1,0xFF0B1A21,0xFF5D7480,0xFF1B8FBF,0xFFFFFFFF),
-  Palette("EFG Esmeralda · World Creator",EmeraldPalette.BG,EmeraldPalette.CARD,EmeraldPalette.LINE,EmeraldPalette.TEXT,EmeraldPalette.MUTED,EmeraldPalette.PRIMARY,EmeraldPalette.ON_ACCENT)
+  Palette("EFG Esmeralda · World Creator",EmeraldPalette.BG,EmeraldPalette.CARD,EmeraldPalette.LINE,EmeraldPalette.TEXT,EmeraldPalette.MUTED,EmeraldPalette.PRIMARY,EmeraldPalette.ON_ACCENT),
+  Palette("EFG Fênix",EmeraldPalette.BG,EmeraldPalette.CARD,BrandThemes.FENIX.line,EmeraldPalette.TEXT,EmeraldPalette.MUTED,BrandThemes.FENIX.primary,BrandThemes.FENIX.onAccent),
+  Palette("EFG Girassol",EmeraldPalette.BG,EmeraldPalette.CARD,BrandThemes.GIRASSOL.line,EmeraldPalette.TEXT,EmeraldPalette.MUTED,BrandThemes.GIRASSOL.primary,BrandThemes.GIRASSOL.onAccent)
  )
 
  private data class Lane(val id:String,val name:String,val file:String="",val gain:Float=.7f,val pan:Float=0f,val muted:Boolean=false,val solo:Boolean=false,val start:Int=0,val hp:Boolean=false,val drive:Float=0f,val frames:Int=0,val peaks:List<Float> = emptyList(),val trimIn:Int=0,val trimOut:Int=0,val sidechain:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null)
@@ -157,11 +160,23 @@ class MainActivity:ComponentActivity(){
   val tracks=lanes.filter{it.id!=exclude&&it.frames>0&&!it.muted&&(!hasSolo||it.solo)}
   return tracks.map{Wav.Track(path(it),it.gain,it.pan,it.start,it.hp,it.drive,it.trimIn,it.trimOut,tracks.indexOfFirst{t->t.id==it.sidechain},it.duck,slots(it))}
  }
- private fun split(l:Lane){if(!idle||lanes.size>=32)return;val cut=cursor*48-l.start
-  if(cut<=0||cut>=length(l)){status="Posicione o cursor dentro do clipe.";return}
-  val second=l.copy(id=UUID.randomUUID().toString(),name=l.name+" · B",start=l.start+cut,trimIn=l.trimIn+cut)
-  change(l.id){it.copy(trimOut=it.trimOut+length(l)-cut)};lanes.add(second);selected=second.id;save()
+ private fun split(l:Lane){
+  if(!idle||lanes.size>=32)return
+  val parts=TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,cursor*48)
+  if(parts==null){status="Posicione a agulha dentro do clipe.";return}
+  val i=lanes.indexOfFirst{it.id==l.id};if(i<0)return
+  val second=l.copy(id=UUID.randomUUID().toString(),name=l.name+" · B",start=parts.secondStart,trimIn=parts.secondTrimIn)
+  lanes[i]=l.copy(trimOut=parts.firstTrimOut);lanes.add(i+1,second);selected=second.id;save();status="Corte salvo; WAV original preservado."
  }
+ private fun duplicateClip(l:Lane){
+  if(!idle||l.frames<=0||lanes.size>=32)return
+  val start=l.start+length(l)
+  if(start+length(l)>Wav.MAX_FRAMES){status="A cópia excederia o limite da sessão.";return}
+  val i=lanes.indexOfFirst{it.id==l.id};if(i<0)return
+  val copy=l.copy(id=UUID.randomUUID().toString(),name=l.name+" · Cópia",start=start)
+  lanes.add(i+1,copy);selected=copy.id;save();status="Clipe duplicado."
+ }
+ private fun removeClip(l:Lane){if(idle&&l.frames>0){change(l.id){it.copy(file="",frames=0,peaks=emptyList(),start=0,trimIn=0,trimOut=0)};status="Clipe removido; arquivo original preservado."}}
  private var recordAfterStop:Int?=null
  private fun stopPlayer(){recordAfterStop=null;live?.stop()}
  private fun seekTo(ms:Int){if(recording||busy)return;val at=ms.coerceIn(0,599999);if(playing){live?.seek(at);cursor=at}else cursor=at}
@@ -217,7 +232,8 @@ class MainActivity:ComponentActivity(){
   updates=UpdateCenter(this){label->updateLabel=label}
   setContent {
    val p=palettes[paletteIndex]
-   val scheme=if(paletteIndex==5) darkColorScheme(primary=Color(EmeraldPalette.PRIMARY),onPrimary=Color(EmeraldPalette.ON_ACCENT),primaryContainer=Color(EmeraldPalette.CONTAINER),onPrimaryContainer=Color(EmeraldPalette.LIGHT),secondary=Color(EmeraldPalette.LIGHT),onSecondary=Color(EmeraldPalette.ON_ACCENT),secondaryContainer=Color(EmeraldPalette.CONTAINER),onSecondaryContainer=Color(EmeraldPalette.TEXT),tertiary=Color(EmeraldPalette.GOLD),onTertiary=Color(EmeraldPalette.ON_ACCENT),tertiaryContainer=Color(EmeraldPalette.CARD),onTertiaryContainer=Color(EmeraldPalette.GOLD),background=Color(p.bg),surface=Color(p.card),surfaceVariant=Color(EmeraldPalette.CARD),surfaceTint=Color(EmeraldPalette.PRIMARY),surfaceContainer=Color(EmeraldPalette.CARD),surfaceContainerHigh=Color(EmeraldPalette.CARD),surfaceContainerHighest=Color(EmeraldPalette.CARD),surfaceContainerLow=Color(EmeraldPalette.BG),surfaceContainerLowest=Color(EmeraldPalette.BG),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),outlineVariant=Color(EmeraldPalette.LINE),onSurfaceVariant=Color(p.muted),inverseSurface=Color(EmeraldPalette.TEXT),inverseOnSurface=Color(EmeraldPalette.BG),inversePrimary=Color(EmeraldPalette.CONTAINER))
+   val brand=BrandThemes.all.getOrNull(paletteIndex-5)
+   val scheme=if(brand!=null) darkColorScheme(primary=Color(brand.primary),onPrimary=Color(brand.onAccent),primaryContainer=Color(brand.container),onPrimaryContainer=Color(brand.light),secondary=Color(brand.light),onSecondary=Color(brand.onAccent),secondaryContainer=Color(brand.container),onSecondaryContainer=Color(EmeraldPalette.TEXT),tertiary=Color(EmeraldPalette.GOLD),onTertiary=Color(brand.onAccent),tertiaryContainer=Color(EmeraldPalette.CARD),onTertiaryContainer=Color(EmeraldPalette.GOLD),background=Color(p.bg),surface=Color(p.card),surfaceVariant=Color(EmeraldPalette.CARD),surfaceTint=Color(brand.primary),surfaceContainer=Color(EmeraldPalette.CARD),surfaceContainerHigh=Color(EmeraldPalette.CARD),surfaceContainerHighest=Color(EmeraldPalette.CARD),surfaceContainerLow=Color(EmeraldPalette.BG),surfaceContainerLowest=Color(EmeraldPalette.BG),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),outlineVariant=Color(brand.line),onSurfaceVariant=Color(p.muted),inverseSurface=Color(EmeraldPalette.TEXT),inverseOnSurface=Color(EmeraldPalette.BG),inversePrimary=Color(brand.container))
     else if(paletteIndex==4) lightColorScheme(primary=Color(p.accent),onPrimary=Color(p.onAccent),background=Color(p.bg),surface=Color(p.card),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),onSurfaceVariant=Color(p.muted))
     else darkColorScheme(primary=Color(p.accent),onPrimary=Color(p.onAccent),background=Color(p.bg),surface=Color(p.card),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),onSurfaceVariant=Color(p.muted))
    MaterialTheme(colorScheme=scheme){ Studio() }
@@ -247,6 +263,8 @@ class MainActivity:ComponentActivity(){
   var mixOpen by remember{mutableStateOf(false)}
   val laneHeight by animateDpAsState(if(mixOpen)132.dp else 76.dp,tween(if(motion=="Suave")220 else 0),label="mixHeight")
   var zoom by remember{mutableFloatStateOf(1f)}
+  var clipSelected by remember(projectId){mutableStateOf("")}
+  var removeClipId by remember{mutableStateOf("")}
   var projectDialog by remember{mutableStateOf(false)}
   var projectTitle by remember{mutableStateOf("")}
   var menu by remember{mutableStateOf(false)}
@@ -292,31 +310,41 @@ class MainActivity:ComponentActivity(){
      HorizontalDivider()
      when(page){
       "Estúdio"->{
-       val total=duration();val visible=(total/zoom).toInt().coerceAtLeast(1000);val window=(cursor-visible/2).coerceIn(0,(total-visible).coerceAtLeast(0))
+       val visible=(min(duration(),30000)/zoom).toInt().coerceAtLeast(1000);val anchor=if(mixOpen).94f else TimelineMath.ANCHOR;val window=TimelineMath.window(cursor,visible,anchor)
        val gestureWindow by rememberUpdatedState(window);val gestureVisible by rememberUpdatedState(visible)
-       Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(clock(cursor),fontWeight=FontWeight.Bold);Spacer(Modifier.weight(1f));Text(projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",fontSize=12.sp,maxLines=1)}
-       Slider(value=cursor.toFloat(),onValueChange={seekTo(it.toInt())},valueRange=0f..total.toFloat(),enabled=!busy&&!recording)
-       Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={zoom=(zoom/1.5f).coerceAtLeast(1f)}){Text("−")};Text("Zoom "+String.format(java.util.Locale.ROOT,"%.1f×",zoom),fontSize=12.sp);TextButton(onClick={zoom=(zoom*1.5f).coerceAtMost(12f)}){Text("+")};Spacer(Modifier.weight(1f));Text("Pinça na régua",fontSize=10.sp)}
-       Row(Modifier.fillMaxWidth().padding(start=76.dp).pointerInput(Unit){detectTransformGestures{_,_,z,_->zoom=(zoom*z).coerceIn(1f,12f)}},horizontalArrangement=Arrangement.SpaceBetween){for(i in 0..4)Text(clock(window+visible*i/4),fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-       Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
+       val gestureCursor by rememberUpdatedState(cursor);val gestureSelection by rememberUpdatedState(clipSelected)
+       val seekEnabled=!busy&&!recording
+       Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(TimelineMath.clock(cursor),fontWeight=FontWeight.Bold);Spacer(Modifier.weight(1f));Text(projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",fontSize=12.sp,maxLines=1)}
+       Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={zoom=(zoom/1.5f).coerceAtLeast(1f)}){Text("−")};Text("Zoom "+String.format(java.util.Locale.ROOT,"%.1f×",zoom),fontSize=12.sp);TextButton(onClick={zoom=(zoom*1.5f).coerceAtMost(12f)}){Text("+")};Spacer(Modifier.weight(1f));Text("Arraste a régua",fontSize=10.sp)}
+       Box(Modifier.weight(1f).fillMaxWidth()){
+        Column(Modifier.fillMaxSize()){
+         Row(Modifier.fillMaxWidth().height(36.dp),verticalAlignment=Alignment.CenterVertically){
+          Text("Tempo",modifier=Modifier.width(76.dp).padding(start=4.dp),fontSize=11.sp)
+          TimelineRuler(window,visible,cursor,seekEnabled,Modifier.weight(1f).fillMaxHeight()){v->clipSelected="";seekTo(v)}
+         }
+         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
         lanes.forEachIndexed{i,l->
          val col=Color(colors[i%colors.size]);val fg=MaterialTheme.colorScheme.onSurface
+         if(clipSelected==l.id&&l.frames>0&&!mixOpen){ClipActions(Modifier.fillMaxWidth().padding(start=76.dp),idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,cursor*48)!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{rename=l.id;title=l.name},{clipSelected=""})}
          Box(Modifier.fillMaxWidth().height(laneHeight)){
-         Row(Modifier.fillMaxWidth().fillMaxHeight().background(if(selected==l.id)MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background,RoundedCornerShape(4.dp)).clickable{selected=l.id;save()},verticalAlignment=Alignment.CenterVertically){
-          Column(Modifier.width(76.dp).padding(4.dp)){Text("●  "+(i+1),color=col,fontSize=12.sp);Text(l.name,fontSize=11.sp,maxLines=2);Text(if(l.muted)"M" else if(l.solo)"S" else if(l.frames>0)"WAV" else "Vazia",color=col,fontSize=10.sp)}
+         Row(Modifier.fillMaxWidth().fillMaxHeight().background(if(selected==l.id)MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background,RoundedCornerShape(4.dp)),verticalAlignment=Alignment.CenterVertically){
+          Column(Modifier.width(76.dp).clickable{selected=l.id;clipSelected="";save()}.padding(4.dp)){Text("●  "+(i+1),color=col,fontSize=12.sp);Text(l.name,fontSize=11.sp,maxLines=2);Text(if(l.muted)"M" else if(l.solo)"S" else if(l.frames>0)"WAV" else "Vazia",color=col,fontSize=10.sp)}
           val liveLane by rememberUpdatedState(l)
-          Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical=5.dp).pointerInput(l.id,idle){
-           if(!idle)return@pointerInput
-           var original:Lane?=null;var delta=0f;var mode=0;var span=1
+          Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical=5.dp).pointerInput(l.id,seekEnabled){
+           detectTapGestures{p->val cur=liveLane;val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);if(cur.frames>0&&TimelineMath.contains(cur.start,length(cur),at)){selected=cur.id;clipSelected=cur.id;save()}else{clipSelected="";if(seekEnabled)seekTo(at)}}
+          }.pointerInput(l.id,idle,seekEnabled){
+           if(!seekEnabled)return@pointerInput
+           var original:Lane?=null;var delta=0f;var mode=0;var span=1;var origin=0
            detectHorizontalDragGestures(onDragStart={p->
-            val cur=liveLane;span=gestureVisible
+            val cur=liveLane;span=gestureVisible;origin=gestureCursor
             val left=(cur.start/48f-gestureWindow)*size.width/span
             val right=left+length(cur)/48f*size.width/span
-            original=if(cur.frames>0&&p.x>=left-16&&p.x<=right+16)cur else null
+            original=if(idle&&gestureSelection==cur.id&&cur.frames>0&&p.x>=left-16&&p.x<=right+16)cur else null
             delta=0f;mode=if(abs(p.x-left)<14&&right-left>28)1 else if(abs(p.x-right)<14&&right-left>28)2 else 0
             if(original!=null){selected=cur.id}
            },onDragEnd={save()},onDragCancel={save()}){c,dx->
-            val base=original?:return@detectHorizontalDragGestures;c.consume();delta+=dx
+            val base=original;c.consume();delta+=dx
+            if(base==null){clipSelected="";seekTo(TimelineMath.pan(origin,delta,size.width.toFloat(),span));return@detectHorizontalDragGestures}
             val shift=(delta*span/size.width.coerceAtLeast(1)*48).roundToInt()
             change(base.id,false){when(mode){
              1->{val shiftSafe=shift.coerceIn(-min(base.trimIn,base.start),length(base)-1);it.copy(start=base.start+shiftSafe,trimIn=base.trimIn+shiftSafe)}
@@ -329,10 +357,9 @@ class MainActivity:ComponentActivity(){
            if(l.frames>0&&l.peaks.isNotEmpty()){val x0=size.width*(l.start/48f-window)/visible;val width=size.width*length(l)/48f/visible
             clipRect{drawRect(col.copy(alpha=.28f),Offset(x0,0f),androidx.compose.ui.geometry.Size(width,size.height))
              l.peaks.forEachIndexed{j,v->val source=l.frames*j.toFloat()/l.peaks.size;if(source>=l.trimIn&&source<l.frames-l.trimOut){val x=x0+(source-l.trimIn)/length(l)*width;val h=(v*size.height*.47f).coerceAtLeast(1f);drawLine(col,Offset(x,size.height/2-h),Offset(x,size.height/2+h),strokeWidth=max(1f,width/l.peaks.size*.6f))}}
-             if(selected==l.id){drawLine(col,Offset(x0,0f),Offset(x0,size.height),4f);drawLine(col,Offset(x0+width,0f),Offset(x0+width,size.height),4f)}
+             if(clipSelected==l.id){drawRect(fg,Offset(x0,1f),androidx.compose.ui.geometry.Size(width,(size.height-2).coerceAtLeast(1f)),style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()));drawCircle(fg,5.dp.toPx(),Offset(x0,size.height/2));drawCircle(fg,5.dp.toPx(),Offset(x0+width,size.height/2))}
             }
            }
-           val x=size.width*(cursor-window)/visible;drawLine(fg,Offset(x,0f),Offset(x,size.height),strokeWidth=2f)
           }
          }
          SlidingMixPanel(visible=mixOpen,modifier=Modifier.align(Alignment.CenterStart).fillMaxWidth(.88f),animated=motion=="Suave"){
@@ -347,8 +374,15 @@ class MainActivity:ComponentActivity(){
          Card(Modifier.fillMaxWidth(.88f)){Row(Modifier.padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={page="Master"},modifier=Modifier.weight(1f)){Text("Masterização global ›")};Switch(masterOn,{masterOn=it;save()},enabled=canMix)}}
         }
         OutlinedButton(onClick={addDialog=true},enabled=idle&&lanes.size<32,modifier=Modifier.fillMaxWidth()){Text("+ Adicionar pista")}
+        Spacer(Modifier.fillMaxWidth().height(100.dp))
+         }
+         Box(Modifier.fillMaxWidth().height(28.dp).padding(start=76.dp)){
+          TimelineScrubArea(cursor,window,visible,seekEnabled,Modifier.fillMaxSize()){v->clipSelected="";seekTo(v)}
+         }
+        }
+        GlobalPlayhead(Modifier.matchParentSize(),76.dp,anchor)
        }
-       if(active!=null){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){TextButton(onClick={fx=active.id;fxFrom=page;page="FX"}){Text("FX")};TextButton(onClick={rename=active.id;title=active.name},enabled=idle){Text("Nome")};TextButton(onClick={target=active.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},enabled=idle&&active.frames==0){Text("Importar")};TextButton(onClick={split(active)},enabled=idle&&active.frames>0){Text("Cortar")}}}
+       if(active!=null){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){TextButton(onClick={fx=active.id;fxFrom=page;page="FX"}){Text("FX")};TextButton(onClick={rename=active.id;title=active.name},enabled=idle){Text("Nome")};TextButton(onClick={target=active.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},enabled=idle&&active.frames==0){Text("Importar")};TextButton(onClick={clipSelected=active.id},enabled=active.frames>0&&!mixOpen){Text("Editar")}}}
       }
       "Projetos"->{Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){Text("Meus projetos",fontWeight=FontWeight.Bold,fontSize=20.sp);projects.forEach{p->OutlinedButton(onClick={switchProject(p.id);zoom=1f;page="Estúdio"},enabled=idle,modifier=Modifier.fillMaxWidth()){Text(p.name+if(p.id==projectId)" · aberto" else "")}};Button(onClick={projectTitle="";projectDialog=true},enabled=idle){Text("+ Novo projeto")}}}
       "FX"->{
@@ -450,14 +484,14 @@ class MainActivity:ComponentActivity(){
         Row(Modifier.fillMaxWidth().clickable{paletteIndex=i;save()},verticalAlignment=Alignment.CenterVertically){
          RadioButton(paletteIndex==i,{paletteIndex=i;save()});Column(Modifier.weight(1f).padding(vertical=6.dp)){
           Text(p.name,fontWeight=if(paletteIndex==i)FontWeight.Bold else FontWeight.Normal)
-          Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){(if(i==5)EmeraldPalette.SWATCHES else listOf(p.bg,p.card,p.accent,p.fg)).forEach{hex->Box(Modifier.size(22.dp).background(Color(hex),RoundedCornerShape(4.dp)).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(4.dp)))}}
-          if(i==5)Text("Grafite · verde esmeralda · dourado",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+          Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){(BrandThemes.all.getOrNull(i-5)?.swatches ?: listOf(p.bg,p.card,p.accent,p.fg)).forEach{hex->Box(Modifier.size(22.dp).background(Color(hex),RoundedCornerShape(4.dp)).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(4.dp)))}}
+          BrandThemes.all.getOrNull(i-5)?.let{b->Text(b.description,fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
          }
         }
        }}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.4.4 FX SUITE · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.4.5 TIMELINE · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={monitor=!monitor;live?.snapshot=liveSnapshot()}){Text(if(monitor)"Monitor ON" else "Monitor OFF",fontSize=11.sp)};Spacer(Modifier.weight(1f));Text(if(recording&&monitor&&!monitoring)"Use fones com fio/USB" else if(recording&&monitoring)"Monitor ativo" else "Offline",fontSize=10.sp,maxLines=2)}
@@ -476,6 +510,7 @@ class MainActivity:ComponentActivity(){
   }
   if(projectDialog)AlertDialog(onDismissRequest={projectDialog=false},title={Text("Novo projeto")},text={OutlinedTextField(projectTitle,{projectTitle=it},singleLine=true)},confirmButton={TextButton(onClick={if(projectTitle.isNotBlank()){newProject(projectTitle);zoom=1f;page="Estúdio";projectDialog=false}}){Text("Criar")}},dismissButton={TextButton(onClick={projectDialog=false}){Text("Cancelar")}})
   if(addDialog)AlertDialog(onDismissRequest={addDialog=false},title={Text("Adicionar pista")},text={Column{TextButton(onClick={add("Voz "+(lanes.size+1));addDialog=false}){Text("Voz / áudio")};TextButton(onClick={target=add("Instrumental "+(lanes.size+1)).id;addDialog=false;importer.launch(arrayOf("audio/*","application/octet-stream"))}){Text("Importar MP3 / WAV")}}},confirmButton={TextButton(onClick={addDialog=false}){Text("Fechar")}})
+  if(removeClipId.isNotEmpty())AlertDialog(onDismissRequest={removeClipId=""},title={Text("Remover clipe?")},text={Text("O arquivo WAV original permanece salvo, mas o clipe será removido da sessão.")},confirmButton={TextButton(onClick={lanes.firstOrNull{it.id==removeClipId}?.let{removeClip(it)};clipSelected="";removeClipId=""}){Text("Remover")}},dismissButton={TextButton(onClick={removeClipId=""}){Text("Cancelar")}})
   if(rename.isNotEmpty())AlertDialog(onDismissRequest={rename=""},title={Text("Nome da pista")},text={OutlinedTextField(title,{title=it},singleLine=true)},confirmButton={TextButton(onClick={if(title.isNotBlank())change(rename){it.copy(name=title.take(48))};rename=""}){Text("Salvar")}},dismissButton={TextButton(onClick={rename=""}){Text("Cancelar")}})
  }
  @Composable private fun FxSlider(name:String,value:Float,range:ClosedFloatingPointRange<Float>,unit:String,active:Boolean,onChange:(Float)->Unit){

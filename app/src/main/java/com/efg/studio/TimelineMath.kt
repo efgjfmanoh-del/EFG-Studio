@@ -1,0 +1,16 @@
+package com.efg.studio
+import kotlin.math.*
+object TimelineMath {
+ const val ANCHOR=.38f
+ fun window(cursor:Int,span:Int,anchor:Float=ANCHOR)=cursor-(span*anchor).roundToInt()
+ fun atX(x:Float,width:Float,window:Int,span:Int)=(window+x/width.coerceAtLeast(1f)*span).roundToInt().coerceIn(0,599999)
+ fun pan(cursor:Int,delta:Float,width:Float,span:Int)=(cursor-delta/width.coerceAtLeast(1f)*span).roundToInt().coerceIn(0,599999)
+ fun contains(start:Int,length:Int,ms:Int)=ms*48>=start&&ms*48<start+length
+ fun clock(ms:Int)=String.format(java.util.Locale.ROOT,"%02d:%02d.%03d",ms/60000,ms/1000%60,ms%1000)
+ data class Split(val firstTrimOut:Int,val secondStart:Int,val secondTrimIn:Int)
+ fun split(start:Int,frames:Int,trimIn:Int,trimOut:Int,cutAt:Int):Split?{
+  val length=frames-trimIn-trimOut;val cut=cutAt-start
+  if(length<=1||cut<=0||cut>=length)return null
+  return Split(trimOut+length-cut,start+cut,trimIn+cut)
+ }
+}
