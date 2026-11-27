@@ -42,8 +42,9 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
   }
  }
 }
-@Composable fun MixRackPanel(state:MixRack.State,selected:Int,select:(Int)->Unit,meters:List<MixRack.Meter>,lanes:List<Pair<String,String>>,enabled:Boolean,modifier:Modifier=Modifier,change:(MixRack.State)->Unit,fx:(Int)->Unit){
+@Composable fun MixRackPanel(state:MixRack.State,selected:Int,select:(Int)->Unit,meters:List<MixRack.Meter>,lanes:List<Pair<String,String>>,enabled:Boolean,modifier:Modifier=Modifier,change:(MixRack.State)->Unit,fx:(Int)->Unit,compact:Boolean=false){
  val c=MaterialTheme.colorScheme;val ch=state.channel(selected)
+ var dockTab by remember{mutableStateOf("Canais")}
  var routesOpen by remember{mutableStateOf(true)};var tracksOpen by remember{mutableStateOf(false)}
  var rename by remember(selected){mutableStateOf(ch.name)}
  var destination by remember(selected){mutableStateOf("")}
@@ -62,15 +63,18 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
     }}
  }
  Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
-  Row(verticalAlignment=Alignment.CenterVertically){Text("Mesa de mixagem",fontSize=19.sp,fontWeight=FontWeight.Bold);HelpDot("Roteamento","Associe pistas a canais. Sends pós-fader transportam áudio; sidechain alimenta o detector do compressor sem misturar o sinal. Ciclos são bloqueados.")}
-  Text("Master + 16 canais · 10 inserts por canal",fontSize=11.sp,color=c.onSurfaceVariant)
+  if(!compact){Row(verticalAlignment=Alignment.CenterVertically){Text("Mesa de mixagem",fontSize=19.sp,fontWeight=FontWeight.Bold);HelpDot("Roteamento","Associe pistas a canais. Sends pós-fader transportam áudio; sidechain alimenta o detector do compressor sem misturar o sinal. Ciclos são bloqueados.")}
+  Text("Master + 16 canais · 10 inserts por canal",fontSize=11.sp,color=c.onSurfaceVariant)}
+  if(compact){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)){listOf("Canais","Sends","Roteamento").forEach{tab->FilterChip(selected=dockTab==tab,onClick={dockTab=tab},label={Text(tab,fontSize=11.sp)},modifier=Modifier.weight(1f))}}}
+  if(!compact||dockTab=="Canais"){
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
    Strip(0)
    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
     for(i in 1 until MixRack.COUNT)Strip(i)
    }
   }
-  Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=c.surface)){
+  }
+  if(!compact||dockTab=="Canais")Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=c.surface)){
    Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
     Text(ch.name+" · canal "+selected,fontWeight=FontWeight.Bold)
     OutlinedTextField(rename,{rename=it.take(40)},label={Text("Nome / grupo")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=enabled)
@@ -80,8 +84,9 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
     ch.inserts.forEachIndexed{i,s->TextButton(onClick={fx(selected)},modifier=Modifier.fillMaxWidth()){Text((i+1).toString()+". "+s.kind.label+if(s.enabled)"" else " · bypass",fontSize=12.sp)}}
    }
   }
-  TextButton(onClick={routesOpen=!routesOpen}){Text(if(routesOpen)"▾ Roteamento" else "› Roteamento")}
-  if(routesOpen){
+  if(!compact)TextButton(onClick={routesOpen=!routesOpen}){Text(if(routesOpen)"▾ Roteamento" else "› Roteamento")}
+  if((!compact&&routesOpen)||(compact&&dockTab!="Canais")){
+   if(compact){ProjectChoice("Canal selecionado",selected.toString(),state.channels.indices.map{it.toString() to state.channel(it).name},true){v->v.toIntOrNull()?.let(select)}}
    if(selected==0)Text("Master: saída final. Não envia áudio de volta aos canais.",fontSize=12.sp)
    else{
     Text("Sends pós-fader",fontWeight=FontWeight.Bold)
@@ -92,10 +97,10 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
     }
     ProjectChoice("Adicionar destino",destination,listOf("" to "Selecione canal")+state.channels.indices.filter{it!=selected&&it !in ch.sends}.map{it.toString() to state.channel(it).name},enabled){v->destination=v;v.toIntOrNull()?.let{to->edit(selected){it.copy(sends=it.sends+(to to 1f))};destination=""}}
    }
-   ProjectChoice("Sidechain do compressor",ch.sidechain?.toString().orEmpty(),listOf("" to "Interno")+ (1 until MixRack.COUNT).filter{it!=selected}.map{it.toString() to state.channel(it).name},enabled){v->edit(selected){it.copy(sidechain=v.toIntOrNull())}}
+   if(!compact||dockTab=="Roteamento")ProjectChoice("Sidechain do compressor",ch.sidechain?.toString().orEmpty(),listOf("" to "Interno")+ (1 until MixRack.COUNT).filter{it!=selected}.map{it.toString() to state.channel(it).name},enabled){v->edit(selected){it.copy(sidechain=v.toIntOrNull())}}
    Text("Para retorno de reverb/delay, ajuste Mix do plugin a 100% e regule o send. Para grupo, remova o envio direto ao Master.",fontSize=11.sp,color=c.onSurfaceVariant)
   }
-  TextButton(onClick={tracksOpen=!tracksOpen}){Text(if(tracksOpen)"▾ Vincular pistas" else "› Vincular pistas")}
-  if(tracksOpen)lanes.forEach{(id,name)->ProjectChoice(name,state.assigned(id).toString(),state.channels.indices.map{it.toString() to state.channel(it).name},enabled){v->v.toIntOrNull()?.let{change(state.assign(id,it))}}}
+  if(!compact||dockTab=="Roteamento")TextButton(onClick={tracksOpen=!tracksOpen}){Text(if(tracksOpen)"▾ Vincular pistas" else "› Vincular pistas")}
+  if(tracksOpen&&(!compact||dockTab=="Roteamento"))lanes.forEach{(id,name)->ProjectChoice(name,state.assigned(id).toString(),state.channels.indices.map{it.toString() to state.channel(it).name},enabled){v->v.toIntOrNull()?.let{change(state.assign(id,it))}}}
  }
 }

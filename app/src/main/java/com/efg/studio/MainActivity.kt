@@ -276,6 +276,7 @@ class MainActivity:ComponentActivity(){
  @Composable private fun Studio(){
   var page by remember{mutableStateOf("Estúdio")}
   var mixOpen by remember{mutableStateOf(false)}
+  var rackDock by remember(projectId){mutableStateOf(false)}
   val laneHeight by animateDpAsState(if(mixOpen)158.dp else 76.dp,tween(if(motion=="Suave")220 else 0),label="mixHeight")
   var zoom by remember{mutableFloatStateOf(1f)}
   var clipSelected by remember(projectId){mutableStateOf("")}
@@ -287,7 +288,7 @@ class MainActivity:ComponentActivity(){
   var fx by remember{mutableStateOf("")}
   var rackSelected by remember(projectId){mutableIntStateOf(0)}
   var rackMeters by remember{mutableStateOf<List<MixRack.Meter>>(emptyList())}
-  LaunchedEffect(page,playing,recording){rackMeters=emptyList();if(page=="Mix")while(playing||recording){rackMeters=live?.rackMeters.orEmpty();delay(80)}}
+  LaunchedEffect(page,rackDock,playing,recording){rackMeters=emptyList();if(page=="Mix"||(page=="Estúdio"&&rackDock))while(playing||recording){rackMeters=live?.rackMeters.orEmpty();delay(80)}}
   var fxFrom by remember{mutableStateOf("Estúdio")}
   var addFx by remember{mutableStateOf(false)}
   var meterSlot by remember(fx){mutableStateOf("")}
@@ -409,6 +410,13 @@ class MainActivity:ComponentActivity(){
          }
         }
         GlobalPlayhead(Modifier.matchParentSize(),76.dp,anchor)
+       }
+       Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface,RoundedCornerShape(8.dp)),verticalAlignment=Alignment.CenterVertically){
+        TextButton(onClick={rackDock=!rackDock;if(rackDock){rackSelected=active?.let{rack.assigned(it.id)}?:0}},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp)){MixerMark();Spacer(Modifier.width(6.dp));Text(if(rackDock)"Mix / Roteamento  ▾" else "Mix / Roteamento  ▴",fontSize=12.sp)}
+        TextButton(onClick={page="Mix"},contentPadding=PaddingValues(horizontal=4.dp)){Text("Expandir",fontSize=11.sp)}
+       }
+       if(rackDock){
+        MixRackPanel(rack,rackSelected,{rackSelected=it},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1f).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(8.dp)).padding(4.dp),{updateRack(it)},{i->fx=MixRack.id(i);fxFrom="Estúdio";page="FX"},compact=true)
        }
        if(active!=null){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){TextButton(onClick={fx=active.id;fxFrom=page;page="FX"}){Text("FX")};TextButton(onClick={rename=active.id;title=active.name},enabled=idle){Text("Nome")};TextButton(onClick={target=active.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},enabled=idle&&active.frames==0){Text("Importar")};TextButton(onClick={clipSelected=active.id},enabled=active.frames>0&&!mixOpen){Text("Editar")}}}
       }
