@@ -40,6 +40,19 @@ jobs:
       - name: Verify and provision Android SDK
         run: bash automation/prepare-android-sdk.sh
       - run: gradle :app:assembleDebug :app:lintDebug --no-daemon
+      - name: Enforce offline APK policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          mkdir -p dist
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" > dist/permissions.txt
+          cat dist/permissions.txt
+          if grep -E "android\.permission\.(INTERNET|ACCESS_NETWORK_STATE|CHANGE_NETWORK_STATE|ACCESS_WIFI_STATE|CHANGE_WIFI_STATE)'" dist/permissions.txt; then
+            echo "::error::Offline policy violated: network permission present"
+            exit 1
+          fi
+          grep -F "android.permission.RECORD_AUDIO" dist/permissions.txt
       - name: Verify APK and checkpoint
         run: |
           mkdir -p dist
