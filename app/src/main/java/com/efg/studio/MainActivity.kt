@@ -276,7 +276,7 @@ class MainActivity:ComponentActivity(){
  @Composable private fun Studio(){
   var page by remember{mutableStateOf("Estúdio")}
   var mixOpen by remember{mutableStateOf(false)}
-  val laneHeight by animateDpAsState(if(mixOpen)132.dp else 76.dp,tween(if(motion=="Suave")220 else 0),label="mixHeight")
+  val laneHeight by animateDpAsState(if(mixOpen)158.dp else 76.dp,tween(if(motion=="Suave")220 else 0),label="mixHeight")
   var zoom by remember{mutableFloatStateOf(1f)}
   var clipSelected by remember(projectId){mutableStateOf("")}
   var removeClipId by remember{mutableStateOf("")}
@@ -392,7 +392,7 @@ class MainActivity:ComponentActivity(){
          }
          SlidingMixPanel(visible=mixOpen,modifier=Modifier.align(Alignment.CenterStart).fillMaxWidth(.88f),animated=motion=="Suave"){
           Box(Modifier.background(MaterialTheme.colorScheme.surface)){
-           MixerStrip(index=i+1,name=l.name,color=col,gain=l.gain,pan=l.pan,muted=l.muted,solo=l.solo,selected=selected==l.id,enabled=canMix,fxCount=slots(l).size,
+           MixerStrip(index=i+1,name=l.name,color=col,gain=l.gain,pan=l.pan,muted=l.muted,solo=l.solo,selected=selected==l.id,enabled=canMix,fxCount=slots(l).size,route=rack.assigned(l.id),channels=rack.channels,onRoute={v->updateRack(rack.assign(l.id,v))},onChannelFx={val dest=rack.assigned(l.id);rackSelected=dest;fx=MixRack.id(dest);fxFrom="Estúdio";page="FX"},
             onSelect={selected=l.id;save()},onGain={v->change(l.id){it.copy(gain=v)}},onPan={v->change(l.id){it.copy(pan=v)}},onMute={change(l.id){it.copy(muted=!it.muted)}},onSolo={change(l.id){it.copy(solo=!it.solo)}},onFx={fx=l.id;fxFrom="Estúdio";page="FX"},position=l.start/48f,maxPosition=maxOf(1f,(Wav.MAX_FRAMES-length(l))/48f),positionEnabled=idle&&l.frames>0,onPosition={v->change(l.id){it.copy(start=v.toInt()*48)}})
           }
          }
@@ -526,7 +526,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.1 STUDIO REFINED · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.2 STUDIO REFINED · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={monitor=!monitor;live?.snapshot=liveSnapshot()}){Text(if(monitor)"Monitor ON" else "Monitor OFF",fontSize=11.sp)};Spacer(Modifier.weight(1f));Text(if(recording&&monitor&&!monitoring)"Use fones com fio/USB" else if(recording&&monitoring)"Monitor ativo" else "Offline",fontSize=10.sp,maxLines=2)}

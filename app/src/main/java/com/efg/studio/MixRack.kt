@@ -12,6 +12,7 @@ object MixRack {
  data class State(val channels:List<Channel> = List(COUNT){i->Channel(if(i==0)"Master" else "Canal %02d".format(java.util.Locale.ROOT,i),sends=if(i==0)emptyMap()else mapOf(0 to 1f))},val assignments:Map<String,Int> = emptyMap()){
   fun channel(i:Int)=channels[i]
   fun edit(i:Int,f:(Channel)->Channel)=copy(channels=channels.mapIndexed{j,c->if(j==i)f(c)else c})
+  fun assign(lane:String,channel:Int):State{require(lane.isNotBlank()&&channel in 0 until COUNT);return copy(assignments=if(channel==0)assignments-lane else assignments+(lane to channel))}
   fun assigned(lane:String)=assignments[lane]?.takeIf{it in 0 until COUNT}?:0
   fun order():List<Int>{
    require(channels.size==COUNT)

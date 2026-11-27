@@ -96,6 +96,6 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
    Text("Para retorno de reverb/delay, ajuste Mix do plugin a 100% e regule o send. Para grupo, remova o envio direto ao Master.",fontSize=11.sp,color=c.onSurfaceVariant)
   }
   TextButton(onClick={tracksOpen=!tracksOpen}){Text(if(tracksOpen)"▾ Vincular pistas" else "› Vincular pistas")}
-  if(tracksOpen)lanes.forEach{(id,name)->ProjectChoice(name,state.assigned(id).toString(),state.channels.indices.map{it.toString() to state.channel(it).name},enabled){v->v.toIntOrNull()?.let{change(state.copy(assignments=state.assignments+(id to it)))}}}
+  if(tracksOpen)lanes.forEach{(id,name)->ProjectChoice(name,state.assigned(id).toString(),state.channels.indices.map{it.toString() to state.channel(it).name},enabled){v->v.toIntOrNull()?.let{change(state.assign(id,it))}}}
  }
 }

@@ -2,6 +2,20 @@ package com.efg.studio
 import org.junit.Assert.*
 import org.junit.Test
 class MixRackTest{
+ @Test fun assignmentSharedAndResetToMaster(){
+  val original=MixRack.State();val linked=original.assign("vocal",3).assign("backing",3)
+  assertEquals(0,original.assigned("vocal"));assertEquals(3,linked.assigned("vocal"));assertEquals(3,linked.assigned("backing"))
+  val moved=linked.assign("vocal",16);assertEquals(16,moved.assigned("vocal"));assertEquals(3,moved.assigned("backing"))
+  val reset=moved.assign("vocal",0);assertEquals(0,reset.assigned("vocal"));assertFalse(reset.assignments.containsKey("vocal"))
+  try{reset.assign("vocal",17);fail("invalid route accepted")}catch(_:IllegalArgumentException){}
+ }
+ @Test fun linkedTracksReachSameChannelProcessor(){
+  val s=MixRack.State().assign("vocal",3).assign("backing",3).edit(3){it.copy(gain=.5f)}
+  val mixer=LiveDsp.Mixer(listOf("vocal","backing"),256);val input=arrayOf(FloatArray(256){1000f},FloatArray(256){2000f});val out=ShortArray(512)
+  mixer.render(input,input,256,LiveDsp.Snapshot(mapOf("vocal" to LiveDsp.Control(gain=1f),"backing" to LiveDsp.Control(gain=1f)),rack=s),-1,false,out)
+  assertEquals(1500,out.last().toInt())
+ }
+
  @Test fun defaultDirectAndSendGain(){
   val state=MixRack.State();val e=MixRack.Engine(256);e.begin(state,256,"","");e.add(0,0,1000f,2000f);e.process(state,256);assertEquals(1000f,e.left(0),.01f)
   val s=state.edit(1){it.copy(sends=mapOf(2 to .5f))}.edit(2){it.copy(gain=.5f)}

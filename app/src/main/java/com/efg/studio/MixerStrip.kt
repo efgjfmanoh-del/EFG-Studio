@@ -72,12 +72,13 @@ import android.view.HapticFeedbackConstants
  }
 }
 
-@Composable fun MixerStrip(index:Int,name:String,color:Color,gain:Float,pan:Float,muted:Boolean,solo:Boolean,selected:Boolean,enabled:Boolean,fxCount:Int,onSelect:()->Unit,onGain:(Float)->Unit,onPan:(Float)->Unit,onMute:()->Unit,onSolo:()->Unit,onFx:()->Unit,position:Float,maxPosition:Float,positionEnabled:Boolean,onPosition:(Float)->Unit){
+@Composable fun MixerStrip(index:Int,name:String,color:Color,gain:Float,pan:Float,muted:Boolean,solo:Boolean,selected:Boolean,enabled:Boolean,fxCount:Int,route:Int,channels:List<MixRack.Channel>,onRoute:(Int)->Unit,onChannelFx:()->Unit,onSelect:()->Unit,onGain:(Float)->Unit,onPan:(Float)->Unit,onMute:()->Unit,onSolo:()->Unit,onFx:()->Unit,position:Float,maxPosition:Float,positionEnabled:Boolean,onPosition:(Float)->Unit){
  val c=MaterialTheme.colorScheme
  var more by remember{mutableStateOf(false)}
+ var routeOpen by remember{mutableStateOf(false)}
  val db=if(gain<=.0001f)"−∞ dB" else String.format(java.util.Locale.ROOT,"%.1f dB",20*log10(gain))
  Row(Modifier.fillMaxWidth().background(c.surface,RoundedCornerShape(7.dp)).border(1.dp,if(selected)c.primary else c.outline,RoundedCornerShape(7.dp)).heightIn(min=98.dp),verticalAlignment=Alignment.CenterVertically){
-  Box(Modifier.width(4.dp).height(92.dp).background(color,RoundedCornerShape(3.dp)))
+  Box(Modifier.width(4.dp).height(126.dp).background(color,RoundedCornerShape(3.dp)))
   Column(Modifier.weight(1f).padding(start=6.dp,end=2.dp,top=2.dp,bottom=4.dp)){
    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
     Row(Modifier.weight(1f).clickable(onClick=onSelect),verticalAlignment=Alignment.CenterVertically){
@@ -102,6 +103,19 @@ import android.view.HapticFeedbackConstants
      Slider(gain.coerceIn(0f,1f),onGain,enabled=enabled,colors=SliderDefaults.colors(thumbColor=c.primary,activeTrackColor=c.primary,inactiveTrackColor=c.outline.copy(alpha=.55f)),modifier=Modifier.fillMaxWidth().height(40.dp).semantics{contentDescription="Volume de $name"})
     }
     PanKnob(pan,enabled,c.primary,onPan)
+   }
+   Row(Modifier.fillMaxWidth().padding(end=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+    Text("Mix",fontSize=10.sp,color=c.onSurfaceVariant)
+    Box{
+     OutlinedButton(onClick={routeOpen=true},enabled=enabled,modifier=Modifier.width(76.dp).height(36.dp).semantics{contentDescription="Canal de mix da pista $name"},contentPadding=PaddingValues(horizontal=4.dp),shape=RoundedCornerShape(6.dp)){
+      Text(if(route==0)"M ▾" else "%02d ▾".format(route),fontSize=12.sp,color=if(enabled)c.primary else c.onSurfaceVariant)
+     }
+     DropdownMenu(routeOpen,{routeOpen=false},modifier=Modifier.heightIn(max=320.dp)){
+      channels.forEachIndexed{i,ch->DropdownMenuItem(text={Text((if(i==0)"M · " else "%02d · ".format(i))+ch.name, maxLines=1,overflow=TextOverflow.Ellipsis)},trailingIcon={if(i==route)Text("✓",color=c.primary)},onClick={onRoute(i);routeOpen=false})}
+     }
+    }
+    Text(channels.getOrNull(route)?.name.orEmpty(),fontSize=10.sp,color=c.onSurface,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
+    TextButton(onClick=onChannelFx,modifier=Modifier.height(36.dp),contentPadding=PaddingValues(horizontal=6.dp)){Text("FX canal ›",fontSize=10.sp)}
    }
   }
  }
