@@ -12,8 +12,9 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  private val take:File?,initial:LiveDsp.Snapshot,private val preferredIn:AudioDeviceInfo?,private val preferredOut:AudioDeviceInfo?,private val done:(Result)->Unit){
  data class Clip(val id:String,val file:File,val start:Int,val trimIn:Int,val trimOut:Int)
  data class Result(val frames:Int,val error:String?)
- data class AnalysisFrame(val lane:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray,val reduction:Map<String,Float>)
+ data class AnalysisFrame(val lane:String,val slot:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray,val reduction:Map<String,Float>)
  @Volatile var analysisLane=""
+ @Volatile var analysisSlot=""
  @Volatile var analysisFrame:AnalysisFrame?=null;private set
  @Volatile var actualInput:String?=null;private set
  @Volatile var actualOutput:String?=null;private set
@@ -47,7 +48,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val infos=clips.map{Wav.info(it.file)}
    val lengths=clips.indices.map{Wav.clipLength(infos[it].frames,clips[it].trimIn,clips[it].trimOut)}
    clips.forEach{files.add(RandomAccessFile(it.file,"r"))}
-   val end=if(micId!=null)Wav.MAX_FRAMES else clips.indices.maxOfOrNull{clips[it].start+lengths[it]}?:startFrame
+   val end=if(micId!=null)Wav.MAX_FRAMES else ((clips.indices.maxOfOrNull{clips[it].start+lengths[it]}?:startFrame)+(snapshot.channels.values.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0)).coerceAtMost(Wav.MAX_FRAMES)
    require(startFrame in 0..Wav.MAX_FRAMES)
    val outMin=AudioTrack.getMinBufferSize(Wav.RATE,AudioFormat.CHANNEL_OUT_STEREO,AudioFormat.ENCODING_PCM_16BIT)
    require(outMin>0){"Saída de áudio indisponível"}
@@ -70,7 +71,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    var dsp=LiveDsp.Mixer(ids,block)
    val left=Array(ids.size){FloatArray(block)};val right=Array(ids.size){FloatArray(block)}
    val raw=ByteArray(block*4);val rawMic=ByteArray(block*2);val mic=ShortArray(block);val mixed=ShortArray(block*2)
-   val tap=FloatArray(FxAnalysis.N);val preL=FloatArray(tap.size);val preR=FloatArray(tap.size);val postL=FloatArray(tap.size);val postR=FloatArray(tap.size);var tapOffset=0;var tapLane=""
+   val tap=FloatArray(FxAnalysis.N);val preL=FloatArray(tap.size);val preR=FloatArray(tap.size);val postL=FloatArray(tap.size);val postR=FloatArray(tap.size);var tapOffset=0;var tapLane="";var tapSlot=""
    var position=startFrame;var origin=startFrame
    track.play()
    var routeChecks=0;var inputChecks=0
@@ -104,13 +105,15 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     routeChecks++
     val state=snapshot
     monitorActive=micIndex>=0&&state.monitor&&safeRoute(track)
+    val requestedSlot=analysisSlot
+    dsp.requestedSlot=requestedSlot
     dsp.requestedTap=analysisLane
     outputPeak=dsp.render(left,right,n,state,micIndex,monitorActive,mixed)
     val requested=analysisLane
-    if(requested!=tapLane){tapLane=requested;tapOffset=0;analysisFrame=null}
+    if(requested!=tapLane||requestedSlot!=tapSlot){tapLane=requested;tapSlot=requestedSlot;tapOffset=0;analysisFrame=null}
     if(tapLane.isNotEmpty()){
      val takeCount=min(n,tap.size-tapOffset)
-     if(dsp.copyStereoTap(tapLane,preL,preR,postL,postR,tapOffset,takeCount)){tapOffset+=takeCount;if(tapOffset==tap.size){analysisFrame=AnalysisFrame(tapLane,preL.copyOf(),preR.copyOf(),postL.copyOf(),postR.copyOf(),state.channels[tapLane]?.inserts.orEmpty().filter{it.kind==Inserts.Kind.COMP&&it.enabled}.associate{it.id to dsp.gainReduction(tapLane,it.id)});tapOffset=0}}
+     if(dsp.copyStereoTap(tapLane,preL,preR,postL,postR,tapOffset,takeCount)){tapOffset+=takeCount;if(tapOffset==tap.size){analysisFrame=AnalysisFrame(tapLane,tapSlot,preL.copyOf(),preR.copyOf(),postL.copyOf(),postR.copyOf(),state.channels[tapLane]?.inserts.orEmpty().filter{it.enabled}.associate{it.id to dsp.gainReduction(tapLane,it.id)});tapOffset=0}}
     }
     if(preferredOut!=null&&routedOut==null)mixed.fill(0,0,n*2)
     var sent=0

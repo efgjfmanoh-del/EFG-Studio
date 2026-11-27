@@ -28,7 +28,7 @@ import java.util.UUID
  val active=slot.bands.firstOrNull{it.id==selected}?:slot.bands.firstOrNull()
  fun alter(id:String,f:(MultiEq.Band)->MultiEq.Band){change(slot.bands.map{if(it.id==id)f(it)else it})}
  Column(Modifier.fillMaxWidth().background(c.background,RoundedCornerShape(8.dp)).padding(6.dp)){
-  Text("Resposta EQ · Pré-inserts / Pós-inserts da pista",fontSize=11.sp)
+  Text("Resposta EQ · Pré/pós deste plugin",fontSize=11.sp)
   Canvas(Modifier.fillMaxWidth().height(224.dp).pointerInput(slot.id,enabled){
    detectTapGestures(onTap={p->val nearest=bands.minByOrNull{b->val x=(ln(b.hz/20.0)/ln(1000.0)*size.width).toFloat();val y=size.height*(18-if(MultiEq.gainType(b.type))b.gain else 0f)/36;hypot(p.x-x,p.y-y)};if(nearest!=null)selected=nearest.id},onDoubleTap={p->if(enabled&&bands.size<MultiEq.MAX_BANDS){val hz=(20*1000.0.pow((p.x/size.width).coerceIn(0f,1f).toDouble())).toFloat();val gain=18-36*(p.y/size.height).coerceIn(0f,1f);val b=MultiEq.Band(UUID.randomUUID().toString(),hz=hz,gain=gain);selected=b.id;edit(bands+b)}})
   }.pointerInput(slot.id,enabled){
@@ -82,9 +82,9 @@ import java.util.UUID
   }
  }
 }
-@Composable fun StereoSignalMeters(pre:SignalMeter.Level?,post:SignalMeter.Level?){
+@Composable fun StereoSignalMeters(pre:SignalMeter.Level?,post:SignalMeter.Level?,scope:String="pista · pré/pós cadeia"){
  Column(Modifier.fillMaxWidth().padding(6.dp)){
-  Text("Níveis da pista · pré/pós inserts, pré-fader",fontSize=12.sp)
+  Text("Níveis · $scope · pré-fader",fontSize=12.sp)
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
    listOf("Entrada" to pre,"Saída FX" to post).forEach{(title,m)->
     Column(Modifier.weight(1f)){

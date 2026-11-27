@@ -13,10 +13,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
-@Composable fun SpectrumPanel(pre:FloatArray?,post:FloatArray?){
+@Composable fun SpectrumPanel(pre:FloatArray?,post:FloatArray?,label:String="Espectro real da pista · pré/pós cadeia FX"){
  val c=MaterialTheme.colorScheme
  Column(Modifier.fillMaxWidth().background(c.background,RoundedCornerShape(8.dp)).padding(6.dp)){
-  Text("Espectro real da pista · pré/pós cadeia FX",fontSize=11.sp)
+  Text(label,fontSize=11.sp)
   Canvas(Modifier.fillMaxWidth().height(120.dp)){
    val w=size.width;val h=size.height
    fun x(hz:Double)=(ln(hz/20)/ln(1000.0)*w).toFloat()
