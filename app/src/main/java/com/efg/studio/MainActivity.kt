@@ -28,6 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.*
@@ -214,6 +216,7 @@ class MainActivity:ComponentActivity(){
   var fx by remember{mutableStateOf("")}
   var fxFrom by remember{mutableStateOf("Estúdio")}
   var addFx by remember{mutableStateOf(false)}
+  var spectrum by remember{mutableStateOf<FloatArray?>(null)}
   var rename by remember{mutableStateOf("")}
   var title by remember{mutableStateOf("")}
   var intro by remember{mutableStateOf(motion=="Suave")}
@@ -221,6 +224,16 @@ class MainActivity:ComponentActivity(){
   val progress by animateFloatAsState(if(reveal)1f else 0f,tween(1400),label="intro")
   LaunchedEffect(Unit){if(intro){delay(200);reveal=true;delay(2400);intro=false}}
   LaunchedEffect(playing,recording){while(playing||recording){live?.let{cursor=it.positionMs;inputLevel=it.inputPeak;outputLevel=it.outputPeak;monitoring=it.monitorActive;dropouts=it.underruns};delay(60)}}
+  LaunchedEffect(page,fx,playing,recording){
+   spectrum=null
+   val session=live
+   if(page=="FX"&&(playing||recording)&&session!=null){
+    session.analysisLane=fx
+    var previous:LiveSession.AnalysisFrame?=null
+    try{while(true){val frame=session.analysisFrame;if(frame!=null&&frame.lane==fx&&frame!==previous){previous=frame;spectrum=withContext(Dispatchers.Default){FxAnalysis.spectrum(frame.pcm)}};delay(80)}}
+    finally{session.analysisLane=""}
+   }
+  }
   val active=lanes.firstOrNull{it.id==selected}
   val pages=listOf("Projetos","Estúdio","Mixer","Master","Personalizar")
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
@@ -290,9 +303,11 @@ class MainActivity:ComponentActivity(){
          Text("INSERTS DA PISTA · "+slots(lane).size+"/12",fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
          slots(lane).forEachIndexed{i,s->key(s.id){Disclosure((i+1).toString()+". "+s.kind.label+(if(s.enabled)"" else " · bypass"),true){
           Row(verticalAlignment=Alignment.CenterVertically){Switch(s.enabled,{v->editSlot(lane.id,s.id){it.copy(enabled=v)}},enabled=canMix);TextButton(onClick={editSlots(lane.id){all->all.toMutableList().also{java.util.Collections.swap(it,i,i-1)}}},enabled=canMix&&i>0){Text("↑")};TextButton(onClick={editSlots(lane.id){all->all.toMutableList().also{java.util.Collections.swap(it,i,i+1)}}},enabled=canMix&&i<slots(lane).lastIndex){Text("↓")};TextButton(onClick={editSlots(lane.id){all->all.filterNot{it.id==s.id}}},enabled=canMix){Text("Remover")}}
+          FxGraph(s,spectrum,canMix&&s.enabled){f,g->editSlot(lane.id,s.id){it.copy(a=f,b=g)}}
           when(s.kind){
            Inserts.Kind.FILTER->FxSlider("Corte",s.a,20f..500f,"Hz",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
            Inserts.Kind.EQ->{FxSlider("Graves",s.a,-12f..12f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}};FxSlider("Médios",s.b,-12f..12f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(b=v)}};FxSlider("Agudos",s.c,-12f..12f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(c=v)}}}
+           Inserts.Kind.PARAMETRIC->{FxSlider("Frequência",s.a,20f..20000f,"Hz",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}};FxSlider("Ganho",s.b,-18f..18f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(b=v)}};FxSlider("Q",s.c,.1f..12f,"",s.enabled){v->editSlot(lane.id,s.id){it.copy(c=v)}}}
            Inserts.Kind.COMP->{FxSlider("Threshold",s.a,-48f..0f,"dBFS",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}};FxSlider("Ratio",s.b,1f..20f,":1",s.enabled){v->editSlot(lane.id,s.id){it.copy(b=v)}};FxSlider("Makeup",s.c,-6f..12f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(c=v)}}}
            Inserts.Kind.DRIVE->FxSlider("Drive",s.a,0f..1f,"",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
           }

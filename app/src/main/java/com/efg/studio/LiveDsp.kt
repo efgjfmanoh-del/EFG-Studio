@@ -18,6 +18,11 @@ object LiveDsp {
   private val sources=IntArray(ids.size)
   private val audible=BooleanArray(ids.size)
   private var initialized=false
+  fun copyTap(id:String,dest:FloatArray,offset:Int,n:Int):Boolean{
+   val i=ids.indexOf(id);if(i<0)return false
+   for(j in 0 until n)dest[offset+j]=(left[i][j]+right[i][j])*.5f
+   return true
+  }
   fun render(inputL:Array<FloatArray>,inputR:Array<FloatArray>,frames:Int,snapshot:Snapshot,micIndex:Int,monitor:Boolean,out:ShortArray):Float{
    require(frames in 1..block && out.size>=frames*2)
    for(i in ids.indices){controls[i]=snapshot.channels[ids[i]]?:Control(muted=true);sources[i]=ids.indexOf(controls[i].source)}
