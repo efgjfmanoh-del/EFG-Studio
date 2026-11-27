@@ -10,8 +10,8 @@ android {
   applicationId = "com.efg.studio"
   minSdk = 26
   targetSdk = 35
-  versionCode = 18
-  versionName = "0.5.3-dev"
+  versionCode = 19
+  versionName = "0.5.4-dev"
  }
  buildFeatures { compose = true }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

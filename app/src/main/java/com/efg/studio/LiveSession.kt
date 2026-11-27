@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Streaming prototype. Transport owns one worker; never reads Compose state from it. */
 class LiveSession(private val clips:List<Clip>,private val startFrame:Int,private val micId:String?,
- private val take:File?,initial:LiveDsp.Snapshot,private val preferredIn:AudioDeviceInfo?,private val preferredOut:AudioDeviceInfo?,private val done:(Result)->Unit){
+ private val take:File?,initial:LiveDsp.Snapshot,private val preferredIn:AudioDeviceInfo?,private val preferredOut:AudioDeviceInfo?,private val requestedBuffer:Int=0,private val done:(Result)->Unit){
  data class Clip(val id:String,val file:File,val start:Int,val trimIn:Int,val trimOut:Int)
  data class Result(val frames:Int,val error:String?)
  data class AnalysisFrame(val lane:String,val slot:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray,val reduction:Map<String,Float>)
@@ -17,6 +17,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var analysisSlot=""
  @Volatile var analysisFrame:AnalysisFrame?=null;private set
  @Volatile var rackMeters:List<MixRack.Meter> = emptyList();private set
+ @Volatile var actualBuffer:AudioBufferConfig.Actual?=null;private set
  @Volatile var actualInput:String?=null;private set
  @Volatile var actualOutput:String?=null;private set
  @Volatile var snapshot=initial
@@ -38,7 +39,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  }
  @Suppress("MissingPermission")
  private fun run(){
-  val block=256
+  val block=AudioBufferConfig.block(requestedBuffer)
   val ids=clips.map{it.id}+listOfNotNull(micId)
   val micIndex=if(micId==null)-1 else ids.lastIndex
   val files=ArrayList<RandomAccessFile>()
@@ -56,14 +57,15 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val track=AudioTrack.Builder()
     .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
     .setAudioFormat(AudioFormat.Builder().setSampleRate(Wav.RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
-    .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(max(outMin,block*4*4))
+    .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(AudioBufferConfig.allocationBytes(requestedBuffer,outMin,2))
     .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build()
    output=track;check(track.state==AudioTrack.STATE_INITIALIZED){"Saída não inicializou"}
    if(preferredOut!=null)check(track.setPreferredDevice(preferredOut)){"Android recusou a saída solicitada"}
+   if(requestedBuffer!=0)track.setBufferSizeInFrames(AudioBufferConfig.requested(requestedBuffer))
    if(micId!=null){
     val min=AudioRecord.getMinBufferSize(Wav.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
     require(min>0){"Microfone indisponível"}
-    val rec=AudioRecord(MediaRecorder.AudioSource.MIC,Wav.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,max(min,block*2*4))
+    val rec=AudioRecord(MediaRecorder.AudioSource.MIC,Wav.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,AudioBufferConfig.allocationBytes(requestedBuffer,min,1))
     input=rec;check(rec.state==AudioRecord.STATE_INITIALIZED){"Microfone não inicializou"}
     if(preferredIn!=null)check(rec.setPreferredDevice(preferredIn)){"Android recusou a entrada solicitada"}
     val file=RandomAccessFile(requireNotNull(take),"rw");dry=file;file.setLength(0);Wav.header(file,1,0)
@@ -73,12 +75,14 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val left=Array(ids.size){FloatArray(block)};val right=Array(ids.size){FloatArray(block)}
    val raw=ByteArray(block*4);val rawMic=ByteArray(block*2);val mic=ShortArray(block);val mixed=ShortArray(block*2)
    val tap=FloatArray(FxAnalysis.N);val preL=FloatArray(tap.size);val preR=FloatArray(tap.size);val postL=FloatArray(tap.size);val postR=FloatArray(tap.size);var tapOffset=0;var tapLane="";var tapSlot=""
-   var position=startFrame;var origin=startFrame
+   var position=startFrame;var origin=startFrame;var writtenFrames=0L;var headBase=0L
    track.play()
+   fun reportBuffer(queued:Int?){actualBuffer=AudioBufferConfig.Actual(requestedBuffer,block,input?.bufferSizeInFrames,track.bufferSizeInFrames,track.bufferCapacityInFrames,track.sampleRate,track.performanceMode==AudioTrack.PERFORMANCE_MODE_LOW_LATENCY,queued)}
+   reportBuffer(null)
    var routeChecks=0;var inputChecks=0;var meterTick=0
    while(!stopping){
     val seek=seekRequest.getAndSet(-1)
-    if(seek>=0&&micId==null){track.pause();track.flush();position=seek.coerceIn(0,(end-1).coerceAtLeast(0));origin=position;positionMs=position/48;dsp=LiveDsp.Mixer(ids,block);tapOffset=0;analysisFrame=null;track.play()}
+    if(seek>=0&&micId==null){track.pause();track.flush();position=seek.coerceIn(0,(end-1).coerceAtLeast(0));origin=position;positionMs=position/48;dsp=LiveDsp.Mixer(ids,block);tapOffset=0;analysisFrame=null;writtenFrames=0;headBase=track.playbackHeadPosition.toLong() and 0xffffffffL;track.play()}
     if(position>=end)break
     var n=min(block,end-position)
     val rec=input
@@ -110,7 +114,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     dsp.requestedSlot=requestedSlot
     dsp.requestedTap=analysisLane
     outputPeak=dsp.render(left,right,n,state,micIndex,monitorActive,mixed)
-    if(++meterTick>=12){rackMeters=dsp.rackMeters();meterTick=0}
+    if(++meterTick>=max(1,3072/block)){rackMeters=dsp.rackMeters();meterTick=0}
     val requested=analysisLane
     if(requested!=tapLane||requestedSlot!=tapSlot){tapLane=requested;tapSlot=requestedSlot;tapOffset=0;analysisFrame=null}
     if(tapLane.isNotEmpty()){
@@ -120,7 +124,8 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     if(preferredOut!=null&&routedOut==null)mixed.fill(0,0,n*2)
     var sent=0
     while(sent<n*2&&!stopping){val k=track.write(mixed,sent,n*2-sent,AudioTrack.WRITE_BLOCKING);check(k>0){"Saída interrompida: $k"};sent+=k}
-    position+=n;positionMs=position/48;underruns=track.underrunCount
+    writtenFrames+=sent/2;position+=n;positionMs=position/48;underruns=track.underrunCount
+    if(meterTick==0){val head=track.playbackHeadPosition.toLong() and 0xffffffffL;val consumed=(head-headBase) and 0xffffffffL;val queued=writtenFrames-consumed;reportBuffer(queued.takeIf{it in 0..track.bufferCapacityInFrames.toLong()}?.toInt())}
    }
    // Let queued playback finish on natural completion, not on user stop.
    if(!stopping&&micId==null){val remaining=(position-origin)-track.playbackHeadPosition.toLong()
