@@ -49,11 +49,7 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
  var destination by remember(selected){mutableStateOf("")}
  val colors=listOf(0L,0xFF33D69BL,0xFFF06A70L,0xFFE9B62FL,0xFF4FB0D8L,0xFFB49DF8L)
  fun edit(i:Int,f:(MixRack.Channel)->MixRack.Channel)=change(state.edit(i,f))
- Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
-  Row(verticalAlignment=Alignment.CenterVertically){Text("Mesa de mixagem",fontSize=19.sp,fontWeight=FontWeight.Bold);HelpDot("Roteamento","Associe pistas a canais. Sends pós-fader transportam áudio; sidechain alimenta o detector do compressor sem misturar o sinal. Ciclos são bloqueados.")}
-  Text("Master + 16 canais · 10 inserts por canal",fontSize=11.sp,color=c.onSurfaceVariant)
-  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-   for(i in 0 until MixRack.COUNT){val b=state.channel(i);val tint=if(b.color==0L)c.primary else Color(b.color);val met=meters.getOrNull(i)
+ @Composable fun Strip(i:Int){val b=state.channel(i);val tint=if(b.color==0L)c.primary else Color(b.color);val met=meters.getOrNull(i)
     key(i){Column(Modifier.width(80.dp).background(c.surface,RoundedCornerShape(8.dp)).border(1.dp,if(selected==i)c.primary else c.outline,RoundedCornerShape(8.dp)).padding(4.dp),horizontalAlignment=Alignment.CenterHorizontally){
      Column(Modifier.fillMaxWidth().clickable{select(i)}.background(tint.copy(alpha=.2f),RoundedCornerShape(4.dp)).padding(4.dp),horizontalAlignment=Alignment.CenterHorizontally){
       Text(if(i==0)"M" else "%02d".format(i),color=tint,fontWeight=FontWeight.Bold,fontSize=13.sp);Text(b.name,maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=11.sp)
@@ -64,6 +60,14 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
      Row{TextButton(onClick={edit(i){it.copy(mute=!it.mute)}},enabled=enabled,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f)){Text("M",color=if(b.mute)c.error else c.onSurface)};TextButton(onClick={edit(i){it.copy(solo=!it.solo)}},enabled=enabled&&i!=0,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f)){Text("S",color=if(b.solo)c.primary else c.onSurface)}}
      OutlinedButton(onClick={select(i);fx(i)},contentPadding=PaddingValues(0.dp),modifier=Modifier.fillMaxWidth()){Text("FX "+b.inserts.size,fontSize=11.sp)}
     }}
+ }
+ Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+  Row(verticalAlignment=Alignment.CenterVertically){Text("Mesa de mixagem",fontSize=19.sp,fontWeight=FontWeight.Bold);HelpDot("Roteamento","Associe pistas a canais. Sends pós-fader transportam áudio; sidechain alimenta o detector do compressor sem misturar o sinal. Ciclos são bloqueados.")}
+  Text("Master + 16 canais · 10 inserts por canal",fontSize=11.sp,color=c.onSurfaceVariant)
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+   Strip(0)
+   Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+    for(i in 1 until MixRack.COUNT)Strip(i)
    }
   }
   Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=c.surface)){
@@ -81,6 +85,7 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
    if(selected==0)Text("Master: saída final. Não envia áudio de volta aos canais.",fontSize=12.sp)
    else{
     Text("Sends pós-fader",fontWeight=FontWeight.Bold)
+    Text(ch.name+" → "+if(ch.sends.isEmpty())"sem saída audível" else ch.sends.keys.sorted().joinToString(" · "){state.channel(it).name},fontSize=11.sp,color=c.primary)
     for((to,level) in ch.sends.toSortedMap()){
      Row(verticalAlignment=Alignment.CenterVertically){Text("→ "+state.channel(to).name,modifier=Modifier.weight(1f));TextButton(onClick={edit(selected){it.copy(sends=it.sends-to)}},enabled=enabled){Text("Remover")}}
      Slider(level,{v->edit(selected){it.copy(sends=it.sends+(to to v))}},enabled=enabled)
