@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_qa:
+        description: 'Publicar candidato QA assinado (não oficial)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -40,29 +45,76 @@ jobs:
       - name: Verify and provision Android SDK
         run: bash automation/prepare-android-sdk.sh
       - run: gradle :app:assembleDebug :app:lintDebug --no-daemon
-      - name: Enforce offline APK policy
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK=app/build/outputs/apk/debug/app-debug.apk
-          mkdir -p dist
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" > dist/permissions.txt
-          cat dist/permissions.txt
-          if grep -E "android\.permission\.(INTERNET|ACCESS_NETWORK_STATE|CHANGE_NETWORK_STATE|ACCESS_WIFI_STATE|CHANGE_WIFI_STATE)'" dist/permissions.txt; then
-            echo "::error::Offline policy violated: network permission present"
-            exit 1
-          fi
-          grep -F "android.permission.RECORD_AUDIO" dist/permissions.txt
+      - name: Enforce offline except updater policy
+        run: python3 automation/offline_guard.py app/build/outputs/apk/debug/app-debug.apk
       - name: Verify APK and checkpoint
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/EFG-Studio-0.2.0-dev.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/EFG-Studio-0.2.0-dev.apk > dist/signature.txt
+          cp app/build/outputs/apk/debug/app-debug.apk dist/EFG-Studio-0.2.1-dev.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/EFG-Studio-0.2.1-dev.apk > dist/signature.txt
           echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT" > dist/provenance.txt
-          (cd dist && sha256sum EFG-Studio-0.2.0-dev.apk > SHA256SUMS)
+          (cd dist && sha256sum EFG-Studio-0.2.1-dev.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: EFG-Studio-0.2.0-dev
+          name: EFG-Studio-0.2.1-dev
           path: dist/
           if-no-files-found: error
           retention-days: 30
+  signed-qa:
+    needs: apk
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_qa == true && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: bash automation/prepare-android-sdk.sh
+      - name: Build signed candidate
+        env:
+          KEYSTORE_B64: ${{ secrets.EFG_STUDIO_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.EFG_STUDIO_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.EFG_STUDIO_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.EFG_STUDIO_KEY_ALIAS }}
+          EXPECTED_CERT: ${{ vars.EFG_STUDIO_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64" && test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD" && test -n "$KEY_ALIAS"
+          [[ "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/studio.jks"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/studio.jks"
+          gradle :app:assembleRelease :app:lintRelease --no-daemon
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p signed
+          "$tools/zipalign" -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/studio.jks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out signed/EFG-Studio.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs signed/EFG-Studio.apk | tee signed/signature.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" signed/signature.txt
+          grep -Fx "Number of signers: 1" signed/signature.txt
+          python3 automation/offline_guard.py signed/EFG-Studio.apk
+          python3 automation/update_manifest.py signed/EFG-Studio.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EFG-Studio-signed-QA
+          path: signed/
+      - name: Publish explicitly authorized QA only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd signed
+          sha256sum -c SHA256SUMS
+          tag=$(jq -er .tag update.json)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::Version already exists; do not replace releases"
+            exit 1
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "EFG Studio QA $tag" --notes "Experimental signed candidate. Not official production." EFG-Studio.apk update.json SHA256SUMS
+          gh release edit "$tag" --draft=false --prerelease

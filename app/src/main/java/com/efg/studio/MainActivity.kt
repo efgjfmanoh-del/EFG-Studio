@@ -49,6 +49,8 @@ class MainActivity:ComponentActivity(){
  private val prefs by lazy{getSharedPreferences("mix",MODE_PRIVATE)}
  private val mix by lazy{File(cacheDir,"mix.wav")}
  private var selected by mutableStateOf("")
+ private var updateLabel by mutableStateOf("Atualizações")
+ private lateinit var updates:UpdateCenter
  private var status by mutableStateOf("Adicione uma pista para começar.")
  private var busy by mutableStateOf(false)
  private var playing by mutableStateOf(false)
@@ -141,6 +143,7 @@ class MainActivity:ComponentActivity(){
  }
  override fun onCreate(savedInstanceState:Bundle?){
   super.onCreate(savedInstanceState);paletteIndex=prefs.getInt("theme",0).coerceIn(palettes.indices);motion=prefs.getString("motion","Suave")?:"Suave";load()
+  updates=UpdateCenter(this){label->updateLabel=label}
   setContent {
    val p=palettes[paletteIndex]
    val scheme=if(paletteIndex==4) lightColorScheme(primary=Color(p.accent),onPrimary=Color(p.onAccent),background=Color(p.bg),surface=Color(p.card),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),onSurfaceVariant=Color(p.muted))
@@ -186,7 +189,7 @@ class MainActivity:ComponentActivity(){
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=10.dp)){
      Row(Modifier.height(50.dp),verticalAlignment=Alignment.CenterVertically){
       Box{TextButton(onClick={menu=true}){Text("☰",fontSize=20.sp)};DropdownMenu(menu,{menu=false}){pages.forEach{p->DropdownMenuItem(text={Text(p)},onClick={page=p;menu=false})}}}
-      Brand();Spacer(Modifier.weight(1f));TextButton(onClick={page="Personalizar"}){Text("⚙",fontSize=20.sp)}
+      Brand();Spacer(Modifier.weight(1f));TextButton(onClick={updates.show()},enabled=idle){Text(if(updateLabel.startsWith("Nova")||updateLabel.startsWith("Atualização pronta"))"↓ •" else "↓",fontSize=20.sp)};TextButton(onClick={page="Personalizar"}){Text("⚙",fontSize=20.sp)}
      }
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){pages.forEach{p->TextButton(onClick={page=p}){Text(p,color=if(page==p)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,fontWeight=if(page==p)FontWeight.Bold else FontWeight.Normal)}}}
      HorizontalDivider()
@@ -226,7 +229,8 @@ class MainActivity:ComponentActivity(){
       else->Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){
        Disclosure("Temas e cores",true){palettes.forEachIndexed{i,p->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(paletteIndex==i,{paletteIndex=i;save()});Box(Modifier.size(16.dp).background(Color(p.accent)));Spacer(Modifier.width(8.dp));Text(p.name)}}}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
-       Disclosure("Sobre",false){Text("EFG Studio 0.2.0 DEV · Sessão local");Text("Atualizador, edição de clipes e EFG Tune ainda pendentes.")}
+       Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.2.1 DEV · Sessão local");Text("Edição de clipes e EFG Tune ainda pendentes.")}
       }
      }
      HorizontalDivider();Text(status,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(vertical=3.dp))
@@ -258,6 +262,8 @@ class MainActivity:ComponentActivity(){
   }
  }
 
+ override fun onResume(){super.onResume();if(::updates.isInitialized)updates.resume()}
+ override fun onPause(){if(::updates.isInitialized)updates.pause();super.onPause()}
  override fun onStop(){epoch++;capture=false;stopPlayer();save();super.onStop()}
- override fun onDestroy(){closed=true;capture=false;stopPlayer();super.onDestroy()}
+ override fun onDestroy(){if(::updates.isInitialized)updates.close();closed=true;capture=false;stopPlayer();super.onDestroy()}
 }
