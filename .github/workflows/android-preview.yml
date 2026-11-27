@@ -24,6 +24,7 @@ jobs:
           gradle-version: '8.9'
       - name: Verify and provision Android SDK
         run: bash automation/prepare-android-sdk.sh
+      - run: python3 automation/test_updater_contract.py
       - run: gradle :app:testDebugUnitTest --no-daemon
       - uses: actions/upload-artifact@v4
         if: always()

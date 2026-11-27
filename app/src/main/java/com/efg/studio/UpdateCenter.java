@@ -100,7 +100,8 @@ final class UpdateCenter {
             ui(()->{checking=false;checkedAt=System.currentTimeMillis();info=result;status=result==null?"Você já está atualizado":"Nova versão "+result.name+" disponível";refresh();});
         }catch(Exception e){ui(()->{checking=false;checkedAt=System.currentTimeMillis();status=e instanceof SecurityException?"Atualização incompatível com esta assinatura.":"Sem conexão com o canal. Tente novamente.";refresh();});}});
     }
-    File file(Info v){File dir=a.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);if(dir==null)throw new IllegalStateException("Armazenamento indisponível");return new File(dir,"studio-updates/studio-"+v.code+".apk");}
+    static String relativePath(Info v){return "studio-updates/studio-"+v.code+".apk";}
+    File file(Info v){File dir=a.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);if(dir==null)throw new IllegalStateException("Armazenamento indisponível");return new File(dir,relativePath(v));}
     void start(){
         if(info==null||info.code<=installed||id>=0||verifying||verified||checking)return;
         try{File f=file(info);if(!f.getParentFile().isDirectory()&&!f.getParentFile().mkdirs())throw new IOException("Pasta");
@@ -108,7 +109,7 @@ final class UpdateCenter {
             DownloadManager.Request r=new DownloadManager.Request(Uri.parse(info.url()));r.setTitle("EFG Studio "+info.name);r.setDescription("Atualização experimental");
             r.setMimeType("application/vnd.android.package-archive");r.setAllowedOverMetered(true);r.setAllowedOverRoaming(false);
             r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            r.setDestinationInExternalFilesDir(a,Environment.DIRECTORY_DOWNLOADS,"studio-updates/qa-"+info.code+".apk");
+            r.setDestinationInExternalFilesDir(a,Environment.DIRECTORY_DOWNLOADS,relativePath(info));
             id=dm.enqueue(r);prefs.edit().putLong("id",id).putString("info",info.json().toString()).apply();
             downloadedBytes=0;progress=0;status="Baixando em segundo plano";refresh();
         }catch(Exception e){status="Não foi possível iniciar. Tente novamente.";refresh();}
