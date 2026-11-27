@@ -53,9 +53,9 @@ class MainActivity:ComponentActivity(){
   Palette("Diaro Azul",0xFF000000,0xFF101010,0xFF262626,0xFFFFFFFF,0xFF9A9A9A,0xFF5AB4FF,0xFF000000),
   Palette("Laranja Rua",0xFF0A0A0A,0xFF161616,0xFF2E2E2E,0xFFF5F5F5,0xFF999999,0xFFFF6A1A,0xFF000000),
   Palette("Claro",0xFFF2F4F5,0xFFFFFFFF,0xFFD5DDE1,0xFF0B1A21,0xFF5D7480,0xFF1B8FBF,0xFFFFFFFF),
-  Palette("EFG Esmeralda · World Creator",EmeraldPalette.BG,EmeraldPalette.CARD,EmeraldPalette.LINE,EmeraldPalette.TEXT,EmeraldPalette.MUTED,EmeraldPalette.PRIMARY,EmeraldPalette.ON_ACCENT),
-  Palette("EFG Fênix",EmeraldPalette.BG,EmeraldPalette.CARD,BrandThemes.FENIX.line,EmeraldPalette.TEXT,EmeraldPalette.MUTED,BrandThemes.FENIX.primary,BrandThemes.FENIX.onAccent),
-  Palette("EFG Girassol",EmeraldPalette.BG,EmeraldPalette.CARD,BrandThemes.GIRASSOL.line,EmeraldPalette.TEXT,EmeraldPalette.MUTED,BrandThemes.GIRASSOL.primary,BrandThemes.GIRASSOL.onAccent)
+  Palette("EFG Esmeralda · World Creator",BrandThemes.ESMERALDA.bg,BrandThemes.ESMERALDA.card,BrandThemes.ESMERALDA.line,BrandThemes.ESMERALDA.text,BrandThemes.ESMERALDA.muted,BrandThemes.ESMERALDA.primary,BrandThemes.ESMERALDA.onAccent),
+  Palette("EFG Fênix",BrandThemes.FENIX.bg,BrandThemes.FENIX.card,BrandThemes.FENIX.line,BrandThemes.FENIX.text,BrandThemes.FENIX.muted,BrandThemes.FENIX.primary,BrandThemes.FENIX.onAccent),
+  Palette("EFG Girassol",BrandThemes.GIRASSOL.bg,BrandThemes.GIRASSOL.card,BrandThemes.GIRASSOL.line,BrandThemes.GIRASSOL.text,BrandThemes.GIRASSOL.muted,BrandThemes.GIRASSOL.primary,BrandThemes.GIRASSOL.onAccent)
  )
 
  private data class Lane(val id:String,val name:String,val file:String="",val gain:Float=.7f,val pan:Float=0f,val muted:Boolean=false,val solo:Boolean=false,val start:Int=0,val hp:Boolean=false,val drive:Float=0f,val frames:Int=0,val peaks:List<Float> = emptyList(),val trimIn:Int=0,val trimOut:Int=0,val sidechain:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null)
@@ -233,10 +233,18 @@ class MainActivity:ComponentActivity(){
   setContent {
    val p=palettes[paletteIndex]
    val brand=BrandThemes.all.getOrNull(paletteIndex-5)
-   val scheme=if(brand!=null) darkColorScheme(primary=Color(brand.primary),onPrimary=Color(brand.onAccent),primaryContainer=Color(brand.container),onPrimaryContainer=Color(brand.light),secondary=Color(brand.light),onSecondary=Color(brand.onAccent),secondaryContainer=Color(brand.container),onSecondaryContainer=Color(EmeraldPalette.TEXT),tertiary=Color(EmeraldPalette.GOLD),onTertiary=Color(brand.onAccent),tertiaryContainer=Color(EmeraldPalette.CARD),onTertiaryContainer=Color(EmeraldPalette.GOLD),background=Color(p.bg),surface=Color(p.card),surfaceVariant=Color(EmeraldPalette.CARD),surfaceTint=Color(brand.primary),surfaceContainer=Color(EmeraldPalette.CARD),surfaceContainerHigh=Color(EmeraldPalette.CARD),surfaceContainerHighest=Color(EmeraldPalette.CARD),surfaceContainerLow=Color(EmeraldPalette.BG),surfaceContainerLowest=Color(EmeraldPalette.BG),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),outlineVariant=Color(brand.line),onSurfaceVariant=Color(p.muted),inverseSurface=Color(EmeraldPalette.TEXT),inverseOnSurface=Color(EmeraldPalette.BG),inversePrimary=Color(brand.container))
+   val scheme=if(brand!=null) darkColorScheme(
+    primary=Color(brand.primary),onPrimary=Color(brand.onAccent),primaryContainer=Color(brand.container),onPrimaryContainer=Color(brand.text),
+    secondary=Color(brand.light),onSecondary=Color(brand.onAccent),secondaryContainer=Color(brand.raised),onSecondaryContainer=Color(brand.text),
+    tertiary=Color(brand.light),onTertiary=Color(brand.onAccent),tertiaryContainer=Color(brand.raised),onTertiaryContainer=Color(brand.text),
+    background=Color(brand.bg),onBackground=Color(brand.text),surface=Color(brand.card),onSurface=Color(brand.text),
+    surfaceVariant=Color(brand.raised),onSurfaceVariant=Color(brand.muted),surfaceTint=Color(brand.primary),
+    surfaceContainer=Color(brand.card),surfaceContainerHigh=Color(brand.raised),surfaceContainerHighest=Color(brand.raised),
+    surfaceContainerLow=Color(brand.bg),surfaceContainerLowest=Color(brand.deep),
+    outline=Color(brand.line),outlineVariant=Color(brand.line),inverseSurface=Color(brand.text),inverseOnSurface=Color(brand.deep),inversePrimary=Color(brand.container))
     else if(paletteIndex==4) lightColorScheme(primary=Color(p.accent),onPrimary=Color(p.onAccent),background=Color(p.bg),surface=Color(p.card),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),onSurfaceVariant=Color(p.muted))
     else darkColorScheme(primary=Color(p.accent),onPrimary=Color(p.onAccent),background=Color(p.bg),surface=Color(p.card),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),onSurfaceVariant=Color(p.muted))
-   MaterialTheme(colorScheme=scheme){ Studio() }
+   MaterialTheme(colorScheme=scheme){ CompositionLocalProvider(LocalContentColor provides scheme.onSurface){ Studio() } }
   }
  }
 
@@ -299,14 +307,19 @@ class MainActivity:ComponentActivity(){
   val active=lanes.firstOrNull{it.id==selected}
   val pages=listOf("Estúdio","Letra","Projeto")
   val menuPages=pages+listOf("Projetos","Master","Personalizar")
-  Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
+  Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground){
    Box(Modifier.fillMaxSize()){
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=10.dp)){
      Row(Modifier.height(50.dp),verticalAlignment=Alignment.CenterVertically){
       Box{TextButton(onClick={menu=true}){Text("☰",fontSize=20.sp)};DropdownMenu(menu,{menu=false}){menuPages.forEach{p->DropdownMenuItem(text={Text(p)},onClick={page=p;menu=false})}}}
       Brand();Spacer(Modifier.weight(1f));TextButton(onClick={updates.show()},enabled=idle){Text(if(updateLabel.startsWith("Nova")||updateLabel.startsWith("Atualização pronta"))"↓ •" else "↓",fontSize=20.sp)};TextButton(onClick={page="Projeto"}){Text("⚙",fontSize=20.sp)}
      }
-     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){pages.forEach{p->TextButton(onClick={page=p}){Text(p,color=if(page==p)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,fontWeight=if(page==p)FontWeight.Bold else FontWeight.Normal)}}}
+     Row(Modifier.fillMaxWidth().padding(vertical=4.dp).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(8.dp)),horizontalArrangement=Arrangement.spacedBy(3.dp)){pages.forEach{p->
+      val activePage=page==p
+      TextButton(onClick={page=p},modifier=Modifier.weight(1f).background(if(activePage)MaterialTheme.colorScheme.primaryContainer else Color.Transparent,RoundedCornerShape(7.dp)).then(if(activePage)Modifier.border(1.dp,MaterialTheme.colorScheme.primary,RoundedCornerShape(7.dp))else Modifier)){
+       Text(p,color=if(activePage)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,fontWeight=if(activePage)FontWeight.Bold else FontWeight.Normal)
+      }
+     }}
      HorizontalDivider()
      when(page){
       "Estúdio"->{
@@ -324,10 +337,10 @@ class MainActivity:ComponentActivity(){
          }
          Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
         lanes.forEachIndexed{i,l->
-         val col=Color(colors[i%colors.size]);val fg=MaterialTheme.colorScheme.onSurface
+         val col=if(paletteIndex>=5&&i==0)MaterialTheme.colorScheme.primary else Color(colors[i%colors.size]);val fg=MaterialTheme.colorScheme.onSurface
          if(clipSelected==l.id&&l.frames>0&&!mixOpen){ClipActions(Modifier.fillMaxWidth().padding(start=76.dp),idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,cursor*48)!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{rename=l.id;title=l.name},{clipSelected=""})}
          Box(Modifier.fillMaxWidth().height(laneHeight)){
-         Row(Modifier.fillMaxWidth().fillMaxHeight().background(if(selected==l.id)MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background,RoundedCornerShape(4.dp)),verticalAlignment=Alignment.CenterVertically){
+         Row(Modifier.fillMaxWidth().fillMaxHeight().background(if(selected==l.id)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background,RoundedCornerShape(4.dp)),verticalAlignment=Alignment.CenterVertically){
           Column(Modifier.width(76.dp).clickable{selected=l.id;clipSelected="";save()}.padding(4.dp)){Text("●  "+(i+1),color=col,fontSize=12.sp);Text(l.name,fontSize=11.sp,maxLines=2);Text(if(l.muted)"M" else if(l.solo)"S" else if(l.frames>0)"WAV" else "Vazia",color=col,fontSize=10.sp)}
           val liveLane by rememberUpdatedState(l)
           Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical=5.dp).pointerInput(l.id,seekEnabled){
@@ -355,7 +368,7 @@ class MainActivity:ComponentActivity(){
           }){
            for(k in 0..4){val x=size.width*k/4;drawLine(fg.copy(alpha=.12f),Offset(x,0f),Offset(x,size.height))}
            if(l.frames>0&&l.peaks.isNotEmpty()){val x0=size.width*(l.start/48f-window)/visible;val width=size.width*length(l)/48f/visible
-            clipRect{drawRect(col.copy(alpha=.28f),Offset(x0,0f),androidx.compose.ui.geometry.Size(width,size.height))
+            clipRect{drawRect(col.copy(alpha=.34f),Offset(x0,0f),androidx.compose.ui.geometry.Size(width,size.height))
              l.peaks.forEachIndexed{j,v->val source=l.frames*j.toFloat()/l.peaks.size;if(source>=l.trimIn&&source<l.frames-l.trimOut){val x=x0+(source-l.trimIn)/length(l)*width;val h=(v*size.height*.47f).coerceAtLeast(1f);drawLine(col,Offset(x,size.height/2-h),Offset(x,size.height/2+h),strokeWidth=max(1f,width/l.peaks.size*.6f))}}
              if(clipSelected==l.id){drawRect(fg,Offset(x0,1f),androidx.compose.ui.geometry.Size(width,(size.height-2).coerceAtLeast(1f)),style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()));drawCircle(fg,5.dp.toPx(),Offset(x0,size.height/2));drawCircle(fg,5.dp.toPx(),Offset(x0+width,size.height/2))}
             }
@@ -363,7 +376,7 @@ class MainActivity:ComponentActivity(){
           }
          }
          SlidingMixPanel(visible=mixOpen,modifier=Modifier.align(Alignment.CenterStart).fillMaxWidth(.88f),animated=motion=="Suave"){
-          Box(Modifier.background(MaterialTheme.colorScheme.background)){
+          Box(Modifier.background(MaterialTheme.colorScheme.surface)){
            MixerStrip(index=i+1,name=l.name,color=col,gain=l.gain,pan=l.pan,muted=l.muted,solo=l.solo,selected=selected==l.id,enabled=canMix,fxCount=slots(l).size,
             onSelect={selected=l.id;save()},onGain={v->change(l.id){it.copy(gain=v)}},onPan={v->change(l.id){it.copy(pan=v)}},onMute={change(l.id){it.copy(muted=!it.muted)}},onSolo={change(l.id){it.copy(solo=!it.solo)}},onFx={fx=l.id;fxFrom="Estúdio";page="FX"},position=l.start/48f,maxPosition=maxOf(1f,(Wav.MAX_FRAMES-length(l))/48f),positionEnabled=idle&&l.frames>0,onPosition={v->change(l.id){it.copy(start=v.toInt()*48)}})
           }
@@ -483,7 +496,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Temas e cores",true){palettes.forEachIndexed{i,p->
         Row(Modifier.fillMaxWidth().clickable{paletteIndex=i;save()},verticalAlignment=Alignment.CenterVertically){
          RadioButton(paletteIndex==i,{paletteIndex=i;save()});Column(Modifier.weight(1f).padding(vertical=6.dp)){
-          Text(p.name,fontWeight=if(paletteIndex==i)FontWeight.Bold else FontWeight.Normal)
+          Text(p.name,fontWeight=if(paletteIndex==i)FontWeight.Bold else FontWeight.Normal,color=if(paletteIndex==i)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
           Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){(BrandThemes.all.getOrNull(i-5)?.swatches ?: listOf(p.bg,p.card,p.accent,p.fg)).forEach{hex->Box(Modifier.size(22.dp).background(Color(hex),RoundedCornerShape(4.dp)).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(4.dp)))}}
           BrandThemes.all.getOrNull(i-5)?.let{b->Text(b.description,fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
          }
@@ -491,7 +504,7 @@ class MainActivity:ComponentActivity(){
        }}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.4.5 TIMELINE · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.4.6 SOLARIZED · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={monitor=!monitor;live?.snapshot=liveSnapshot()}){Text(if(monitor)"Monitor ON" else "Monitor OFF",fontSize=11.sp)};Spacer(Modifier.weight(1f));Text(if(recording&&monitor&&!monitoring)"Use fones com fio/USB" else if(recording&&monitoring)"Monitor ativo" else "Offline",fontSize=10.sp,maxLines=2)}
@@ -501,7 +514,7 @@ class MainActivity:ComponentActivity(){
       IconButton(onClick={page="Estúdio";mixOpen=!mixOpen}){Box(Modifier.background(if(mixOpen)MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,RoundedCornerShape(8.dp)).padding(8.dp)){MixerMark()}}
       TextButton(onClick={seekTo(0)},enabled=!busy&&!recording){Text("|◀")}
       Button(onClick={if(recording){stopPlayer();status="Finalizando…"}else requestRecord()},enabled=!busy,colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB83A49),contentColor=Color.White)){Text(if(recording)"■" else "● REC")}
-      OutlinedButton(onClick={if(playing)stopPlayer()else preview()},enabled=!recording&&!busy&&(playing||audio().isNotEmpty())){Text(if(playing)"■" else "▶")}
+      Button(onClick={if(playing)stopPlayer()else preview()},enabled=!recording&&!busy&&(playing||audio().isNotEmpty())){Text(if(playing)"■" else "▶")}
       TextButton(onClick={exporter.launch("EFG-mix.wav")},enabled=idle&&audio().isNotEmpty()){Text("WAV")}
      }
     }
@@ -518,10 +531,10 @@ class MainActivity:ComponentActivity(){
  }
  @Composable private fun Disclosure(title:String,initial:Boolean,body:@Composable ()->Unit){
   var open by remember(title){mutableStateOf(initial)}
-  Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(4.dp)){
+  Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.onSurface),shape=RoundedCornerShape(8.dp),border=androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.outline)){
    Column(Modifier.fillMaxWidth()){
     Row(Modifier.fillMaxWidth().clickable{open=!open}.padding(12.dp),verticalAlignment=Alignment.CenterVertically){
-     Text(title,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f));Text(if(open)"⌃" else "⌄",color=MaterialTheme.colorScheme.primary)
+     Text(title,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f),color=MaterialTheme.colorScheme.onSurface);Text(if(open)"⌃" else "⌄",color=MaterialTheme.colorScheme.primary)
     }
     if(motion=="Suave"){AnimatedVisibility(open){Column(Modifier.padding(horizontal=12.dp,vertical=6.dp)){body()}}}
     else if(open){Column(Modifier.padding(horizontal=12.dp,vertical=6.dp)){body()}}

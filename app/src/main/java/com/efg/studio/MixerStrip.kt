@@ -2,6 +2,7 @@ package com.efg.studio
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
@@ -79,7 +80,7 @@ import kotlin.math.*
  val c=MaterialTheme.colorScheme
  var more by remember{mutableStateOf(false)}
  val db=if(gain<=.0001f)"−∞ dB" else String.format(java.util.Locale.ROOT,"%.1f dB",20*log10(gain))
- Row(Modifier.fillMaxWidth().background(c.surface,RoundedCornerShape(7.dp)).heightIn(min=98.dp),verticalAlignment=Alignment.CenterVertically){
+ Row(Modifier.fillMaxWidth().background(c.surface,RoundedCornerShape(7.dp)).border(1.dp,if(selected)c.primary else c.outline,RoundedCornerShape(7.dp)).heightIn(min=98.dp),verticalAlignment=Alignment.CenterVertically){
   Box(Modifier.width(4.dp).height(92.dp).background(color,RoundedCornerShape(3.dp)))
   Column(Modifier.weight(1f).padding(start=6.dp,end=2.dp,top=2.dp,bottom=4.dp)){
    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -89,7 +90,7 @@ import kotlin.math.*
     }
     TextButton(onClick=onFx,contentPadding=PaddingValues(horizontal=4.dp),modifier=Modifier.widthIn(min=42.dp)){Text(if(fxCount==0)"+FX" else "FX $fxCount",fontSize=11.sp)}
     MixLetter("M","Mute",muted,enabled,Color(0xFFFFC66D),onMute)
-    MixLetter("S","Solo",solo,enabled,color,onSolo)
+    MixLetter("S","Solo",solo,enabled,c.primary,onSolo)
     Box{
      TextButton(onClick={more=true},contentPadding=PaddingValues(0.dp),modifier=Modifier.width(36.dp)){Text("⋮",fontSize=20.sp)}
      DropdownMenu(more,{more=false}){
@@ -102,9 +103,9 @@ import kotlin.math.*
    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
     Column(Modifier.weight(1f).padding(end=8.dp)){
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("Volume",fontSize=11.sp,color=c.onSurfaceVariant);Text(db,fontSize=11.sp,color=c.onSurface)}
-     Slider(gain.coerceIn(0f,1f),onGain,enabled=enabled,colors=SliderDefaults.colors(thumbColor=color,activeTrackColor=color,inactiveTrackColor=c.outline.copy(alpha=.55f)),modifier=Modifier.fillMaxWidth().height(40.dp).semantics{contentDescription="Volume de $name"})
+     Slider(gain.coerceIn(0f,1f),onGain,enabled=enabled,colors=SliderDefaults.colors(thumbColor=c.primary,activeTrackColor=c.primary,inactiveTrackColor=c.outline.copy(alpha=.55f)),modifier=Modifier.fillMaxWidth().height(40.dp).semantics{contentDescription="Volume de $name"})
     }
-    PanKnob(pan,enabled,color,onPan)
+    PanKnob(pan,enabled,c.primary,onPan)
    }
   }
  }

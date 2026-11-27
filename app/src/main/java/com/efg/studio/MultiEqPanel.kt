@@ -1,6 +1,7 @@
 package com.efg.studio
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -27,7 +28,7 @@ import java.util.UUID
  val bands by rememberUpdatedState(slot.bands);val edit by rememberUpdatedState(change)
  val active=slot.bands.firstOrNull{it.id==selected}?:slot.bands.firstOrNull()
  fun alter(id:String,f:(MultiEq.Band)->MultiEq.Band){change(slot.bands.map{if(it.id==id)f(it)else it})}
- Column(Modifier.fillMaxWidth().background(c.background,RoundedCornerShape(8.dp)).padding(6.dp)){
+ Column(Modifier.fillMaxWidth().background(c.surfaceContainerLowest,RoundedCornerShape(8.dp)).border(1.dp,c.outline,RoundedCornerShape(8.dp)).padding(6.dp)){
   Text("Resposta EQ · Pré/pós deste plugin",fontSize=11.sp)
   Canvas(Modifier.fillMaxWidth().height(224.dp).pointerInput(slot.id,enabled){
    detectTapGestures(onTap={p->val nearest=bands.minByOrNull{b->val x=(ln(b.hz/20.0)/ln(1000.0)*size.width).toFloat();val y=size.height*(18-if(MultiEq.gainType(b.type))b.gain else 0f)/36;hypot(p.x-x,p.y-y)};if(nearest!=null)selected=nearest.id},onDoubleTap={p->if(enabled&&bands.size<MultiEq.MAX_BANDS){val hz=(20*1000.0.pow((p.x/size.width).coerceIn(0f,1f).toDouble())).toFloat();val gain=18-36*(p.y/size.height).coerceIn(0f,1f);val b=MultiEq.Band(UUID.randomUUID().toString(),hz=hz,gain=gain);selected=b.id;edit(bands+b)}})
@@ -45,17 +46,17 @@ import java.util.UUID
    fun y(db:Double)=((18-db.coerceIn(-18.0,18.0))/36*h).toFloat()
    for(i in 0..6)drawLine(c.outline.copy(alpha=.4f),Offset(0f,h*i/6),Offset(w,h*i/6))
    listOf(20,50,100,200,500,1000,2000,5000,10000,20000).forEach{drawLine(c.outline.copy(alpha=.3f),Offset(x(it.toDouble()),0f),Offset(x(it.toDouble()),h))}
-   fun trace(s:FloatArray?,color:Color){if(s==null)return;val p=Path();var first=true
+   fun trace(s:FloatArray?,color:Color,filled:Boolean=false){if(s==null)return;val p=Path();var first=true
     for(i in 1 until s.size){val hz=i*48000.0/FxAnalysis.N;if(hz>20000)break;val yy=h*(1-(s[i]+90).coerceIn(0f,90f)/90);if(first){p.moveTo(x(hz),yy);first=false}else p.lineTo(x(hz),yy)}
-    drawPath(p,color,style=Stroke(1.dp.toPx()))
+    if(filled&&!first){val area=Path();area.addPath(p);area.lineTo(w,h);area.lineTo(0f,h);area.close();drawPath(area,color.copy(alpha=.18f))};drawPath(p,color,style=Stroke(1.dp.toPx()))
    }
-   trace(pre,c.onSurfaceVariant.copy(alpha=.7f));trace(post,c.primary.copy(alpha=.65f))
+   trace(pre,Color(BrandThemes.SPECTRUM_INPUT).copy(alpha=.8f));trace(post,c.primary.copy(alpha=.9f),true)
    val p=Path();for(i in 0..160){val hz=20*1000.0.pow(i/160.0);val yy=y(if(slot.enabled)MultiEq.response(slot.bands,hz)else 0.0);if(i==0)p.moveTo(0f,yy)else p.lineTo(w*i/160,yy)}
    drawPath(p,c.primary,style=Stroke(2.5.dp.toPx()))
    slot.bands.forEachIndexed{i,b->val at=Offset(x(b.hz.toDouble()),y(if(MultiEq.gainType(b.type))b.gain.toDouble()else 0.0));val col=colors[i%colors.size].copy(alpha=if(b.enabled)1f else .4f);drawCircle(col,if(b.id==active?.id)9.dp.toPx()else 6.dp.toPx(),at);if(b.id==active?.id)drawCircle(c.onPrimary,3.dp.toPx(),at)}
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){listOf("20 Hz","100","1k","10k","20k").forEach{Text(it,fontSize=10.sp)}}
-  Text("Cinza: entrada · Azul: saída · espectro −90 a 0 dBFS",fontSize=10.sp,color=c.onSurfaceVariant)
+  Text("Cinza: entrada · cor do tema: saída · espectro −90 a 0 dBFS",fontSize=10.sp,color=c.onSurfaceVariant)
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
    TextButton(onClick={val b=MultiEq.Band(UUID.randomUUID().toString());selected=b.id;change(slot.bands+b)},enabled=enabled&&slot.bands.size<MultiEq.MAX_BANDS){Text("+ Banda")}
    TextButton(onClick={if(active!=null){val n=slot.bands.filterNot{it.id==active.id};selected=n.firstOrNull()?.id.orEmpty();change(n)}},enabled=enabled&&active!=null){Text("Remover")}

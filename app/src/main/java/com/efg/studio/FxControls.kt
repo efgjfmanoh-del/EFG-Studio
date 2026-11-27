@@ -46,7 +46,7 @@ import kotlin.math.*
  Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
    Text("Redução real · GR",fontSize=12.sp)
-   Text(if(value==null)"—" else String.format(java.util.Locale.ROOT,"−%.1f dB",value),fontSize=12.sp,color=c.tertiary)
+   Text(if(value==null)"—" else String.format(java.util.Locale.ROOT,"−%.1f dB",value),fontSize=12.sp,color=c.primary)
   }
   LinearProgressIndicator(progress={(value?:0f).coerceIn(0f,30f)/30f},modifier=Modifier.fillMaxWidth(),color=c.tertiary)
   if(value==null)Text("Aguardando sinal da pista",fontSize=10.sp,color=c.onSurfaceVariant)
