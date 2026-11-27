@@ -326,7 +326,7 @@ class MainActivity:ComponentActivity(){
            val x=size.width*(cursor-window)/visible;drawLine(fg,Offset(x,0f),Offset(x,size.height),strokeWidth=2f)
           }
          }
-         AnimatedVisibility(visible=mixOpen,modifier=Modifier.align(Alignment.CenterStart).fillMaxWidth(.88f),enter=slideInHorizontally(tween(if(motion=="Suave")220 else 0)){ -it },exit=slideOutHorizontally(tween(if(motion=="Suave")180 else 0)){ -it }){
+         SlidingMixPanel(visible=mixOpen,modifier=Modifier.align(Alignment.CenterStart).fillMaxWidth(.88f),animated=motion=="Suave"){
           Box(Modifier.background(MaterialTheme.colorScheme.background)){
            MixerStrip(index=i+1,name=l.name,color=col,gain=l.gain,pan=l.pan,muted=l.muted,solo=l.solo,selected=selected==l.id,enabled=canMix,fxCount=slots(l).size,
             onSelect={selected=l.id;save()},onGain={v->change(l.id){it.copy(gain=v)}},onPan={v->change(l.id){it.copy(pan=v)}},onMute={change(l.id){it.copy(muted=!it.muted)}},onSolo={change(l.id){it.copy(solo=!it.solo)}},onFx={fx=l.id;fxFrom="Estúdio";page="FX"},position=l.start/48f,maxPosition=maxOf(1f,(Wav.MAX_FRAMES-length(l))/48f),positionEnabled=idle&&l.frames>0,onPosition={v->change(l.id){it.copy(start=v.toInt()*48)}})
