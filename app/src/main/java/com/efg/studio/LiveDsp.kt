@@ -76,18 +76,20 @@ object LiveDsp {
     }
    }
    rackEngine.process(snapshot.rack,frames)
-   var peakOut=0f
+   var peakOut=0f;var finalL=0f;var finalR=0f;var legacyGr=0f
    for(j in 0 until frames){
     var l=rackEngine.left(j);var r=rackEngine.right(j)
     if(snapshot.master.enabled){
      l*=masterGain;r*=masterGain;val peak=max(abs(l),abs(r));val knee=ceiling*.55f
      val compressed=if(peak>knee)knee+(peak-knee)/3f else peak
      val g=if(peak>0f)min(1f,min(ceiling,compressed)/peak)else 1f
-     l*=g;r*=g
+     legacyGr=max(legacyGr,-20f*log10(g.coerceAtLeast(.000001f)));l*=g;r*=g
     }
+    finalL=max(finalL,abs(l)/32768f);finalR=max(finalR,abs(r)/32768f)
     val a=l.roundToInt().coerceIn(-32768,32767);val b=r.roundToInt().coerceIn(-32768,32767)
     out[j*2]=a.toShort();out[j*2+1]=b.toShort();peakOut=max(peakOut,max(abs(a),abs(b))/32768f)
    }
+   rackEngine.finalMasterMeter(finalL,finalR,legacyGr)
    return peakOut
   }
  }

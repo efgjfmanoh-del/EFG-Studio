@@ -173,7 +173,7 @@ class MainActivity:ComponentActivity(){
   if(parts==null){status="Posicione a agulha dentro do clipe.";return}
   val i=lanes.indexOfFirst{it.id==l.id};if(i<0)return
   val second=l.copy(id=UUID.randomUUID().toString(),name=l.name+" · B",start=parts.secondStart,trimIn=parts.secondTrimIn)
-  lanes[i]=l.copy(trimOut=parts.firstTrimOut);lanes.add(i+1,second);selected=second.id;save();status="Corte salvo; WAV original preservado."
+  lanes[i]=l.copy(trimOut=parts.firstTrimOut);lanes.add(i+1,second);rack=rack.copy(assignments=rack.assignments+(second.id to rack.assigned(l.id)));selected=second.id;save();status="Corte salvo; WAV original preservado."
  }
  private fun duplicateClip(l:Lane){
   if(!idle||l.frames<=0||lanes.size>=32)return
@@ -181,7 +181,7 @@ class MainActivity:ComponentActivity(){
   if(start+length(l)>Wav.MAX_FRAMES){status="A cópia excederia o limite da sessão.";return}
   val i=lanes.indexOfFirst{it.id==l.id};if(i<0)return
   val copy=l.copy(id=UUID.randomUUID().toString(),name=l.name+" · Cópia",start=start)
-  lanes.add(i+1,copy);selected=copy.id;save();status="Clipe duplicado."
+  lanes.add(i+1,copy);rack=rack.copy(assignments=rack.assignments+(copy.id to rack.assigned(l.id)));selected=copy.id;save();status="Clipe duplicado."
  }
  private fun removeClip(l:Lane){if(idle&&l.frames>0){change(l.id){it.copy(file="",frames=0,peaks=emptyList(),start=0,trimIn=0,trimOut=0)};status="Clipe removido; arquivo original preservado."}}
  private var recordAfterStop:Int?=null
@@ -460,7 +460,7 @@ class MainActivity:ComponentActivity(){
           Inserts.Kind.values().groupBy{it.category}.forEach{(category,kinds)->
            Card(Modifier.fillMaxWidth()){Column(Modifier.padding(4.dp)){
             TextButton(onClick={fxCategory=if(fxCategory==category)"" else category},modifier=Modifier.fillMaxWidth()){Text(category+" · "+kinds.size+if(fxCategory==category)"  ▾" else "  ›")}
-            if(fxCategory==category)kinds.forEach{k->TextButton(onClick={editSlots(lane.id){it+Inserts.newSlot(UUID.randomUUID().toString(),k)};addFx=false},enabled=canMix&&slots(lane).size<12,modifier=Modifier.fillMaxWidth()){Text(k.label)}}
+            if(fxCategory==category)kinds.forEach{k->TextButton(onClick={editSlots(lane.id){it+Inserts.newSlot(UUID.randomUUID().toString(),k)};addFx=false},enabled=canMix&&slots(lane).size<limit,modifier=Modifier.fillMaxWidth()){Text(k.label)}}
            }}
           }
          }

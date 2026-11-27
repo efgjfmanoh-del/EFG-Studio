@@ -34,14 +34,14 @@ object MixRack {
   private val l=Array(COUNT){FloatArray(block)};private val r=Array(COUNT){FloatArray(block)}
   private val chains=Array(COUNT){Inserts.Chain()};private val peakL=FloatArray(COUNT);private val peakR=FloatArray(COUNT);private val gr=FloatArray(COUNT)
   private val prevL=FloatArray(COUNT);private val prevR=FloatArray(COUNT);private var initialized=false
-  private var prior:State?=null;private var order=IntArray(COUNT);private val allowed=BooleanArray(COUNT);private val direct=BooleanArray(COUNT)
+  private var prior:State?=null;private var order=IntArray(COUNT);private val allowed=BooleanArray(COUNT);private val direct=BooleanArray(COUNT);private var soloActive=false
   private var tapIndex:Int?=null;private var tapSlot="";private var tap:Inserts.Chain.Tap?=null;private var captured=false
   private val preL=FloatArray(block);private val preR=FloatArray(block);private val postL=FloatArray(block);private val postR=FloatArray(block)
   fun begin(state:State,n:Int,requested:String,slot:String){
    if(prior!==state){
     order=state.order().toIntArray();prior=state
     val solos=state.channels.indices.filter{it!=0&&state.channels[it].solo&&!state.channels[it].mute}
-    allowed.fill(solos.isEmpty());direct.fill(solos.isEmpty())
+    soloActive=solos.isNotEmpty();allowed.fill(!soloActive);direct.fill(!soloActive)
     if(solos.isNotEmpty()){
      // Include ancestors feeding a solo channel, and downstream effects/groups.
      fun downstream(i:Int){if(direct[i])return;direct[i]=true;allowed[i]=true;state.channels[i].sends.keys.forEach{downstream(it)}}
@@ -57,7 +57,7 @@ object MixRack {
    if(next!=tapIndex||slot!=tapSlot){tapIndex=next;tapSlot=slot;tap=if(next!=null&&slot.isNotEmpty())Inserts.Chain.Tap(slot,preL,preR,postL,postR)else null}
    captured=false
   }
-  fun add(index:Int,j:Int,a:Float,b:Float){if(allowed[index]&&(index!=0||direct[0])){l[index][j]+=a;r[index][j]+=b}}
+  fun add(index:Int,j:Int,a:Float,b:Float){if(allowed[index]&&(index!=0||!soloActive)){l[index][j]+=a;r[index][j]+=b}}
   fun process(state:State,n:Int){
    for(i in order){
     val c=state.channels[i];val tapHere=tapIndex==i
@@ -76,6 +76,7 @@ object MixRack {
    initialized=true
   }
   fun left(j:Int)=l[0][j];fun right(j:Int)=r[0][j]
+  fun finalMasterMeter(a:Float,b:Float,legacyReduction:Float){peakL[0]=a;peakR[0]=b;gr[0]=max(gr[0],legacyReduction)}
   fun meters()=List(COUNT){Meter(peakL[it],peakR[it],gr[it])}
   fun reduction(i:Int,slot:String)=chains[i].reductionDb(slot)
   fun copyTap(id:String,a:FloatArray,b:FloatArray,c:FloatArray,d:FloatArray,offset:Int,n:Int):Boolean{

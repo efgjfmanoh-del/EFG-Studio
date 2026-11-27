@@ -19,6 +19,11 @@ class MixRackTest{
   val e=MixRack.Engine(256);repeat(4){e.begin(s,256,"","");for(j in 0 until 256){e.add(1,j,20000f,20000f);e.add(2,j,1000f,1000f)};e.process(s,256)}
   assertTrue(e.left(255) in 0f..500f);assertTrue(e.reduction(2,"comp")>6)
  }
+ @Test fun soloExcludesDirectMasterAndKeepsGroupInputs(){
+  val s=MixRack.State().edit(1){it.copy(sends=mapOf(2 to 1f))}.edit(2){it.copy(solo=true)}
+  val e=MixRack.Engine(256);e.begin(s,256,"","");for(j in 0 until 256){e.add(0,j,9000f,9000f);e.add(1,j,1000f,1000f);e.add(3,j,5000f,5000f)};e.process(s,256)
+  assertEquals(1000f,e.left(255),.01f)
+ }
  @Test fun masterInsertAndAssignment(){
   val s=MixRack.State(assignments=mapOf("v" to 1)).edit(0){it.copy(inserts=listOf(Inserts.newSlot("lim",Inserts.Kind.LIMITER).copy(a=-6f)))}
   val e=LiveDsp.Mixer(listOf("v"),256);val inL=arrayOf(FloatArray(256){30000f});val out=ShortArray(512)
