@@ -1,0 +1,106 @@
+package com.efg.studio
+
+import android.media.*
+import android.os.Process
+import java.io.*
+import kotlin.math.*
+import kotlin.concurrent.thread
+
+/** Streaming prototype. Transport owns one worker; never reads Compose state from it. */
+class LiveSession(private val clips:List<Clip>,private val startFrame:Int,private val micId:String?,
+ private val take:File?,initial:LiveDsp.Snapshot,private val done:(Result)->Unit){
+ data class Clip(val id:String,val file:File,val start:Int,val trimIn:Int,val trimOut:Int)
+ data class Result(val frames:Int,val error:String?)
+ @Volatile var snapshot=initial
+ @Volatile private var stopping=false
+ @Volatile var positionMs=startFrame/48;private set
+ @Volatile var inputPeak=0f;private set
+ @Volatile var outputPeak=0f;private set
+ @Volatile var monitorActive=false;private set
+ @Volatile var underruns=0;private set
+ fun stop(){stopping=true}
+ fun start(){thread(name="EFG-live"){run()}}
+ private fun safeRoute(out:AudioTrack):Boolean{
+  return when(out.routedDevice?.type){
+   AudioDeviceInfo.TYPE_WIRED_HEADSET,AudioDeviceInfo.TYPE_WIRED_HEADPHONES,AudioDeviceInfo.TYPE_USB_HEADSET,AudioDeviceInfo.TYPE_USB_DEVICE -> true
+   else -> false
+  }
+ }
+ @Suppress("MissingPermission")
+ private fun run(){
+  val block=256
+  val ids=clips.map{it.id}+listOfNotNull(micId)
+  val micIndex=if(micId==null)-1 else ids.lastIndex
+  val files=ArrayList<RandomAccessFile>()
+  var output:AudioTrack?=null;var input:AudioRecord?=null;var dry:RandomAccessFile?=null
+  var captured=0;var error:String?=null
+  try{
+   Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+   val infos=clips.map{Wav.info(it.file)}
+   val lengths=clips.indices.map{Wav.clipLength(infos[it].frames,clips[it].trimIn,clips[it].trimOut)}
+   clips.forEach{files.add(RandomAccessFile(it.file,"r"))}
+   val end=if(micId!=null)Wav.MAX_FRAMES else clips.indices.maxOfOrNull{clips[it].start+lengths[it]}?:startFrame
+   require(startFrame in 0..Wav.MAX_FRAMES)
+   val outMin=AudioTrack.getMinBufferSize(Wav.RATE,AudioFormat.CHANNEL_OUT_STEREO,AudioFormat.ENCODING_PCM_16BIT)
+   require(outMin>0){"Saída de áudio indisponível"}
+   val track=AudioTrack.Builder()
+    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+    .setAudioFormat(AudioFormat.Builder().setSampleRate(Wav.RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
+    .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(max(outMin,block*4*4))
+    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build()
+   output=track;check(track.state==AudioTrack.STATE_INITIALIZED){"Saída não inicializou"}
+   if(micId!=null){
+    val min=AudioRecord.getMinBufferSize(Wav.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
+    require(min>0){"Microfone indisponível"}
+    val rec=AudioRecord(MediaRecorder.AudioSource.MIC,Wav.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,max(min,block*2*4))
+    input=rec;check(rec.state==AudioRecord.STATE_INITIALIZED){"Microfone não inicializou"}
+    val file=RandomAccessFile(requireNotNull(take),"rw");dry=file;file.setLength(0);Wav.header(file,1,0)
+    rec.startRecording();check(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING){"Microfone não iniciou"}
+   }
+   val dsp=LiveDsp.Mixer(ids,block)
+   val left=Array(ids.size){FloatArray(block)};val right=Array(ids.size){FloatArray(block)}
+   val raw=ByteArray(block*4);val rawMic=ByteArray(block*2);val mic=ShortArray(block);val mixed=ShortArray(block*2)
+   var position=startFrame
+   track.play()
+   while(!stopping&&position<end){
+    var n=min(block,end-position)
+    val rec=input
+    if(rec!=null){
+     val read=rec.read(mic,0,n,AudioRecord.READ_BLOCKING)
+     check(read>=0){"Captura interrompida: $read"};if(read==0)continue;n=read
+     var peak=0
+     for(j in 0 until n){val v=mic[j].toInt();rawMic[j*2]=v.toByte();rawMic[j*2+1]=(v shr 8).toByte();peak=max(peak,abs(v))}
+     dry!!.write(rawMic,0,n*2);captured+=n;inputPeak=peak/32768f
+    }
+    for(i in ids.indices){left[i].fill(0f,0,n);right[i].fill(0f,0,n)}
+    for(i in clips.indices){
+     val c=clips[i];val info=infos[i];val begin=max(position,c.start);val finish=min(position+n,c.start+lengths[i]);val count=finish-begin
+     if(count<=0)continue
+     val f=files[i];f.seek(info.offset+(begin-c.start+c.trimIn).toLong()*info.channels*2);f.readFully(raw,0,count*info.channels*2)
+     fun sample(k:Int)=((raw[k].toInt() and 255) or (raw[k+1].toInt() shl 8)).toShort().toFloat()
+     for(j in 0 until count){val k=begin-position+j;val p=j*info.channels*2;left[i][k]=sample(p);right[i][k]=if(info.channels==2)sample(p+2)else left[i][k]}
+    }
+    if(micIndex>=0)for(j in 0 until n){left[micIndex][j]=mic[j].toFloat();right[micIndex][j]=mic[j].toFloat()}
+    val state=snapshot
+    monitorActive=micIndex>=0&&state.monitor&&safeRoute(track)
+    outputPeak=dsp.render(left,right,n,state,micIndex,monitorActive,mixed)
+    var sent=0
+    while(sent<n*2&&!stopping){val k=track.write(mixed,sent,n*2-sent,AudioTrack.WRITE_BLOCKING);check(k>0){"Saída interrompida: $k"};sent+=k}
+    position+=n;positionMs=position/48;underruns=track.underrunCount
+   }
+   // Let queued playback finish on natural completion, not on user stop.
+   if(!stopping&&micId==null){val remaining=(position-startFrame)-track.playbackHeadPosition.toLong()
+    if(remaining>0)Thread.sleep(min(150L,remaining*1000/48000))}
+  }catch(e:Exception){error=e.message?:e.javaClass.simpleName}
+  finally{
+   monitorActive=false
+   try{input?.stop()}catch(_:Exception){};try{input?.release()}catch(_:Exception){}
+   try{output?.pause();output?.flush()}catch(_:Exception){};try{output?.release()}catch(_:Exception){}
+   try{dry?.let{Wav.header(it,1,captured);it.fd.sync()}}catch(e:Exception){error="Falha ao finalizar take: "+e.message;captured=0}
+   try{dry?.close()}catch(_:Exception){}
+   files.forEach{try{it.close()}catch(_:Exception){}}
+   if(take!=null&&captured==0)take.delete()
+   done(Result(captured,error))
+  }
+ }
+}
