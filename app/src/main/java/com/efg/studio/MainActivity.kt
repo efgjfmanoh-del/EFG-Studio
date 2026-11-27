@@ -51,7 +51,8 @@ class MainActivity:ComponentActivity(){
   Palette("Streetwear P&B",0xFF000000,0xFF0D0D0D,0xFF3A3A3A,0xFFFFFFFF,0xFF8C8C8C,0xFFFFFFFF,0xFF000000),
   Palette("Diaro Azul",0xFF000000,0xFF101010,0xFF262626,0xFFFFFFFF,0xFF9A9A9A,0xFF5AB4FF,0xFF000000),
   Palette("Laranja Rua",0xFF0A0A0A,0xFF161616,0xFF2E2E2E,0xFFF5F5F5,0xFF999999,0xFFFF6A1A,0xFF000000),
-  Palette("Claro",0xFFF2F4F5,0xFFFFFFFF,0xFFD5DDE1,0xFF0B1A21,0xFF5D7480,0xFF1B8FBF,0xFFFFFFFF)
+  Palette("Claro",0xFFF2F4F5,0xFFFFFFFF,0xFFD5DDE1,0xFF0B1A21,0xFF5D7480,0xFF1B8FBF,0xFFFFFFFF),
+  Palette("EFG Esmeralda · World Creator",EmeraldPalette.BG,EmeraldPalette.CARD,EmeraldPalette.LINE,EmeraldPalette.TEXT,EmeraldPalette.MUTED,EmeraldPalette.PRIMARY,EmeraldPalette.ON_ACCENT)
  )
 
  private data class Lane(val id:String,val name:String,val file:String="",val gain:Float=.7f,val pan:Float=0f,val muted:Boolean=false,val solo:Boolean=false,val start:Int=0,val hp:Boolean=false,val drive:Float=0f,val frames:Int=0,val peaks:List<Float> = emptyList(),val trimIn:Int=0,val trimOut:Int=0,val sidechain:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null)
@@ -216,7 +217,8 @@ class MainActivity:ComponentActivity(){
   updates=UpdateCenter(this){label->updateLabel=label}
   setContent {
    val p=palettes[paletteIndex]
-   val scheme=if(paletteIndex==4) lightColorScheme(primary=Color(p.accent),onPrimary=Color(p.onAccent),background=Color(p.bg),surface=Color(p.card),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),onSurfaceVariant=Color(p.muted))
+   val scheme=if(paletteIndex==5) darkColorScheme(primary=Color(EmeraldPalette.PRIMARY),onPrimary=Color(EmeraldPalette.ON_ACCENT),primaryContainer=Color(EmeraldPalette.CONTAINER),onPrimaryContainer=Color(EmeraldPalette.LIGHT),secondary=Color(EmeraldPalette.LIGHT),onSecondary=Color(EmeraldPalette.ON_ACCENT),secondaryContainer=Color(EmeraldPalette.CONTAINER),onSecondaryContainer=Color(EmeraldPalette.TEXT),tertiary=Color(EmeraldPalette.GOLD),onTertiary=Color(EmeraldPalette.ON_ACCENT),tertiaryContainer=Color(EmeraldPalette.CARD),onTertiaryContainer=Color(EmeraldPalette.GOLD),background=Color(p.bg),surface=Color(p.card),surfaceVariant=Color(EmeraldPalette.CARD),surfaceTint=Color(EmeraldPalette.PRIMARY),surfaceContainer=Color(EmeraldPalette.CARD),surfaceContainerHigh=Color(EmeraldPalette.CARD),surfaceContainerHighest=Color(EmeraldPalette.CARD),surfaceContainerLow=Color(EmeraldPalette.BG),surfaceContainerLowest=Color(EmeraldPalette.BG),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),outlineVariant=Color(EmeraldPalette.LINE),onSurfaceVariant=Color(p.muted),inverseSurface=Color(EmeraldPalette.TEXT),inverseOnSurface=Color(EmeraldPalette.BG),inversePrimary=Color(EmeraldPalette.CONTAINER))
+    else if(paletteIndex==4) lightColorScheme(primary=Color(p.accent),onPrimary=Color(p.onAccent),background=Color(p.bg),surface=Color(p.card),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),onSurfaceVariant=Color(p.muted))
     else darkColorScheme(primary=Color(p.accent),onPrimary=Color(p.onAccent),background=Color(p.bg),surface=Color(p.card),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),onSurfaceVariant=Color(p.muted))
    MaterialTheme(colorScheme=scheme){ Studio() }
   }
@@ -444,10 +446,18 @@ class MainActivity:ComponentActivity(){
        }
       }
       else->Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){
-       Disclosure("Temas e cores",true){palettes.forEachIndexed{i,p->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(paletteIndex==i,{paletteIndex=i;save()});Box(Modifier.size(16.dp).background(Color(p.accent)));Spacer(Modifier.width(8.dp));Text(p.name)}}}
+       Disclosure("Temas e cores",true){palettes.forEachIndexed{i,p->
+        Row(Modifier.fillMaxWidth().clickable{paletteIndex=i;save()},verticalAlignment=Alignment.CenterVertically){
+         RadioButton(paletteIndex==i,{paletteIndex=i;save()});Column(Modifier.weight(1f).padding(vertical=6.dp)){
+          Text(p.name,fontWeight=if(paletteIndex==i)FontWeight.Bold else FontWeight.Normal)
+          Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){(if(i==5)EmeraldPalette.SWATCHES else listOf(p.bg,p.card,p.accent,p.fg)).forEach{hex->Box(Modifier.size(22.dp).background(Color(hex),RoundedCornerShape(4.dp)).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(4.dp)))}}
+          if(i==5)Text("Grafite · verde esmeralda · dourado",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+         }
+        }
+       }}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.4.3 FX SUITE · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.4.4 FX SUITE · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={monitor=!monitor;live?.snapshot=liveSnapshot()}){Text(if(monitor)"Monitor ON" else "Monitor OFF",fontSize=11.sp)};Spacer(Modifier.weight(1f));Text(if(recording&&monitor&&!monitoring)"Use fones com fio/USB" else if(recording&&monitoring)"Monitor ativo" else "Offline",fontSize=10.sp,maxLines=2)}
