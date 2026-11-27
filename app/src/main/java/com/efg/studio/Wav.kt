@@ -36,7 +36,7 @@ object Wav {
   val frames=bytes/(channels*2); require(frames<=MAX_FRAMES) {"Limite: 10 minutos"}
   Info(channels,offset,frames.toInt())
  }
- data class Track(val file:File,val gain:Float,val pan:Float,val start:Int=0,val highPass:Boolean=false,val drive:Float=0f)
+ data class Track(val file:File,val gain:Float,val pan:Float,val start:Int=0,val highPass:Boolean=false,val drive:Float=0f,val trimIn:Int=0,val trimOut:Int=0,val sidechain:Int=-1,val duck:Float=0f)
  fun peaks(file:File,bins:Int=96):List<Float> {
   val meta=info(file)
   return RandomAccessFile(file,"r").use { f ->
@@ -52,27 +52,36 @@ object Wav {
    }
   }
  }
- fun mix(tracks:List<Track>,out:File) {
+ data class Master(val enabled:Boolean=false,val gainDb:Float=0f,val ceilingDb:Float=-1f)
+ fun clipLength(frames:Int,trimIn:Int,trimOut:Int):Int {
+  require(frames>0 && trimIn>=0 && trimOut>=0 && trimIn.toLong()+trimOut<frames)
+  return frames-trimIn-trimOut
+ }
+ fun mix(tracks:List<Track>,out:File,master:Master=Master()) {
   require(tracks.isNotEmpty())
   val inputs=mutableListOf<RandomAccessFile>()
   try {
    val infos=tracks.map { info(it.file) }
    tracks.forEachIndexed { i,t -> inputs.add(RandomAccessFile(t.file,"r").apply { seek(infos[i].offset) }) }
-   val frames=tracks.indices.maxOf { infos[it].frames+tracks[it].start.coerceIn(0,MAX_FRAMES) }; require(frames<=MAX_FRAMES) { "Sessão excede 10 minutos" }
+   val lengths=tracks.indices.map { clipLength(infos[it].frames,tracks[it].trimIn,tracks[it].trimOut) }
+   val frames=tracks.indices.maxOf { lengths[it]+tracks[it].start.coerceIn(0,MAX_FRAMES) }; require(frames<=MAX_FRAMES) { "Sessão excede 10 minutos" }
    val lastIn=Array(tracks.size){FloatArray(2)}; val lastOut=Array(tracks.size){FloatArray(2)}
+   val env=FloatArray(tracks.size)
+   val masterGain=10f.pow(master.gainDb.coerceIn(-12f,12f)/20f)
+   val ceiling=32767f*10f.pow(master.ceilingDb.coerceIn(-6f,-.1f)/20f)
    val gains=tracks.map { t -> val p=t.pan.coerceIn(-1f,1f); val g=t.gain.coerceIn(0f,1f); Pair(g*min(1f,1-p),g*min(1f,1+p)) }
    RandomAccessFile(out,"rw").use { dest ->
     dest.setLength(0); header(dest,2,frames)
     val buffer=ByteArray(4096*4)
     var pos=0
     while(pos<frames) {
-     val n=min(4096,frames-pos); val l=FloatArray(n); val r=FloatArray(n)
+     val n=min(4096,frames-pos); val l=FloatArray(n); val r=FloatArray(n); val left=Array(tracks.size){FloatArray(n)}; val right=Array(tracks.size){FloatArray(n)}
      inputs.forEachIndexed { i,f ->
       val start=tracks[i].start.coerceIn(0,MAX_FRAMES)
-      val begin=max(pos,start); val finish=min(pos+n,start+infos[i].frames)
+      val begin=max(pos,start); val finish=min(pos+n,start+lengths[i])
       val count=(finish-begin).coerceAtLeast(0); val ch=infos[i].channels
       if(count==0)return@forEachIndexed
-      f.seek(infos[i].offset+(begin-start).toLong()*ch*2)
+      f.seek(infos[i].offset+(begin-start+tracks[i].trimIn).toLong()*ch*2)
       val raw=ByteArray(count*ch*2); f.readFully(raw)
       fun sample(k:Int):Int = ((raw[k].toInt() and 255) or (raw[k+1].toInt() shl 8)).toShort().toInt()
       fun fx(v:Int,k:Int):Float {
@@ -82,9 +91,30 @@ object Wav {
        if(drive>0f){val amount=1f+drive*4f;x=(tanh((x/32768f*amount).toDouble())/tanh(amount.toDouble())*32767).toFloat()}
        return x
       }
-      for(j in 0 until count) { val a=sample(j*ch*2); val b=if(ch==2)sample(j*ch*2+2) else a; val k=begin-pos+j;l[k]+=fx(a,0)*gains[i].first; r[k]+=fx(b,1)*gains[i].second }
+      for(j in 0 until count) { val a=sample(j*ch*2); val b=if(ch==2)sample(j*ch*2+2) else a; val k=begin-pos+j;left[i][k]=fx(a,0)*gains[i].first; right[i][k]=fx(b,1)*gains[i].second }
      }
-     for(j in 0 until n) { val a=l[j].roundToInt().coerceIn(-32768,32767); val b=r[j].roundToInt().coerceIn(-32768,32767)
+     for(j in 0 until n) {
+      tracks.forEachIndexed { i,t ->
+       val s=t.sidechain; var g=1f
+       if(s in tracks.indices && s!=i && t.duck>0f){
+        val detector=max(abs(left[s][j]),abs(right[s][j]))/32768f
+        val coefficient=if(detector>env[i]) .9979f else .99986f
+        env[i]=coefficient*env[i]+(1-coefficient)*detector
+        val reduction=t.duck.coerceIn(0f,1f)*((env[i]-.035f)/.20f).coerceIn(0f,1f)*.85f
+        g=1f-reduction
+       }
+       l[j]+=left[i][j]*g;r[j]+=right[i][j]*g
+      }
+      var lv=l[j];var rv=r[j]
+      if(master.enabled){
+       lv*=masterGain;rv*=masterGain
+       val peak=max(abs(lv),abs(rv))
+       val knee=ceiling*.55f
+       val compressed=if(peak>knee)knee+(peak-knee)/3f else peak
+       val g=if(peak>0f)min(1f,min(ceiling,compressed)/peak)else 1f
+       lv*=g;rv*=g
+      }
+      val a=lv.roundToInt().coerceIn(-32768,32767); val b=rv.roundToInt().coerceIn(-32768,32767)
       buffer[j*4]=a.toByte(); buffer[j*4+1]=(a shr 8).toByte(); buffer[j*4+2]=b.toByte(); buffer[j*4+3]=(b shr 8).toByte() }
      dest.write(buffer,0,n*4); pos+=n
     }
