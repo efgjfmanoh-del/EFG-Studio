@@ -59,8 +59,8 @@ class MainActivity:ComponentActivity(){
  private fun slots(l:Lane)=l.inserts?:Inserts.legacy(l.hp,l.drive)
  private fun encodeBands(s:Inserts.Slot)=JSONArray().also{arr->s.bands.forEach{b->arr.put(JSONObject().put("id",b.id).put("type",b.type.name).put("hz",b.hz.toDouble()).put("gain",b.gain.toDouble()).put("q",b.q.toDouble()).put("enabled",b.enabled))}}
  private fun decodeBands(s:JSONObject):List<MultiEq.Band>{val arr=s.optJSONArray("bands")?:return emptyList();return (0 until minOf(arr.length(),MultiEq.MAX_BANDS)).mapNotNull{i->try{val b=arr.getJSONObject(i);MultiEq.Band(b.getString("id"),MultiEq.Type.valueOf(b.getString("type")),b.optDouble("hz",1000.0).toFloat().coerceIn(20f,20000f),b.optDouble("gain",0.0).toFloat().coerceIn(-18f,18f),b.optDouble("q",1.0).toFloat().coerceIn(.1f,12f),b.optBoolean("enabled",true))}catch(_:Exception){null}}}
- private fun encodeSlots(l:Lane):JSONArray=JSONArray().also{arr->slots(l).forEach{s->arr.put(JSONObject().put("id",s.id).put("kind",s.kind.name).put("enabled",s.enabled).put("a",s.a.toDouble()).put("b",s.b.toDouble()).put("c",s.c.toDouble()).put("attack",s.attack.toDouble()).put("release",s.release.toDouble()).put("mix",s.mix.toDouble()).put("bands",encodeBands(s)))}}
- private fun decodeSlots(o:JSONObject):List<Inserts.Slot>?=o.optJSONArray("inserts")?.let{arr->(0 until minOf(arr.length(),12)).mapNotNull{i->try{val s=arr.getJSONObject(i);Inserts.Slot(s.getString("id"),Inserts.Kind.valueOf(s.getString("kind")),s.optBoolean("enabled",true),s.optDouble("a",0.0).toFloat(),s.optDouble("b",0.0).toFloat(),s.optDouble("c",0.0).toFloat(),s.optDouble("attack",5.0).toFloat(),s.optDouble("release",100.0).toFloat(),s.optDouble("mix",1.0).toFloat(),decodeBands(s))}catch(_:Exception){null}}}
+ private fun encodeSlots(l:Lane):JSONArray=JSONArray().also{arr->slots(l).forEach{s->arr.put(JSONObject().put("id",s.id).put("kind",s.kind.name).put("enabled",s.enabled).put("a",s.a.toDouble()).put("b",s.b.toDouble()).put("c",s.c.toDouble()).put("attack",s.attack.toDouble()).put("release",s.release.toDouble()).put("mix",s.mix.toDouble()).put("bands",encodeBands(s)).put("extra",s.extra.toDouble()).put("extra2",s.extra2.toDouble()))}}
+ private fun decodeSlots(o:JSONObject):List<Inserts.Slot>?=o.optJSONArray("inserts")?.let{arr->(0 until minOf(arr.length(),12)).mapNotNull{i->try{val s=arr.getJSONObject(i);Inserts.Slot(s.getString("id"),Inserts.Kind.valueOf(s.getString("kind")),s.optBoolean("enabled",true),s.optDouble("a",0.0).toFloat(),s.optDouble("b",0.0).toFloat(),s.optDouble("c",0.0).toFloat(),s.optDouble("attack",5.0).toFloat(),s.optDouble("release",100.0).toFloat(),s.optDouble("mix",1.0).toFloat(),decodeBands(s),s.optDouble("extra",0.0).toFloat(),s.optDouble("extra2",0.0).toFloat())}catch(_:Exception){null}}}
  private fun editSlots(id:String,edit:(List<Inserts.Slot>)->List<Inserts.Slot>){change(id){it.copy(inserts=edit(slots(it)).take(12))}}
  private fun editSlot(id:String,sid:String,edit:(Inserts.Slot)->Inserts.Slot){editSlots(id){all->all.map{if(it.id==sid)edit(it)else it}}}
 
@@ -252,6 +252,7 @@ class MainActivity:ComponentActivity(){
   var fx by remember{mutableStateOf("")}
   var fxFrom by remember{mutableStateOf("Estúdio")}
   var addFx by remember{mutableStateOf(false)}
+  var meterSlot by remember{mutableStateOf("")}
   var fxCategory by remember{mutableStateOf("Equalizadores")}
   var spectrum by remember{mutableStateOf<FloatArray?>(null)}
   var inputSpectrum by remember{mutableStateOf<FloatArray?>(null)}
@@ -265,14 +266,14 @@ class MainActivity:ComponentActivity(){
   val progress by animateFloatAsState(if(reveal)1f else 0f,tween(1400),label="intro")
   LaunchedEffect(Unit){if(intro){delay(200);reveal=true;delay(2400);intro=false}}
   LaunchedEffect(playing,recording){while(playing||recording){live?.let{cursor=it.positionMs;inputLevel=it.inputPeak;outputLevel=it.outputPeak;monitoring=it.monitorActive;dropouts=it.underruns;actualIn=it.actualInput;actualOut=it.actualOutput};delay(60)}}
-  LaunchedEffect(page,fx,playing,recording){
+  LaunchedEffect(page,fx,meterSlot,playing,recording){
    spectrum=null;inputSpectrum=null;preLevel=null;postLevel=null;reductions=emptyMap()
    val session=live
    if(page=="FX"&&(playing||recording)&&session!=null){
-    session.analysisLane=fx
+    session.analysisSlot=meterSlot;session.analysisLane=fx
     var previous:LiveSession.AnalysisFrame?=null
-    try{while(true){val frame=session.analysisFrame;if(frame!=null&&frame.lane==fx&&frame!==previous){previous=frame;reductions=frame.reduction;val measured=withContext(Dispatchers.Default){Pair(SignalMeter.spectrum(frame.preL,frame.preR) to SignalMeter.spectrum(frame.postL,frame.postR),SignalMeter.measure(frame.preL,frame.preR) to SignalMeter.measure(frame.postL,frame.postR))};inputSpectrum=measured.first.first;spectrum=measured.first.second;preLevel=measured.second.first;postLevel=measured.second.second};delay(80)}}
-    finally{session.analysisLane=""}
+    try{while(true){val frame=session.analysisFrame;if(frame!=null&&frame.lane==fx&&frame.slot==meterSlot&&frame!==previous){previous=frame;reductions=frame.reduction;val measured=withContext(Dispatchers.Default){Pair(SignalMeter.spectrum(frame.preL,frame.preR) to SignalMeter.spectrum(frame.postL,frame.postR),SignalMeter.measure(frame.preL,frame.preR) to SignalMeter.measure(frame.postL,frame.postR))};inputSpectrum=measured.first.first;spectrum=measured.first.second;preLevel=measured.second.first;postLevel=measured.second.second};delay(80)}}
+    finally{session.analysisLane="";session.analysisSlot=""}
    }
   }
   val active=lanes.firstOrNull{it.id==selected}
@@ -354,17 +355,22 @@ class MainActivity:ComponentActivity(){
         Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={page=fxFrom}){Text("← Voltar")};Text(lane?.name?:"Pista",fontWeight=FontWeight.Bold);Spacer(Modifier.weight(1f))}
         if(lane!=null){
          Text("INSERTS DA PISTA · "+slots(lane).size+"/12",fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
-         StereoSignalMeters(preLevel,postLevel)
+         Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={meterSlot=""}){Text(if(meterSlot.isEmpty())"✓ Medir pista" else "Medir pista")};HelpDot("Análise","Selecione Analisar no plugin para medir apenas a entrada e saída dele. Medir pista mostra toda a cadeia.")}
+         StereoSignalMeters(preLevel,postLevel,if(meterSlot.isEmpty())"pista · pré/pós cadeia" else "plugin selecionado")
          slots(lane).forEachIndexed{i,s->key(s.id){Disclosure((i+1).toString()+". "+s.kind.label+(if(s.enabled)"" else " · bypass"),true){
           Row(verticalAlignment=Alignment.CenterVertically){Switch(s.enabled,{v->editSlot(lane.id,s.id){it.copy(enabled=v)}},enabled=canMix);TextButton(onClick={editSlots(lane.id){all->all.toMutableList().also{java.util.Collections.swap(it,i,i-1)}}},enabled=canMix&&i>0){Text("↑")};TextButton(onClick={editSlots(lane.id){all->all.toMutableList().also{java.util.Collections.swap(it,i,i+1)}}},enabled=canMix&&i<slots(lane).lastIndex){Text("↓")};TextButton(onClick={editSlots(lane.id){all->all.filterNot{it.id==s.id}}},enabled=canMix){Text("Remover")}}
-          if(s.kind!=Inserts.Kind.MULTI_EQ){FxGraph(s,spectrum,canMix&&s.enabled){f,g->editSlot(lane.id,s.id){it.copy(a=f,b=g)}};if(s.kind==Inserts.Kind.COMP||s.kind==Inserts.Kind.DRIVE)SpectrumPanel(inputSpectrum,spectrum)}
+          val analyzing=meterSlot==s.id
+          val pre=if(analyzing)inputSpectrum else null;val post=if(analyzing)spectrum else null
+          Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={meterSlot=s.id}){Text(if(analyzing)"✓ Analisando este FX" else "Analisar este FX")};HelpDot(s.kind.label,"Efeito individual da pista. Use bypass para comparar e Analisar para medir o sinal antes e depois deste plugin.")}
+          if(s.kind in listOf(Inserts.Kind.FILTER,Inserts.Kind.EQ,Inserts.Kind.PARAMETRIC,Inserts.Kind.COMP,Inserts.Kind.DRIVE))FxGraph(s,post,canMix&&s.enabled){f,g->editSlot(lane.id,s.id){it.copy(a=f,b=g)}}
+          if(s.kind!=Inserts.Kind.MULTI_EQ)SpectrumPanel(pre,post,"Pré/pós deste plugin · selecione Analisar")
           when(s.kind){
-           Inserts.Kind.MULTI_EQ->MultiEqPanel(s,inputSpectrum,spectrum,canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(bands=v.take(MultiEq.MAX_BANDS))}}
+           Inserts.Kind.MULTI_EQ->MultiEqPanel(s,pre,post,canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(bands=v.take(MultiEq.MAX_BANDS))}}
            Inserts.Kind.FILTER->FxSlider("Corte",s.a,20f..500f,"Hz",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
            Inserts.Kind.EQ->{FxSlider("Graves",s.a,-12f..12f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}};FxSlider("Médios",s.b,-12f..12f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(b=v)}};FxSlider("Agudos",s.c,-12f..12f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(c=v)}}}
            Inserts.Kind.PARAMETRIC->{FxSlider("Frequência",s.a,20f..20000f,"Hz",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}};FxSlider("Ganho",s.b,-18f..18f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(b=v)}};FxSlider("Q",s.c,.1f..12f,"",s.enabled){v->editSlot(lane.id,s.id){it.copy(c=v)}}}
            Inserts.Kind.COMP->{
-            GainReductionMeter(reductions[s.id])
+            GainReductionMeter(if(analyzing)reductions[s.id]else null)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
              FxKnob("Threshold",s.a,-48f..0f,"dB",canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
              FxKnob("Ratio",s.b,1f..20f,":1",canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(b=v)}}
@@ -376,6 +382,7 @@ class MainActivity:ComponentActivity(){
              FxKnob("Mix",s.mix*100f,0f..100f,"%",canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(mix=v/100f)}}
             }
            }
+           Inserts.Kind.DYNAMIC_EQ,Inserts.Kind.MULTIBAND,Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS,Inserts.Kind.DEESSER,Inserts.Kind.GATE,Inserts.Kind.SATURATOR,Inserts.Kind.LIMITER,Inserts.Kind.WIDTH->SuitePanel(s,canMix,if(analyzing)reductions[s.id] else null){f->editSlot(lane.id,s.id,f)}
            Inserts.Kind.DRIVE->FxSlider("Drive",s.a,0f..1f,"",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
           }
          }}}
@@ -393,7 +400,7 @@ class MainActivity:ComponentActivity(){
           lanes.filter{it.id!=lane.id}.forEach{source->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(lane.sidechain==source.id,{change(lane.id){it.copy(sidechain=source.id)}},enabled=canMix);Text(source.name)}}
           FxSlider("Redução",lane.duck,0f..1f,"",lane.sidechain.isNotEmpty()){v->change(lane.id){it.copy(duck=v)}}
          }
-         Text("Apenas esta pista é processada. O Master recebe a soma. EFG Tune, reverb e delay ainda pendentes.",style=MaterialTheme.typography.bodySmall)
+         Text("Apenas esta pista é processada. O Master recebe a soma. EFG Tune será desenvolvido em etapa exclusiva.",style=MaterialTheme.typography.bodySmall)
         }
        }
       }
@@ -440,7 +447,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Temas e cores",true){palettes.forEachIndexed{i,p->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(paletteIndex==i,{paletteIndex=i;save()});Box(Modifier.size(16.dp).background(Color(p.accent)));Spacer(Modifier.width(8.dp));Text(p.name)}}}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.4.2 LIVE LAB · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.4.3 FX SUITE · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={monitor=!monitor;live?.snapshot=liveSnapshot()}){Text(if(monitor)"Monitor ON" else "Monitor OFF",fontSize=11.sp)};Spacer(Modifier.weight(1f));Text(if(recording&&monitor&&!monitoring)"Use fones com fio/USB" else if(recording&&monitoring)"Monitor ativo" else "Offline",fontSize=10.sp,maxLines=2)}
@@ -462,7 +469,7 @@ class MainActivity:ComponentActivity(){
   if(rename.isNotEmpty())AlertDialog(onDismissRequest={rename=""},title={Text("Nome da pista")},text={OutlinedTextField(title,{title=it},singleLine=true)},confirmButton={TextButton(onClick={if(title.isNotBlank())change(rename){it.copy(name=title.take(48))};rename=""}){Text("Salvar")}},dismissButton={TextButton(onClick={rename=""}){Text("Cancelar")}})
  }
  @Composable private fun FxSlider(name:String,value:Float,range:ClosedFloatingPointRange<Float>,unit:String,active:Boolean,onChange:(Float)->Unit){
-  Text(name+" "+String.format(java.util.Locale.ROOT,"%.1f",value)+" "+unit);Slider(value.coerceIn(range.start,range.endInclusive),onChange,valueRange=range,enabled=canMix&&active)
+  Row(verticalAlignment=Alignment.CenterVertically){Text(name+" "+String.format(java.util.Locale.ROOT,"%.1f",value)+" "+unit);HelpDot(name)};Slider(value.coerceIn(range.start,range.endInclusive),onChange,valueRange=range,enabled=canMix&&active)
  }
  @Composable private fun Disclosure(title:String,initial:Boolean,body:@Composable ()->Unit){
   var open by remember(title){mutableStateOf(initial)}

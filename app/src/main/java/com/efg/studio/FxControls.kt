@@ -38,7 +38,7 @@ import kotlin.math.*
    val theta=(135+270*fraction)*PI/180
    drawLine(c.onSurface,Offset(center.x+cos(theta).toFloat()*r*.25f,center.y+sin(theta).toFloat()*r*.25f),Offset(center.x+cos(theta).toFloat()*r*.67f,center.y+sin(theta).toFloat()*r*.67f),3.dp.toPx(),StrokeCap.Round)
   }
-  Text(label,fontSize=11.sp);Text("$display $unit",fontSize=11.sp,color=c.primary)
+  Row(verticalAlignment=Alignment.CenterVertically){Text(label,fontSize=11.sp);HelpDot(label)};Text("$display $unit",fontSize=11.sp,color=c.primary)
  }
 }
 @Composable fun GainReductionMeter(value:Float?){

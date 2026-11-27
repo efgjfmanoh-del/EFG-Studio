@@ -4,8 +4,8 @@ import kotlin.math.*
 
 /** Per-channel insert chain. Each instance owns its filter and envelope history. */
 object Inserts {
- enum class Kind(val label:String,val category:String){FILTER("EFG Filter","Equalizadores"),EQ("EFG EQ · 3 bandas","Equalizadores"),PARAMETRIC("EFG EQ · Paramétrico","Equalizadores"),MULTI_EQ("EFG EQ Professional","Equalizadores"),COMP("EFG Compressor","Compressores"),DRIVE("EFG Drive","Saturação")}
- data class Slot(val id:String,val kind:Kind,val enabled:Boolean=true,val a:Float=0f,val b:Float=0f,val c:Float=0f,val attack:Float=5f,val release:Float=100f,val mix:Float=1f,val bands:List<MultiEq.Band> = emptyList())
+ enum class Kind(val label:String,val category:String){FILTER("EFG Filter","Equalizadores"),EQ("EFG EQ · 3 bandas","Equalizadores"),PARAMETRIC("EFG EQ · Paramétrico","Equalizadores"),MULTI_EQ("EFG EQ Professional","Equalizadores"),COMP("EFG Compressor","Compressores"),DRIVE("EFG Drive","Saturação"),DYNAMIC_EQ("EFG EQ Dynamic","Equalizadores"),MULTIBAND("EFG Multiband Compressor","Compressores"),REVERB("EFG Reverb","Ambiência"),DELAY("EFG Delay","Ambiência"),CHORUS("EFG Chorus","Modulação"),DEESSER("EFG De-Esser","Limpeza de áudio"),GATE("EFG Gate","Limpeza de áudio"),SATURATOR("EFG Saturator","Saturação"),LIMITER("EFG Limiter","Limitação e estéreo"),WIDTH("EFG Stereo Width","Limitação e estéreo")}
+ data class Slot(val id:String,val kind:Kind,val enabled:Boolean=true,val a:Float=0f,val b:Float=0f,val c:Float=0f,val attack:Float=5f,val release:Float=100f,val mix:Float=1f,val bands:List<MultiEq.Band> = emptyList(),val extra:Float=0f,val extra2:Float=0f)
  fun legacy(hp:Boolean,drive:Float):List<Slot> = buildList{
   if(hp)add(Slot("legacy-filter",Kind.FILTER,a=80f))
   if(drive>0f)add(Slot("legacy-drive",Kind.DRIVE,a=drive))
@@ -17,24 +17,39 @@ object Inserts {
   Kind.PARAMETRIC->Slot(id,kind,a=1000f,b=0f,c=1f)
   Kind.COMP->Slot(id,kind,a=-18f,b=3f,c=0f)
   Kind.DRIVE->Slot(id,kind,a=.25f)
+  Kind.DYNAMIC_EQ->Slot(id,kind,a=3000f,b=-24f,c=2f,extra=9f)
+  Kind.DEESSER->Slot(id,kind,a=6500f,b=-24f,extra=9f,attack=2f,release=60f)
+  Kind.MULTIBAND->Slot(id,kind,a=-18f,b=3f,extra=250f,extra2=3000f)
+  Kind.GATE->Slot(id,kind,a=-45f,b=60f,c=40f)
+  Kind.LIMITER->Slot(id,kind,a=-1f,b=0f,release=80f)
+  Kind.DELAY->Slot(id,kind,a=250f,b=.35f,c=1f,extra=.3f,mix=.25f)
+  Kind.REVERB->Slot(id,kind,a=.7f,b=1.8f,c=.4f,mix=.22f)
+  Kind.CHORUS->Slot(id,kind,a=.7f,b=5f,mix=.25f)
+  Kind.SATURATOR->Slot(id,kind,a=6f,b=-3f,mix=.5f)
+  Kind.WIDTH->Slot(id,kind,a=1f)
  }
  class Chain {
   private class State(val kind:Kind){
    val low=FloatArray(2);val high=FloatArray(2);val prior=FloatArray(2);val hp=FloatArray(2)
    var gain=1f
    val multi=if(kind==Kind.MULTI_EQ)MultiEq.Processor() else null
+   val suite=if(kind in listOf(Kind.FILTER,Kind.EQ,Kind.PARAMETRIC,Kind.MULTI_EQ,Kind.COMP,Kind.DRIVE))null else FxSuite.Processor(kind)
    val z1=DoubleArray(2);val z2=DoubleArray(2)
   }
   private val states=HashMap<String,State>()
   private var activeSlots:List<Slot>?=null
-  fun reductionDb(id:String):Float=states[id]?.takeIf{it.kind==Kind.COMP}?.let{(-20f*log10(it.gain.coerceAtLeast(.000001f))).coerceAtLeast(0f)}?:0f
+  fun reductionDb(id:String):Float=states[id]?.let{it.suite?.reduction?:if(it.kind==Kind.COMP)(-20f*log10(it.gain.coerceAtLeast(.000001f))).coerceAtLeast(0f)else 0f}?:0f
   private fun db(v:Float)=10f.pow(v/20f)
   private fun coefficient(hz:Float)=exp(-2f*PI.toFloat()*hz/48000f)
-  fun process(slots:List<Slot>,left:FloatArray,right:FloatArray,n:Int){
+  class Tap(val id:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray){var found=false}
+  fun process(slots:List<Slot>,left:FloatArray,right:FloatArray,n:Int,tap:Tap?=null){
+   if(tap!=null)tap.found=false
    if(activeSlots!==slots){states.keys.retainAll(slots.map{it.id}.toSet());activeSlots=slots}
    for(s in slots){
     val old=states[s.id];val state=if(old?.kind==s.kind)old else State(s.kind).also{states[s.id]=it}
-    if(!s.enabled){states.remove(s.id);continue}
+    val capture=tap?.takeIf{it.id==s.id}
+    if(capture!=null){left.copyInto(capture.preL,0,0,n);right.copyInto(capture.preR,0,0,n)}
+    if(!s.enabled){states.remove(s.id);if(capture!=null){left.copyInto(capture.postL,0,0,n);right.copyInto(capture.postR,0,0,n);capture.found=true};continue}
     when(s.kind){
      Kind.FILTER->{val alpha=coefficient(s.a.coerceIn(20f,500f))
       for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i];val y=alpha*(state.hp[k]+x-state.prior[k]);state.prior[k]=x;state.hp[k]=y;buf[i]=y}
@@ -52,10 +67,12 @@ object Inserts {
        val coeff=if(target<state.gain)attack else release;state.gain=coeff*state.gain+(1-coeff)*target
        val g=1f-wet+wet*state.gain*makeup;left[i]*=g;right[i]*=g}
      }
+     Kind.DYNAMIC_EQ,Kind.DEESSER,Kind.GATE,Kind.LIMITER,Kind.MULTIBAND,Kind.DELAY,Kind.REVERB,Kind.CHORUS,Kind.SATURATOR,Kind.WIDTH->state.suite!!.process(s,left,right,n)
      Kind.DRIVE->{val drive=s.a.coerceIn(0f,1f);if(drive>0f){val amount=1f+drive*4f;val divisor=tanh(amount.toDouble())
       for(i in 0 until n){left[i]=(tanh(left[i]/32768.0*amount)/divisor*32767).toFloat();right[i]=(tanh(right[i]/32768.0*amount)/divisor*32767).toFloat()}
      }}
     }
+    if(capture!=null){left.copyInto(capture.postL,0,0,n);right.copyInto(capture.postR,0,0,n);capture.found=true}
    }
   }
  }

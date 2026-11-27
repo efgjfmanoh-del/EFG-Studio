@@ -24,7 +24,7 @@ import kotlin.math.*
   latest((20.0*1000.0.pow(x.toDouble())).toFloat(),18f-36f*y)
  }}else Modifier
  Column(Modifier.fillMaxWidth().background(c.background,RoundedCornerShape(8.dp)).padding(8.dp)){
-  Text(when(slot.kind){Inserts.Kind.COMP->"Curva estática · entrada / saída";Inserts.Kind.DRIVE->"Curva de saturação";else->"Resposta do filtro · espectro pós-inserts"},fontSize=11.sp,color=c.onSurfaceVariant)
+  Text(when(slot.kind){Inserts.Kind.COMP->"Curva estática · entrada / saída";Inserts.Kind.DRIVE->"Curva de saturação";else->"Resposta do filtro · espectro pós-plugin"},fontSize=11.sp,color=c.onSurfaceVariant)
   Canvas(Modifier.fillMaxWidth().height(180.dp).then(drag)){
    val w=size.width;val h=size.height;val grid=c.outline.copy(alpha=.38f)
    fun xHz(hz:Double)=(ln(hz/20)/ln(1000.0)*w).toFloat()

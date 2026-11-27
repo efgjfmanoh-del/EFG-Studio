@@ -64,8 +64,9 @@ object Wav {
    val infos=tracks.map{info(it.file)}
    tracks.forEach{files.add(RandomAccessFile(it.file,"r"))}
    val lengths=tracks.indices.map{clipLength(infos[it].frames,tracks[it].trimIn,tracks[it].trimOut)}
-   val frames=tracks.indices.maxOf{tracks[it].start.coerceIn(0,MAX_FRAMES)+lengths[it]}
-   require(frames<=MAX_FRAMES){"Sessão excede 10 minutos"}
+   val baseFrames=tracks.indices.maxOf{tracks[it].start.coerceIn(0,MAX_FRAMES)+lengths[it]}
+   require(baseFrames<=MAX_FRAMES){"Sessão excede 10 minutos"}
+   val frames=(baseFrames+(tracks.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0)).coerceAtMost(MAX_FRAMES)
    val ids=tracks.indices.map{it.toString()};val block=256
    val engine=LiveDsp.Mixer(ids,block)
    val state=LiveDsp.Snapshot(tracks.mapIndexed{i,t->ids[i] to LiveDsp.Control(t.gain,t.pan,hp=t.highPass,drive=t.drive,source=ids.getOrNull(t.sidechain)?:"",duck=t.duck,inserts=t.inserts)}.toMap(),master)
