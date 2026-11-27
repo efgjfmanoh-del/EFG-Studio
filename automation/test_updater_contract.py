@@ -14,3 +14,9 @@ assert 'setInstanceFollowRedirects(false)' in s
 assert 'studio-qa-v' in s and 'efgjfmanoh-del/EFG-Studio' in s
 assert ET.parse(root/"res/xml/update_paths.xml").getroot()[0].attrib["path"]=="Download/studio-updates/"
 print("Updater static integration checks passed")
+
+# Reject version names that the installed 0.3.1 updater cannot accept.
+import re
+build=Path("app/build.gradle.kts").read_text()
+version=re.search(r'versionName\s*=\s*"([^"]+)"',build)
+assert version and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-dev)?",version.group(1)), "Version name incompatible with existing update client"

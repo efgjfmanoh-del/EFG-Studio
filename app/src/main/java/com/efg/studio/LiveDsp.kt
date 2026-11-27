@@ -1,0 +1,72 @@
+package com.efg.studio
+
+import kotlin.math.*
+
+/** Block DSP. Input and output samples use signed PCM16 units, intermediate float. */
+object LiveDsp {
+ data class Control(val gain:Float=.7f,val pan:Float=0f,val muted:Boolean=false,val solo:Boolean=false,
+  val hp:Boolean=false,val drive:Float=0f,val source:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null)
+ data class Snapshot(val channels:Map<String,Control>,val master:Wav.Master=Wav.Master(),val monitor:Boolean=false)
+ class Mixer(private val ids:List<String>,private val block:Int){
+  private val left=Array(ids.size){FloatArray(block)}
+  private val right=Array(ids.size){FloatArray(block)}
+  private val chains=Array(ids.size){Inserts.Chain()}
+  private val env=FloatArray(ids.size)
+  private val previousL=FloatArray(ids.size)
+  private val previousR=FloatArray(ids.size)
+  private val controls=Array(ids.size){Control()}
+  private val sources=IntArray(ids.size)
+  private val audible=BooleanArray(ids.size)
+  private var initialized=false
+  fun gainReduction(lane:String,slot:String):Float{val i=ids.indexOf(lane);return if(i<0)0f else chains[i].reductionDb(slot)}
+  fun copyTap(id:String,dest:FloatArray,offset:Int,n:Int):Boolean{
+   val i=ids.indexOf(id);if(i<0)return false
+   for(j in 0 until n)dest[offset+j]=(left[i][j]+right[i][j])*.5f
+   return true
+  }
+  fun render(inputL:Array<FloatArray>,inputR:Array<FloatArray>,frames:Int,snapshot:Snapshot,micIndex:Int,monitor:Boolean,out:ShortArray):Float{
+   require(frames in 1..block && out.size>=frames*2)
+   for(i in ids.indices){controls[i]=snapshot.channels[ids[i]]?:Control(muted=true);sources[i]=ids.indexOf(controls[i].source)}
+   val hasSolo=controls.any{it.solo&&!it.muted}
+   for(i in ids.indices){
+    val c=controls[i];audible[i]=!c.muted&&(!hasSolo||c.solo)
+    val pan=c.pan.coerceIn(-1f,1f);val gain=c.gain.coerceIn(0f,1f)
+    val gl=if(audible[i])gain*min(1f,1-pan)else 0f
+    val gr=if(audible[i])gain*min(1f,1+pan)else 0f
+    val fromL=if(initialized)previousL[i]else gl;val fromR=if(initialized)previousR[i]else gr
+    inputL[i].copyInto(left[i],0,0,frames);inputR[i].copyInto(right[i],0,0,frames)
+    chains[i].process(c.inserts?:Inserts.legacy(c.hp,c.drive),left[i],right[i],frames)
+    for(j in 0 until frames){val t=(j+1f)/frames
+     left[i][j]*=fromL+(gl-fromL)*t;right[i][j]*=fromR+(gr-fromR)*t
+    }
+    previousL[i]=gl;previousR[i]=gr
+   }
+   initialized=true
+   val masterGain=10f.pow(snapshot.master.gainDb.coerceIn(-12f,12f)/20f)
+   val ceiling=32767f*10f.pow(snapshot.master.ceilingDb.coerceIn(-6f,-.1f)/20f)
+   var peakOut=0f
+   for(j in 0 until frames){
+    var l=0f;var r=0f
+    for(i in ids.indices){
+     var g=1f;val s=sources[i];val c=controls[i]
+     if(s in ids.indices && s!=i && c.duck>0f){
+      val detector=max(abs(left[s][j]),abs(right[s][j]))/32768f
+      val coefficient=if(detector>env[i]).9979f else .99986f
+      env[i]=coefficient*env[i]+(1-coefficient)*detector
+      g=1f-c.duck.coerceIn(0f,1f)*((env[i]-.035f)/.20f).coerceIn(0f,1f)*.85f
+     }
+     if(i!=micIndex||monitor){l+=left[i][j]*g;r+=right[i][j]*g}
+    }
+    if(snapshot.master.enabled){
+     l*=masterGain;r*=masterGain;val peak=max(abs(l),abs(r));val knee=ceiling*.55f
+     val compressed=if(peak>knee)knee+(peak-knee)/3f else peak
+     val g=if(peak>0f)min(1f,min(ceiling,compressed)/peak)else 1f
+     l*=g;r*=g
+    }
+    val a=l.roundToInt().coerceIn(-32768,32767);val b=r.roundToInt().coerceIn(-32768,32767)
+    out[j*2]=a.toShort();out[j*2+1]=b.toShort();peakOut=max(peakOut,max(abs(a),abs(b))/32768f)
+   }
+   return peakOut
+  }
+ }
+}

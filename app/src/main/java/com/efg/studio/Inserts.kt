@@ -1,0 +1,59 @@
+package com.efg.studio
+
+import kotlin.math.*
+
+/** Per-channel insert chain. Each instance owns its filter and envelope history. */
+object Inserts {
+ enum class Kind(val label:String){FILTER("EFG Filter"),EQ("EFG EQ · 3 bandas"),PARAMETRIC("EFG EQ · Paramétrico"),COMP("EFG Compressor"),DRIVE("EFG Drive")}
+ data class Slot(val id:String,val kind:Kind,val enabled:Boolean=true,val a:Float=0f,val b:Float=0f,val c:Float=0f,val attack:Float=5f,val release:Float=100f,val mix:Float=1f)
+ fun legacy(hp:Boolean,drive:Float):List<Slot> = buildList{
+  if(hp)add(Slot("legacy-filter",Kind.FILTER,a=80f))
+  if(drive>0f)add(Slot("legacy-drive",Kind.DRIVE,a=drive))
+ }
+ fun newSlot(id:String,kind:Kind)=when(kind){
+  Kind.FILTER->Slot(id,kind,a=80f)
+  Kind.EQ->Slot(id,kind)
+  Kind.PARAMETRIC->Slot(id,kind,a=1000f,b=0f,c=1f)
+  Kind.COMP->Slot(id,kind,a=-18f,b=3f,c=0f)
+  Kind.DRIVE->Slot(id,kind,a=.25f)
+ }
+ class Chain {
+  private class State(val kind:Kind){
+   val low=FloatArray(2);val high=FloatArray(2);val prior=FloatArray(2);val hp=FloatArray(2)
+   var gain=1f
+   val z1=DoubleArray(2);val z2=DoubleArray(2)
+  }
+  private val states=HashMap<String,State>()
+  private var activeSlots:List<Slot>?=null
+  fun reductionDb(id:String):Float=states[id]?.takeIf{it.kind==Kind.COMP}?.let{(-20f*log10(it.gain.coerceAtLeast(.000001f))).coerceAtLeast(0f)}?:0f
+  private fun db(v:Float)=10f.pow(v/20f)
+  private fun coefficient(hz:Float)=exp(-2f*PI.toFloat()*hz/48000f)
+  fun process(slots:List<Slot>,left:FloatArray,right:FloatArray,n:Int){
+   if(activeSlots!==slots){states.keys.retainAll(slots.map{it.id}.toSet());activeSlots=slots}
+   for(s in slots){
+    val old=states[s.id];val state=if(old?.kind==s.kind)old else State(s.kind).also{states[s.id]=it}
+    if(!s.enabled){states.remove(s.id);continue}
+    when(s.kind){
+     Kind.FILTER->{val alpha=coefficient(s.a.coerceIn(20f,500f))
+      for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i];val y=alpha*(state.hp[k]+x-state.prior[k]);state.prior[k]=x;state.hp[k]=y;buf[i]=y}
+     }
+     Kind.EQ->{val lo=coefficient(250f);val hi=coefficient(3000f);val gl=db(s.a.coerceIn(-12f,12f));val gm=db(s.b.coerceIn(-12f,12f));val gh=db(s.c.coerceIn(-12f,12f))
+      for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i];state.low[k]=lo*state.low[k]+(1-lo)*x;state.high[k]=hi*state.high[k]+(1-hi)*x
+       buf[i]=state.low[k]*gl+(state.high[k]-state.low[k])*gm+(x-state.high[k])*gh}
+     }
+     Kind.PARAMETRIC->{val b=FxAnalysis.bell(s.a,s.b,s.c)
+      for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i].toDouble();val y=b.b0*x+state.z1[k];state.z1[k]=b.b1*x-b.a1*y+state.z2[k];state.z2[k]=b.b2*x-b.a2*y;buf[i]=y.toFloat()}
+     }
+     Kind.COMP->{val threshold=db(s.a.coerceIn(-48f,0f))*32768f;val ratio=s.b.coerceIn(1f,20f);val makeup=db(s.c.coerceIn(-6f,12f));val attack=exp(-1f/(48f*s.attack.coerceIn(.1f,100f)));val release=exp(-1f/(48f*s.release.coerceIn(10f,1000f)));val wet=s.mix.coerceIn(0f,1f)
+      for(i in 0 until n){val peak=max(abs(left[i]),abs(right[i]));val target=if(peak>threshold)(threshold/peak).pow(1-1/ratio)else 1f
+       val coeff=if(target<state.gain)attack else release;state.gain=coeff*state.gain+(1-coeff)*target
+       val g=1f-wet+wet*state.gain*makeup;left[i]*=g;right[i]*=g}
+     }
+     Kind.DRIVE->{val drive=s.a.coerceIn(0f,1f);if(drive>0f){val amount=1f+drive*4f;val divisor=tanh(amount.toDouble())
+      for(i in 0 until n){left[i]=(tanh(left[i]/32768.0*amount)/divisor*32767).toFloat();right[i]=(tanh(right[i]/32768.0*amount)/divisor*32767).toFloat()}
+     }}
+    }
+   }
+  }
+ }
+}
