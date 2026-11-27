@@ -61,12 +61,15 @@ class MainActivity:ComponentActivity(){
 
  private data class Lane(val id:String,val name:String,val file:String="",val gain:Float=.7f,val pan:Float=0f,val muted:Boolean=false,val solo:Boolean=false,val start:Int=0,val hp:Boolean=false,val drive:Float=0f,val frames:Int=0,val peaks:List<Float> = emptyList(),val trimIn:Int=0,val trimOut:Int=0,val sidechain:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null)
  private val lanes=mutableStateListOf<Lane>()
+ private var rack by mutableStateOf(MixRack.State())
+ private fun rackLane(i:Int)=rack.channel(i).let{Lane(MixRack.id(i),it.name,inserts=it.inserts)}
+ private fun updateRack(next:MixRack.State){try{next.order();rack=next;save()}catch(e:Exception){status=e.message?:"Rota inválida"}}
  private fun slots(l:Lane)=l.inserts?:Inserts.legacy(l.hp,l.drive)
  private fun encodeBands(s:Inserts.Slot)=JSONArray().also{arr->s.bands.forEach{b->arr.put(JSONObject().put("id",b.id).put("type",b.type.name).put("hz",b.hz.toDouble()).put("gain",b.gain.toDouble()).put("q",b.q.toDouble()).put("enabled",b.enabled))}}
  private fun decodeBands(s:JSONObject):List<MultiEq.Band>{val arr=s.optJSONArray("bands")?:return emptyList();return (0 until minOf(arr.length(),MultiEq.MAX_BANDS)).mapNotNull{i->try{val b=arr.getJSONObject(i);MultiEq.Band(b.getString("id"),MultiEq.Type.valueOf(b.getString("type")),b.optDouble("hz",1000.0).toFloat().coerceIn(20f,20000f),b.optDouble("gain",0.0).toFloat().coerceIn(-18f,18f),b.optDouble("q",1.0).toFloat().coerceIn(.1f,12f),b.optBoolean("enabled",true))}catch(_:Exception){null}}}
  private fun encodeSlots(l:Lane):JSONArray=JSONArray().also{arr->slots(l).forEach{s->arr.put(JSONObject().put("id",s.id).put("kind",s.kind.name).put("enabled",s.enabled).put("a",s.a.toDouble()).put("b",s.b.toDouble()).put("c",s.c.toDouble()).put("attack",s.attack.toDouble()).put("release",s.release.toDouble()).put("mix",s.mix.toDouble()).put("bands",encodeBands(s)).put("extra",s.extra.toDouble()).put("extra2",s.extra2.toDouble()))}}
  private fun decodeSlots(o:JSONObject):List<Inserts.Slot>?=o.optJSONArray("inserts")?.let{arr->(0 until minOf(arr.length(),12)).mapNotNull{i->try{val s=arr.getJSONObject(i);Inserts.Slot(s.getString("id"),Inserts.Kind.valueOf(s.getString("kind")),s.optBoolean("enabled",true),s.optDouble("a",0.0).toFloat(),s.optDouble("b",0.0).toFloat(),s.optDouble("c",0.0).toFloat(),s.optDouble("attack",5.0).toFloat(),s.optDouble("release",100.0).toFloat(),s.optDouble("mix",1.0).toFloat(),decodeBands(s),s.optDouble("extra",0.0).toFloat(),s.optDouble("extra2",0.0).toFloat())}catch(_:Exception){null}}}
- private fun editSlots(id:String,edit:(List<Inserts.Slot>)->List<Inserts.Slot>){change(id){it.copy(inserts=edit(slots(it)).take(12))}}
+ private fun editSlots(id:String,edit:(List<Inserts.Slot>)->List<Inserts.Slot>){val i=MixRack.index(id);if(i!=null)updateRack(rack.edit(i){it.copy(inserts=edit(it.inserts).take(MixRack.SLOTS))})else change(id){it.copy(inserts=edit(slots(it)).take(12))}}
  private fun editSlot(id:String,sid:String,edit:(Inserts.Slot)->Inserts.Slot){editSlots(id){all->all.map{if(it.id==sid)edit(it)else it}}}
 
  private data class Project(val id:String,val name:String)
@@ -129,18 +132,21 @@ class MainActivity:ComponentActivity(){
  private var outputLevel by mutableFloatStateOf(0f)
  private var dropouts by mutableIntStateOf(0)
  private val canMix get()=!busy
- private fun liveSnapshot()=LiveDsp.Snapshot(lanes.associate{l->l.id to LiveDsp.Control(l.gain,l.pan,l.muted,l.solo,l.hp,l.drive,l.sidechain,l.duck,slots(l))},master(),monitor)
+ private fun liveSnapshot()=LiveDsp.Snapshot(lanes.associate{l->l.id to LiveDsp.Control(l.gain,l.pan,l.muted,l.solo,l.hp,l.drive,l.sidechain,l.duck,slots(l))},master(),monitor,rack)
  private var target=""
  private val idle get()=!busy&&!recording&&!playing
  private fun path(l:Lane)=File(filesDir,l.file)
  private fun metadata(l:Lane):Lane=if(l.file.isNotBlank())try{val f=path(l);l.copy(frames=Wav.info(f).frames,peaks=Wav.peaks(f))}catch(_:Exception){l}else l
  private fun save(){
   live?.snapshot=liveSnapshot()
+  val busJson=JSONArray();rack.channels.forEachIndexed{i,c->val sends=JSONObject();c.sends.forEach{(to,v)->sends.put(to.toString(),v.toDouble())};busJson.put(JSONObject().put("name",c.name).put("color",c.color).put("gain",c.gain.toDouble()).put("pan",c.pan.toDouble()).put("mute",c.mute).put("solo",c.solo).put("sends",sends).put("sidechain",c.sidechain?:-1).put("inserts",encodeSlots(rackLane(i))))};val assign=JSONObject();rack.assignments.forEach{(k,v)->assign.put(k,v)}
+  prefs.edit().putString(projectKey("rack"),JSONObject().put("channels",busJson).put("assign",assign).toString()).apply()
   val arr=JSONArray()
   lanes.forEach{l->arr.put(JSONObject().put("id",l.id).put("name",l.name).put("file",l.file).put("gain",l.gain.toDouble()).put("pan",l.pan.toDouble()).put("muted",l.muted).put("solo",l.solo).put("start",l.start).put("hp",l.hp).put("drive",l.drive.toDouble()).put("trimIn",l.trimIn).put("trimOut",l.trimOut).put("sidechain",l.sidechain).put("duck",l.duck.toDouble()).put("inserts",encodeSlots(l)))}
   prefs.edit().putString(projectKey("lanes"),arr.toString()).putString(projectKey("selected"),selected).putBoolean(projectKey("masterOn"),masterOn).putFloat(projectKey("masterGain"),masterGain).putFloat(projectKey("masterCeiling"),masterCeiling).putInt("theme",paletteIndex).putString("motion",motion).apply()
  }
  private fun load(){
+  rack=MixRack.State();prefs.getString(projectKey("rack"),null)?.let{raw->try{val o=JSONObject(raw);val a=o.getJSONArray("channels");require(a.length()==MixRack.COUNT);val channels=List(MixRack.COUNT){i->val c=a.getJSONObject(i);val sends=c.getJSONObject("sends");MixRack.Channel(c.getString("name"),c.optLong("color"),c.optDouble("gain",1.0).toFloat().coerceIn(0f,2f),c.optDouble("pan").takeIf{it.isFinite()}?.toFloat()?.coerceIn(-1f,1f)?:0f,c.optBoolean("mute"),c.optBoolean("solo"),sends.keys().asSequence().associate{it.toInt() to sends.getDouble(it).toFloat()},c.optInt("sidechain",-1).takeIf{it in 1 until MixRack.COUNT},decodeSlots(c).orEmpty().take(MixRack.SLOTS))};val routes=o.getJSONObject("assign");val next=MixRack.State(channels,routes.keys().asSequence().associate{it to routes.getInt(it)});next.order();rack=next}catch(_:Exception){status="Roteamento inválido; usando Master direto."}}
   lyrics=prefs.getString(projectKey("lyrics"),"")?:"";bpm=prefs.getInt(projectKey("bpm"),120).coerceIn(20,300);songKey=prefs.getString(projectKey("songKey"),"Não definida")?:"Não definida";inputChoice=prefs.getString(projectKey("inputChoice"),"")?:"";outputChoice=prefs.getString(projectKey("outputChoice"),"")?:"";latencyMs=prefs.getInt(projectKey("latencyMs"),0).coerceIn(-500,500);actualIn=null;actualOut=null
   masterOn=prefs.getBoolean(projectKey("masterOn"),false);masterGain=prefs.getFloat(projectKey("masterGain"),0f);masterCeiling=prefs.getFloat(projectKey("masterCeiling"),-1f)
   val raw=prefs.getString(projectKey("lanes"),null)
@@ -159,7 +165,7 @@ class MainActivity:ComponentActivity(){
  private fun audio(exclude:String=""):List<Wav.Track>{
   val hasSolo=lanes.any{it.solo&&!it.muted&&it.frames>0&&it.id!=exclude}
   val tracks=lanes.filter{it.id!=exclude&&it.frames>0&&!it.muted&&(!hasSolo||it.solo)}
-  return tracks.map{Wav.Track(path(it),it.gain,it.pan,it.start,it.hp,it.drive,it.trimIn,it.trimOut,tracks.indexOfFirst{t->t.id==it.sidechain},it.duck,slots(it))}
+  return tracks.map{Wav.Track(path(it),it.gain,it.pan,it.start,it.hp,it.drive,it.trimIn,it.trimOut,tracks.indexOfFirst{t->t.id==it.sidechain},it.duck,slots(it),it.id)}
  }
  private fun split(l:Lane){
   if(!idle||lanes.size>=32)return
@@ -217,7 +223,7 @@ class MainActivity:ComponentActivity(){
   }
  }
  private val exporter=registerForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")){uri->
-  if(uri!=null&&idle){val tracks=audio();val mastering=master();busy=true;status="Exportando…";thread{try{Wav.mix(tracks,mix,mastering);contentResolver.openOutputStream(uri,"w")!!.use{out->mix.inputStream().use{it.copyTo(out)}};runOnUiThread{if(!closed){busy=false;status="Mix exportado."}}}catch(e:Exception){runOnUiThread{if(!closed){busy=false;status="Erro: "+e.message}}}}}
+  if(uri!=null&&idle){val tracks=audio();val mastering=master();val routing=rack;busy=true;status="Exportando…";thread{try{Wav.mix(tracks,mix,mastering,routing);contentResolver.openOutputStream(uri,"w")!!.use{out->mix.inputStream().use{it.copyTo(out)}};runOnUiThread{if(!closed){busy=false;status="Mix exportado."}}}catch(e:Exception){runOnUiThread{if(!closed){busy=false;status="Erro: "+e.message}}}}}
  }
  private val perm=registerForActivityResult(ActivityResultContracts.RequestPermission()){if(it)prepareRecord()else status="Microfone não autorizado."}
  private fun requestRecord(){
@@ -279,6 +285,9 @@ class MainActivity:ComponentActivity(){
   var menu by remember{mutableStateOf(false)}
   var addDialog by remember{mutableStateOf(false)}
   var fx by remember{mutableStateOf("")}
+  var rackSelected by remember(projectId){mutableIntStateOf(0)}
+  var rackMeters by remember{mutableStateOf<List<MixRack.Meter>>(emptyList())}
+  LaunchedEffect(page,playing,recording){rackMeters=emptyList();if(page=="Mix")while(playing||recording){rackMeters=live?.rackMeters.orEmpty();delay(80)}}
   var fxFrom by remember{mutableStateOf("Estúdio")}
   var addFx by remember{mutableStateOf(false)}
   var meterSlot by remember(fx){mutableStateOf("")}
@@ -307,8 +316,8 @@ class MainActivity:ComponentActivity(){
   }
   var dismissedStatus by remember(status){mutableStateOf(false)}
   val active=lanes.firstOrNull{it.id==selected}
-  val pages=listOf("Estúdio","Letra","Projeto")
-  val menuGroups=listOf("Sessão" to listOf("Estúdio","Letra","Projeto","Projetos"),"Produção" to listOf("Master"),"Aplicativo" to listOf("Personalizar","Atualizações"))
+  val pages=listOf("Estúdio","Mix","Letra","Projeto")
+  val menuGroups=listOf("Sessão" to listOf("Estúdio","Mix","Letra","Projeto","Projetos"),"Produção" to listOf("Master"),"Aplicativo" to listOf("Personalizar","Atualizações"))
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground){
    Box(Modifier.fillMaxSize()){
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=10.dp)){
@@ -404,12 +413,16 @@ class MainActivity:ComponentActivity(){
        if(active!=null){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){TextButton(onClick={fx=active.id;fxFrom=page;page="FX"}){Text("FX")};TextButton(onClick={rename=active.id;title=active.name},enabled=idle){Text("Nome")};TextButton(onClick={target=active.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},enabled=idle&&active.frames==0){Text("Importar")};TextButton(onClick={clipSelected=active.id},enabled=active.frames>0&&!mixOpen){Text("Editar")}}}
       }
       "Projetos"->{Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){Text("Meus projetos",fontWeight=FontWeight.Bold,fontSize=20.sp);projects.forEach{p->OutlinedButton(onClick={switchProject(p.id);zoom=1f;page="Estúdio"},enabled=idle,modifier=Modifier.fillMaxWidth()){Text(p.name+if(p.id==projectId)" · aberto" else "")}};Button(onClick={projectTitle="";projectDialog=true},enabled=idle){Text("+ Novo projeto")}}}
+      "Mix"->{
+       MixRackPanel(rack,rackSelected,{rackSelected=it},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1f),{updateRack(it)},{i->fx=MixRack.id(i);fxFrom="Mix";page="FX"})
+      }
       "FX"->{
-       val lane=lanes.firstOrNull{it.id==fx}
+       val busIndex=MixRack.index(fx);val limit=if(busIndex!=null)MixRack.SLOTS else 12
+       val lane=busIndex?.let{rackLane(it)}?:lanes.firstOrNull{it.id==fx}
        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={page=fxFrom}){Text("← Voltar")};Text(lane?.name?:"Pista",fontWeight=FontWeight.Bold);Spacer(Modifier.weight(1f))}
         if(lane!=null){
-         StudioSectionLabel("Cadeia de efeitos",slots(lane).size.toString()+"/12")
+         StudioSectionLabel("Cadeia de efeitos",slots(lane).size.toString()+"/"+limit)
          Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={meterSlot=""}){Text(if(meterSlot.isEmpty())"✓ Medir pista" else "Medir pista")};HelpDot("Análise","Selecione Analisar no plugin para medir apenas a entrada e saída dele. Medir pista mostra toda a cadeia.")}
          Disclosure("Análise de sinal",true){StereoSignalMeters(preLevel,postLevel,if(meterSlot.isEmpty())"pista · pré/pós cadeia" else "plugin selecionado");if(meterSlot.isEmpty())SpectrumPanel(inputSpectrum,spectrum,"Cadeia completa · entrada / saída")}
          slots(lane).forEachIndexed{i,s->key(s.id){Disclosure((i+1).toString()+". "+s.kind.label+(if(s.enabled)"" else " · bypass"),i==0){
@@ -442,7 +455,7 @@ class MainActivity:ComponentActivity(){
           }
          }}}
          StudioSectionLabel("Biblioteca de plugins","${Inserts.Kind.values().size} efeitos")
-         OutlinedButton(onClick={addFx=!addFx},enabled=canMix&&slots(lane).size<12,modifier=Modifier.fillMaxWidth()){Text(if(addFx)"− Fechar biblioteca" else "+ Adicionar efeito")}
+         OutlinedButton(onClick={addFx=!addFx},enabled=canMix&&slots(lane).size<limit,modifier=Modifier.fillMaxWidth()){Text(if(addFx)"− Fechar biblioteca" else "+ Adicionar efeito")}
          if(addFx){
           Inserts.Kind.values().groupBy{it.category}.forEach{(category,kinds)->
            Card(Modifier.fillMaxWidth()){Column(Modifier.padding(4.dp)){
@@ -451,12 +464,12 @@ class MainActivity:ComponentActivity(){
            }}
           }
          }
-         Disclosure("Sidechain · roteamento individual",false){
+         if(busIndex==null)Disclosure("Sidechain · roteamento individual",false){
           TextButton(onClick={change(lane.id){it.copy(sidechain="")}},enabled=canMix){Text(if(lane.sidechain.isEmpty())"✓ Desligado" else "Desligar")}
           lanes.filter{it.id!=lane.id}.forEach{source->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(lane.sidechain==source.id,{change(lane.id){it.copy(sidechain=source.id)}},enabled=canMix);Text(source.name)}}
           FxSlider("Redução",lane.duck,0f..1f,"",lane.sidechain.isNotEmpty()){v->change(lane.id){it.copy(duck=v)}}
          }
-         Text("Apenas esta pista é processada. O Master recebe a soma. EFG Tune será desenvolvido em etapa exclusiva.",style=MaterialTheme.typography.bodySmall)
+         Text(if(busIndex!=null)"Canal independente · entradas e saídas configuradas na mesa Mix." else "FX da pista antes do roteamento para a mesa Mix.",style=MaterialTheme.typography.bodySmall)
         }
        }
       }
@@ -513,7 +526,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.4.7 STUDIO REFINED · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.0 STUDIO REFINED · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={monitor=!monitor;live?.snapshot=liveSnapshot()}){Text(if(monitor)"Monitor ON" else "Monitor OFF",fontSize=11.sp)};Spacer(Modifier.weight(1f));Text(if(recording&&monitor&&!monitoring)"Use fones com fio/USB" else if(recording&&monitoring)"Monitor ativo" else "Offline",fontSize=10.sp,maxLines=2)}

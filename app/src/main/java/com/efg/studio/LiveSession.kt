@@ -16,6 +16,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var analysisLane=""
  @Volatile var analysisSlot=""
  @Volatile var analysisFrame:AnalysisFrame?=null;private set
+ @Volatile var rackMeters:List<MixRack.Meter> = emptyList();private set
  @Volatile var actualInput:String?=null;private set
  @Volatile var actualOutput:String?=null;private set
  @Volatile var snapshot=initial
@@ -48,7 +49,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val infos=clips.map{Wav.info(it.file)}
    val lengths=clips.indices.map{Wav.clipLength(infos[it].frames,clips[it].trimIn,clips[it].trimOut)}
    clips.forEach{files.add(RandomAccessFile(it.file,"r"))}
-   val end=if(micId!=null)Wav.MAX_FRAMES else ((clips.indices.maxOfOrNull{clips[it].start+lengths[it]}?:startFrame)+(snapshot.channels.values.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0)).coerceAtMost(Wav.MAX_FRAMES)
+   val end=if(micId!=null)Wav.MAX_FRAMES else ((clips.indices.maxOfOrNull{clips[it].start+lengths[it]}?:startFrame)+max(snapshot.channels.values.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0,snapshot.rack.tailFrames())).coerceAtMost(Wav.MAX_FRAMES)
    require(startFrame in 0..Wav.MAX_FRAMES)
    val outMin=AudioTrack.getMinBufferSize(Wav.RATE,AudioFormat.CHANNEL_OUT_STEREO,AudioFormat.ENCODING_PCM_16BIT)
    require(outMin>0){"Saída de áudio indisponível"}
@@ -74,7 +75,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val tap=FloatArray(FxAnalysis.N);val preL=FloatArray(tap.size);val preR=FloatArray(tap.size);val postL=FloatArray(tap.size);val postR=FloatArray(tap.size);var tapOffset=0;var tapLane="";var tapSlot=""
    var position=startFrame;var origin=startFrame
    track.play()
-   var routeChecks=0;var inputChecks=0
+   var routeChecks=0;var inputChecks=0;var meterTick=0
    while(!stopping){
     val seek=seekRequest.getAndSet(-1)
     if(seek>=0&&micId==null){track.pause();track.flush();position=seek.coerceIn(0,(end-1).coerceAtLeast(0));origin=position;positionMs=position/48;dsp=LiveDsp.Mixer(ids,block);tapOffset=0;analysisFrame=null;track.play()}
@@ -109,11 +110,12 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     dsp.requestedSlot=requestedSlot
     dsp.requestedTap=analysisLane
     outputPeak=dsp.render(left,right,n,state,micIndex,monitorActive,mixed)
+    if(++meterTick>=12){rackMeters=dsp.rackMeters();meterTick=0}
     val requested=analysisLane
     if(requested!=tapLane||requestedSlot!=tapSlot){tapLane=requested;tapSlot=requestedSlot;tapOffset=0;analysisFrame=null}
     if(tapLane.isNotEmpty()){
      val takeCount=min(n,tap.size-tapOffset)
-     if(dsp.copyStereoTap(tapLane,preL,preR,postL,postR,tapOffset,takeCount)){tapOffset+=takeCount;if(tapOffset==tap.size){analysisFrame=AnalysisFrame(tapLane,tapSlot,preL.copyOf(),preR.copyOf(),postL.copyOf(),postR.copyOf(),state.channels[tapLane]?.inserts.orEmpty().filter{it.enabled}.associate{it.id to dsp.gainReduction(tapLane,it.id)});tapOffset=0}}
+     if(dsp.copyStereoTap(tapLane,preL,preR,postL,postR,tapOffset,takeCount)){tapOffset+=takeCount;if(tapOffset==tap.size){analysisFrame=AnalysisFrame(tapLane,tapSlot,preL.copyOf(),preR.copyOf(),postL.copyOf(),postR.copyOf(),(MixRack.index(tapLane)?.let{state.rack.channel(it).inserts}?:state.channels[tapLane]?.inserts.orEmpty()).filter{it.enabled}.associate{it.id to dsp.gainReduction(tapLane,it.id)});tapOffset=0}}
     }
     if(preferredOut!=null&&routedOut==null)mixed.fill(0,0,n*2)
     var sent=0

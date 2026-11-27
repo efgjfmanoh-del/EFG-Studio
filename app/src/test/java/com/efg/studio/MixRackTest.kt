@@ -1,0 +1,28 @@
+package com.efg.studio
+import org.junit.Assert.*
+import org.junit.Test
+class MixRackTest{
+ @Test fun defaultDirectAndSendGain(){
+  val state=MixRack.State();val e=MixRack.Engine(256);e.begin(state,256,"","");e.add(0,0,1000f,2000f);e.process(state,256);assertEquals(1000f,e.left(0),.01f)
+  val s=state.edit(1){it.copy(sends=mapOf(2 to .5f))}.edit(2){it.copy(gain=.5f)}
+  e.begin(s,256,"","");for(j in 0 until 256)e.add(1,j,1000f,1000f);e.process(s,256);assertEquals(250f,e.left(255),.01f)
+ }
+ @Test fun rejectsFeedbackAndSidechainCycles(){
+  val s=MixRack.State().edit(1){it.copy(sends=mapOf(2 to 1f))}.edit(2){it.copy(sends=mapOf(1 to 1f))}
+  try{s.order();fail("feedback accepted")}catch(_:IllegalArgumentException){}
+  val t=MixRack.State().edit(1){it.copy(sidechain=2)}.edit(2){it.copy(sidechain=1)}
+  try{t.order();fail("sidechain cycle accepted")}catch(_:IllegalArgumentException){}
+ }
+ @Test fun externalDetectorDoesNotMixAudio(){
+  val comp=Inserts.newSlot("comp",Inserts.Kind.COMP).copy(a=-40f,b=10f,attack=.1f)
+  val s=MixRack.State().edit(1){it.copy(sends=emptyMap())}.edit(2){it.copy(sidechain=1,inserts=listOf(comp))}
+  val e=MixRack.Engine(256);repeat(4){e.begin(s,256,"","");for(j in 0 until 256){e.add(1,j,20000f,20000f);e.add(2,j,1000f,1000f)};e.process(s,256)}
+  assertTrue(e.left(255) in 0f..500f);assertTrue(e.reduction(2,"comp")>6)
+ }
+ @Test fun masterInsertAndAssignment(){
+  val s=MixRack.State(assignments=mapOf("v" to 1)).edit(0){it.copy(inserts=listOf(Inserts.newSlot("lim",Inserts.Kind.LIMITER).copy(a=-6f)))}
+  val e=LiveDsp.Mixer(listOf("v"),256);val inL=arrayOf(FloatArray(256){30000f});val out=ShortArray(512)
+  e.render(inL,inL,256,LiveDsp.Snapshot(mapOf("v" to LiveDsp.Control(gain=1f)),rack=s),-1,false,out)
+  assertTrue(out.all{it.toInt() in 0..16424})
+ }
+}

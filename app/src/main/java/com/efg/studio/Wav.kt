@@ -36,7 +36,7 @@ object Wav {
   val frames=bytes/(channels*2); require(frames<=MAX_FRAMES) {"Limite: 10 minutos"}
   Info(channels,offset,frames.toInt())
  }
- data class Track(val file:File,val gain:Float,val pan:Float,val start:Int=0,val highPass:Boolean=false,val drive:Float=0f,val trimIn:Int=0,val trimOut:Int=0,val sidechain:Int=-1,val duck:Float=0f,val inserts:List<Inserts.Slot>?=null)
+ data class Track(val file:File,val gain:Float,val pan:Float,val start:Int=0,val highPass:Boolean=false,val drive:Float=0f,val trimIn:Int=0,val trimOut:Int=0,val sidechain:Int=-1,val duck:Float=0f,val inserts:List<Inserts.Slot>?=null,val id:String="")
  fun peaks(file:File,bins:Int=96):List<Float> {
   val meta=info(file)
   return RandomAccessFile(file,"r").use { f ->
@@ -57,7 +57,7 @@ object Wav {
   require(frames>0 && trimIn>=0 && trimOut>=0 && trimIn.toLong()+trimOut<frames)
   return frames-trimIn-trimOut
  }
- fun mix(tracks:List<Track>,out:File,master:Master=Master()) {
+ fun mix(tracks:List<Track>,out:File,master:Master=Master(),rack:MixRack.State=MixRack.State()) {
   require(tracks.isNotEmpty())
   val files=mutableListOf<RandomAccessFile>()
   try{
@@ -66,10 +66,10 @@ object Wav {
    val lengths=tracks.indices.map{clipLength(infos[it].frames,tracks[it].trimIn,tracks[it].trimOut)}
    val baseFrames=tracks.indices.maxOf{tracks[it].start.coerceIn(0,MAX_FRAMES)+lengths[it]}
    require(baseFrames<=MAX_FRAMES){"Sessão excede 10 minutos"}
-   val frames=(baseFrames+(tracks.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0)).coerceAtMost(MAX_FRAMES)
-   val ids=tracks.indices.map{it.toString()};val block=256
+   val frames=(baseFrames+max(tracks.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0,rack.tailFrames())).coerceAtMost(MAX_FRAMES)
+   val ids=tracks.indices.map{tracks[it].id.ifBlank{it.toString()}};val block=256
    val engine=LiveDsp.Mixer(ids,block)
-   val state=LiveDsp.Snapshot(tracks.mapIndexed{i,t->ids[i] to LiveDsp.Control(t.gain,t.pan,hp=t.highPass,drive=t.drive,source=ids.getOrNull(t.sidechain)?:"",duck=t.duck,inserts=t.inserts)}.toMap(),master)
+   val state=LiveDsp.Snapshot(tracks.mapIndexed{i,t->ids[i] to LiveDsp.Control(t.gain,t.pan,hp=t.highPass,drive=t.drive,source=ids.getOrNull(t.sidechain)?:"",duck=t.duck,inserts=t.inserts)}.toMap(),master,rack=rack)
    val left=Array(tracks.size){FloatArray(block)};val right=Array(tracks.size){FloatArray(block)}
    val raw=ByteArray(block*4);val output=ShortArray(block*2);val bytes=ByteArray(block*4)
    RandomAccessFile(out,"rw").use{dest->

@@ -6,8 +6,10 @@ import kotlin.math.*
 object LiveDsp {
  data class Control(val gain:Float=.7f,val pan:Float=0f,val muted:Boolean=false,val solo:Boolean=false,
   val hp:Boolean=false,val drive:Float=0f,val source:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null)
- data class Snapshot(val channels:Map<String,Control>,val master:Wav.Master=Wav.Master(),val monitor:Boolean=false)
+ data class Snapshot(val channels:Map<String,Control>,val master:Wav.Master=Wav.Master(),val monitor:Boolean=false,val rack:MixRack.State=MixRack.State())
  class Mixer(private val ids:List<String>,private val block:Int){
+  private val rackEngine=MixRack.Engine(block)
+  fun rackMeters()=rackEngine.meters()
   private val left=Array(ids.size){FloatArray(block)}
   private val right=Array(ids.size){FloatArray(block)}
   private val chains=Array(ids.size){Inserts.Chain()}
@@ -18,7 +20,7 @@ object LiveDsp {
   private val sources=IntArray(ids.size)
   private val audible=BooleanArray(ids.size)
   private var initialized=false
-  fun gainReduction(lane:String,slot:String):Float{val i=ids.indexOf(lane);return if(i<0)0f else chains[i].reductionDb(slot)}
+  fun gainReduction(lane:String,slot:String):Float{MixRack.index(lane)?.let{return rackEngine.reduction(it,slot)};val i=ids.indexOf(lane);return if(i<0)0f else chains[i].reductionDb(slot)}
   private var tapId=""
   var requestedTap=""
   var requestedSlot=""
@@ -26,6 +28,7 @@ object LiveDsp {
   private var slotTap:Inserts.Chain.Tap?=null
   private val tapInL=FloatArray(block);private val tapInR=FloatArray(block);private val tapOutL=FloatArray(block);private val tapOutR=FloatArray(block)
   fun copyStereoTap(id:String,preL:FloatArray,preR:FloatArray,postL:FloatArray,postR:FloatArray,offset:Int,n:Int):Boolean{
+   if(MixRack.index(id)!=null)return rackEngine.copyTap(id,preL,preR,postL,postR,offset,n)
    if(id!=tapId||id.isEmpty()||(tapSlot.isNotEmpty()&&slotTap?.found!=true))return false
    tapInL.copyInto(preL,offset,0,n);tapInR.copyInto(preR,offset,0,n);tapOutL.copyInto(postL,offset,0,n);tapOutR.copyInto(postR,offset,0,n);return true
   }
@@ -59,9 +62,8 @@ object LiveDsp {
    initialized=true
    val masterGain=10f.pow(snapshot.master.gainDb.coerceIn(-12f,12f)/20f)
    val ceiling=32767f*10f.pow(snapshot.master.ceilingDb.coerceIn(-6f,-.1f)/20f)
-   var peakOut=0f
+   rackEngine.begin(snapshot.rack,frames,requestedTap,requestedSlot)
    for(j in 0 until frames){
-    var l=0f;var r=0f
     for(i in ids.indices){
      var g=1f;val s=sources[i];val c=controls[i]
      if(s in ids.indices && s!=i && c.duck>0f){
@@ -70,8 +72,13 @@ object LiveDsp {
       env[i]=coefficient*env[i]+(1-coefficient)*detector
       g=1f-c.duck.coerceIn(0f,1f)*((env[i]-.035f)/.20f).coerceIn(0f,1f)*.85f
      }
-     if(i!=micIndex||monitor){l+=left[i][j]*g;r+=right[i][j]*g}
+     if(i!=micIndex||monitor){rackEngine.add(snapshot.rack.assigned(ids[i]),j,left[i][j]*g,right[i][j]*g)}
     }
+   }
+   rackEngine.process(snapshot.rack,frames)
+   var peakOut=0f
+   for(j in 0 until frames){
+    var l=rackEngine.left(j);var r=rackEngine.right(j)
     if(snapshot.master.enabled){
      l*=masterGain;r*=masterGain;val peak=max(abs(l),abs(r));val knee=ceiling*.55f
      val compressed=if(peak>knee)knee+(peak-knee)/3f else peak
