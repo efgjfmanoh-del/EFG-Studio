@@ -11,7 +11,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  private val take:File?,initial:LiveDsp.Snapshot,private val done:(Result)->Unit){
  data class Clip(val id:String,val file:File,val start:Int,val trimIn:Int,val trimOut:Int)
  data class Result(val frames:Int,val error:String?)
- data class AnalysisFrame(val lane:String,val pcm:FloatArray)
+ data class AnalysisFrame(val lane:String,val pcm:FloatArray,val reduction:Map<String,Float>)
  @Volatile var analysisLane=""
  @Volatile var analysisFrame:AnalysisFrame?=null;private set
  @Volatile var snapshot=initial
@@ -92,7 +92,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     if(requested!=tapLane){tapLane=requested;tapOffset=0;analysisFrame=null}
     if(tapLane.isNotEmpty()){
      val takeCount=min(n,tap.size-tapOffset)
-     if(dsp.copyTap(tapLane,tap,tapOffset,takeCount)){tapOffset+=takeCount;if(tapOffset==tap.size){analysisFrame=AnalysisFrame(tapLane,tap.copyOf());tapOffset=0}}
+     if(dsp.copyTap(tapLane,tap,tapOffset,takeCount)){tapOffset+=takeCount;if(tapOffset==tap.size){analysisFrame=AnalysisFrame(tapLane,tap.copyOf(),state.channels[tapLane]?.inserts.orEmpty().filter{it.kind==Inserts.Kind.COMP&&it.enabled}.associate{it.id to dsp.gainReduction(tapLane,it.id)});tapOffset=0}}
     }
     var sent=0
     while(sent<n*2&&!stopping){val k=track.write(mixed,sent,n*2-sent,AudioTrack.WRITE_BLOCKING);check(k>0){"Saída interrompida: $k"};sent+=k}

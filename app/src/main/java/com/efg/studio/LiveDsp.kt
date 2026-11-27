@@ -18,6 +18,7 @@ object LiveDsp {
   private val sources=IntArray(ids.size)
   private val audible=BooleanArray(ids.size)
   private var initialized=false
+  fun gainReduction(lane:String,slot:String):Float{val i=ids.indexOf(lane);return if(i<0)0f else chains[i].reductionDb(slot)}
   fun copyTap(id:String,dest:FloatArray,offset:Int,n:Int):Boolean{
    val i=ids.indexOf(id);if(i<0)return false
    for(j in 0 until n)dest[offset+j]=(left[i][j]+right[i][j])*.5f
