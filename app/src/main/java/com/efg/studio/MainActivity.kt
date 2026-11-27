@@ -8,6 +8,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.animateDpAsState
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -62,6 +67,24 @@ class MainActivity:ComponentActivity(){
  private data class Project(val id:String,val name:String)
  private val projects=mutableStateListOf<Project>()
  private var projectId by mutableStateOf("legacy")
+ private var lyrics by mutableStateOf("")
+ private var bpm by mutableIntStateOf(120)
+ private var songKey by mutableStateOf("Não definida")
+ private var inputChoice by mutableStateOf("")
+ private var outputChoice by mutableStateOf("")
+ private var latencyMs by mutableIntStateOf(0)
+ private var actualIn by mutableStateOf<String?>(null)
+ private var actualOut by mutableStateOf<String?>(null)
+ private val audioManager by lazy{getSystemService(AudioManager::class.java)}
+ private var audioDevices by mutableStateOf<List<AudioDeviceInfo>>(emptyList())
+ private fun refreshDevices(){audioDevices=audioManager.getDevices(AudioManager.GET_DEVICES_ALL).toList()}
+ private val deviceCallback=object:AudioDeviceCallback(){
+  override fun onAudioDevicesAdded(addedDevices:Array<out AudioDeviceInfo>){refreshDevices()}
+  override fun onAudioDevicesRemoved(removedDevices:Array<out AudioDeviceInfo>){refreshDevices()}
+ }
+ private fun saveProjectInfo(){prefs.edit().putString(projectKey("lyrics"),lyrics).putInt(projectKey("bpm"),bpm).putString(projectKey("songKey"),songKey).putString(projectKey("inputChoice"),inputChoice).putString(projectKey("outputChoice"),outputChoice).putInt(projectKey("latencyMs"),latencyMs).apply()}
+ private fun renameProject(name:String){val i=projects.indexOfFirst{it.id==projectId};if(i>=0&&name.isNotBlank()){projects[i]=projects[i].copy(name=name.trim().take(64));saveProjects()}}
+
  private var masterOn by mutableStateOf(false)
  private var masterGain by mutableFloatStateOf(0f)
  private var masterCeiling by mutableFloatStateOf(-1f)
@@ -113,6 +136,7 @@ class MainActivity:ComponentActivity(){
   prefs.edit().putString(projectKey("lanes"),arr.toString()).putString(projectKey("selected"),selected).putBoolean(projectKey("masterOn"),masterOn).putFloat(projectKey("masterGain"),masterGain).putFloat(projectKey("masterCeiling"),masterCeiling).putInt("theme",paletteIndex).putString("motion",motion).apply()
  }
  private fun load(){
+  lyrics=prefs.getString(projectKey("lyrics"),"")?:"";bpm=prefs.getInt(projectKey("bpm"),120).coerceIn(20,300);songKey=prefs.getString(projectKey("songKey"),"Não definida")?:"Não definida";inputChoice=prefs.getString(projectKey("inputChoice"),"")?:"";outputChoice=prefs.getString(projectKey("outputChoice"),"")?:"";latencyMs=prefs.getInt(projectKey("latencyMs"),0).coerceIn(-500,500);actualIn=null;actualOut=null
   masterOn=prefs.getBoolean(projectKey("masterOn"),false);masterGain=prefs.getFloat(projectKey("masterGain"),0f);masterCeiling=prefs.getFloat(projectKey("masterCeiling"),-1f)
   val raw=prefs.getString(projectKey("lanes"),null)
   if(raw!=null){try{val a=JSONArray(raw);for(i in 0 until a.length()){val o=a.getJSONObject(i)
@@ -146,14 +170,17 @@ class MainActivity:ComponentActivity(){
   val filename=if(micId==null)"" else "take-"+UUID.randomUUID()+".wav"
   val file=if(micId==null)null else File(filesDir,filename)
   val activeProject=projectId
+  val offset=latencyMs
+  val routing=try{(if(micId!=null)AudioRoutes.resolve(audioManager,true,inputChoice)else null) to AudioRoutes.resolve(audioManager,false,outputChoice)}catch(e:Exception){status=e.message?:"Rota indisponível";return}
+  actualIn=null;actualOut=null
   val initial=liveSnapshot()
   recording=micId!=null;playing=micId==null;inputLevel=0f;outputLevel=0f;dropouts=0
   status=if(recording)"Gravando take original · FX ao vivo" else "Reprodução em tempo real"
-  val session=LiveSession(clips,at*48,micId,file,initial){result->
+  val session=LiveSession(clips,at*48,micId,file,initial,routing.first,routing.second){result->
    val peaks=if(result.frames>0&&file!=null)try{Wav.peaks(file)}catch(_:Exception){emptyList()}else emptyList()
    runOnUiThread{
     live=null;playing=false;recording=false;monitoring=false;inputLevel=0f;outputLevel=0f
-    if(micId!=null&&result.frames>0&&projectId==activeProject)change(micId){it.copy(file=filename,frames=result.frames,peaks=peaks,start=at*48)}
+    if(micId!=null&&result.frames>0&&projectId==activeProject)change(micId){it.copy(file=filename,frames=result.frames,peaks=peaks,start=TakeTiming.correctedStart(at*48,result.frames,offset))}
     if(!closed)status=if(result.error!=null)"Áudio: "+result.error+(if(result.frames>0)" · take parcial salvo" else "")else if(micId!=null)"Take salvo." else "Reprodução encerrada."
    }
   }
@@ -180,7 +207,7 @@ class MainActivity:ComponentActivity(){
  }
  private fun prepareRecord(){startLive(target)}
  override fun onCreate(savedInstanceState:Bundle?){
-  super.onCreate(savedInstanceState);paletteIndex=prefs.getInt("theme",0).coerceIn(palettes.indices);motion=prefs.getString("motion","Suave")?:"Suave";loadProjects();load()
+  super.onCreate(savedInstanceState);refreshDevices();audioManager.registerAudioDeviceCallback(deviceCallback,Handler(Looper.getMainLooper()));paletteIndex=prefs.getInt("theme",0).coerceIn(palettes.indices);motion=prefs.getString("motion","Suave")?:"Suave";loadProjects();load()
   updates=UpdateCenter(this){label->updateLabel=label}
   setContent {
    val p=palettes[paletteIndex]
@@ -210,6 +237,8 @@ class MainActivity:ComponentActivity(){
  private fun clock(ms:Int)=String.format(java.util.Locale.ROOT,"%02d:%02d",ms/60000,ms/1000%60)
  @Composable private fun Studio(){
   var page by remember{mutableStateOf("Estúdio")}
+  var mixOpen by remember{mutableStateOf(false)}
+  val laneHeight by animateDpAsState(if(mixOpen)132.dp else 76.dp,tween(if(motion=="Suave")220 else 0),label="mixHeight")
   var zoom by remember{mutableFloatStateOf(1f)}
   var projectDialog by remember{mutableStateOf(false)}
   var projectTitle by remember{mutableStateOf("")}
@@ -229,7 +258,7 @@ class MainActivity:ComponentActivity(){
   var reveal by remember{mutableStateOf(false)}
   val progress by animateFloatAsState(if(reveal)1f else 0f,tween(1400),label="intro")
   LaunchedEffect(Unit){if(intro){delay(200);reveal=true;delay(2400);intro=false}}
-  LaunchedEffect(playing,recording){while(playing||recording){live?.let{cursor=it.positionMs;inputLevel=it.inputPeak;outputLevel=it.outputPeak;monitoring=it.monitorActive;dropouts=it.underruns};delay(60)}}
+  LaunchedEffect(playing,recording){while(playing||recording){live?.let{cursor=it.positionMs;inputLevel=it.inputPeak;outputLevel=it.outputPeak;monitoring=it.monitorActive;dropouts=it.underruns;actualIn=it.actualInput;actualOut=it.actualOutput};delay(60)}}
   LaunchedEffect(page,fx,playing,recording){
    spectrum=null;inputSpectrum=null;preLevel=null;postLevel=null;reductions=emptyMap()
    val session=live
@@ -241,15 +270,16 @@ class MainActivity:ComponentActivity(){
    }
   }
   val active=lanes.firstOrNull{it.id==selected}
-  val pages=listOf("Projetos","Estúdio","Mixer","Master","Personalizar")
+  val pages=listOf("Estúdio","Letra","Projeto")
+  val menuPages=pages+listOf("Projetos","Master","Personalizar")
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
    Box(Modifier.fillMaxSize()){
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=10.dp)){
      Row(Modifier.height(50.dp),verticalAlignment=Alignment.CenterVertically){
-      Box{TextButton(onClick={menu=true}){Text("☰",fontSize=20.sp)};DropdownMenu(menu,{menu=false}){pages.forEach{p->DropdownMenuItem(text={Text(p)},onClick={page=p;menu=false})}}}
-      Brand();Spacer(Modifier.weight(1f));TextButton(onClick={updates.show()},enabled=idle){Text(if(updateLabel.startsWith("Nova")||updateLabel.startsWith("Atualização pronta"))"↓ •" else "↓",fontSize=20.sp)};TextButton(onClick={page="Personalizar"}){Text("⚙",fontSize=20.sp)}
+      Box{TextButton(onClick={menu=true}){Text("☰",fontSize=20.sp)};DropdownMenu(menu,{menu=false}){menuPages.forEach{p->DropdownMenuItem(text={Text(p)},onClick={page=p;menu=false})}}}
+      Brand();Spacer(Modifier.weight(1f));TextButton(onClick={updates.show()},enabled=idle){Text(if(updateLabel.startsWith("Nova")||updateLabel.startsWith("Atualização pronta"))"↓ •" else "↓",fontSize=20.sp)};TextButton(onClick={page="Projeto"}){Text("⚙",fontSize=20.sp)}
      }
-     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())){pages.forEach{p->TextButton(onClick={page=p}){Text(p,color=if(page==p)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,fontWeight=if(page==p)FontWeight.Bold else FontWeight.Normal)}}}
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){pages.forEach{p->TextButton(onClick={page=p}){Text(p,color=if(page==p)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,fontWeight=if(page==p)FontWeight.Bold else FontWeight.Normal)}}}
      HorizontalDivider()
      when(page){
       "Estúdio"->{
@@ -262,7 +292,8 @@ class MainActivity:ComponentActivity(){
        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
         lanes.forEachIndexed{i,l->
          val col=Color(colors[i%colors.size]);val fg=MaterialTheme.colorScheme.onSurface
-         Row(Modifier.fillMaxWidth().height(76.dp).background(if(selected==l.id)MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background,RoundedCornerShape(4.dp)).clickable{selected=l.id;save()},verticalAlignment=Alignment.CenterVertically){
+         Box(Modifier.fillMaxWidth().height(laneHeight)){
+         Row(Modifier.fillMaxWidth().fillMaxHeight().background(if(selected==l.id)MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background,RoundedCornerShape(4.dp)).clickable{selected=l.id;save()},verticalAlignment=Alignment.CenterVertically){
           Column(Modifier.width(76.dp).padding(4.dp)){Text("●  "+(i+1),color=col,fontSize=12.sp);Text(l.name,fontSize=11.sp,maxLines=2);Text(if(l.muted)"M" else if(l.solo)"S" else if(l.frames>0)"WAV" else "Vazia",color=col,fontSize=10.sp)}
           val liveLane by rememberUpdatedState(l)
           Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical=5.dp).pointerInput(l.id,idle){
@@ -295,10 +326,20 @@ class MainActivity:ComponentActivity(){
            val x=size.width*(cursor-window)/visible;drawLine(fg,Offset(x,0f),Offset(x,size.height),strokeWidth=2f)
           }
          }
+         AnimatedVisibility(visible=mixOpen,modifier=Modifier.align(Alignment.CenterStart).fillMaxWidth(.88f),enter=slideInHorizontally(tween(if(motion=="Suave")220 else 0)){ -it },exit=slideOutHorizontally(tween(if(motion=="Suave")180 else 0)){ -it }){
+          Box(Modifier.background(MaterialTheme.colorScheme.background)){
+           MixerStrip(index=i+1,name=l.name,color=col,gain=l.gain,pan=l.pan,muted=l.muted,solo=l.solo,selected=selected==l.id,enabled=canMix,fxCount=slots(l).size,
+            onSelect={selected=l.id;save()},onGain={v->change(l.id){it.copy(gain=v)}},onPan={v->change(l.id){it.copy(pan=v)}},onMute={change(l.id){it.copy(muted=!it.muted)}},onSolo={change(l.id){it.copy(solo=!it.solo)}},onFx={fx=l.id;fxFrom="Estúdio";page="FX"},position=l.start/48f,maxPosition=maxOf(1f,(Wav.MAX_FRAMES-length(l))/48f),positionEnabled=idle&&l.frames>0,onPosition={v->change(l.id){it.copy(start=v.toInt()*48)}})
+          }
+         }
+         }
+        }
+        AnimatedVisibility(mixOpen,enter=slideInHorizontally(tween(if(motion=="Suave")220 else 0)){-it},exit=slideOutHorizontally(tween(if(motion=="Suave")180 else 0)){-it}){
+         Card(Modifier.fillMaxWidth(.88f)){Row(Modifier.padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={page="Master"},modifier=Modifier.weight(1f)){Text("Masterização global ›")};Switch(masterOn,{masterOn=it;save()},enabled=canMix)}}
         }
         OutlinedButton(onClick={addDialog=true},enabled=idle&&lanes.size<32,modifier=Modifier.fillMaxWidth()){Text("+ Adicionar pista")}
        }
-       if(active!=null){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){TextButton(onClick={fx=active.id;fxFrom=page;page="FX"}){Text("FX")};TextButton(onClick={rename=active.id;title=active.name},enabled=idle){Text("Nome")};TextButton(onClick={target=active.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},enabled=idle&&active.frames==0){Text("Importar")};TextButton(onClick={page="Mixer"}){Text("Mix")};TextButton(onClick={split(active)},enabled=idle&&active.frames>0){Text("Cortar")}}}
+       if(active!=null){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){TextButton(onClick={fx=active.id;fxFrom=page;page="FX"}){Text("FX")};TextButton(onClick={rename=active.id;title=active.name},enabled=idle){Text("Nome")};TextButton(onClick={target=active.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},enabled=idle&&active.frames==0){Text("Importar")};TextButton(onClick={split(active)},enabled=idle&&active.frames>0){Text("Cortar")}}}
       }
       "Projetos"->{Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){Text("Meus projetos",fontWeight=FontWeight.Bold,fontSize=20.sp);projects.forEach{p->OutlinedButton(onClick={switchProject(p.id);zoom=1f;page="Estúdio"},enabled=idle,modifier=Modifier.fillMaxWidth()){Text(p.name+if(p.id==projectId)" · aberto" else "")}};Button(onClick={projectTitle="";projectDialog=true},enabled=idle){Text("+ Novo projeto")}}}
       "FX"->{
@@ -343,36 +384,56 @@ class MainActivity:ComponentActivity(){
        }
       }
       "Master"->{Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){Disclosure("EFG Master · experimental",true){Text("Compressor estéreo e limitador de pico de amostra");Switch(masterOn,{masterOn=it;save()},enabled=canMix);Text("Ganho "+String.format(java.util.Locale.ROOT,"%.1f dB",masterGain));Slider(masterGain,{masterGain=it;save()},valueRange=-12f..12f,enabled=canMix&&masterOn);Text("Teto "+String.format(java.util.Locale.ROOT,"%.1f dBFS",masterCeiling));Slider(masterCeiling,{masterCeiling=it;save()},valueRange=-6f..-.1f,enabled=canMix&&masterOn);Text("Master estéreo ao vivo e no render. Não é medidor LUFS ou true peak.");OutlinedButton(onClick={preview()},enabled=idle&&audio().isNotEmpty()){Text("Ouvir master")};OutlinedButton(onClick={exporter.launch("EFG-master.wav")},enabled=idle&&audio().isNotEmpty()){Text("Exportar WAV")}}}}
-      "Mixer"->{
-       Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)){
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-         Text("Mix",fontWeight=FontWeight.Bold,fontSize=20.sp);Spacer(Modifier.weight(1f));Text("Cada pista",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+      "Letra"->{
+       Column(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+        Text("Letra · "+(projects.firstOrNull{it.id==projectId}?.name?:"Projeto"),fontWeight=FontWeight.Bold,fontSize=17.sp)
+        Text("Salvamento local automático · "+lyrics.length+" caracteres",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(value=lyrics,onValueChange={lyrics=it.take(100000);saveProjectInfo()},placeholder={Text("Escreva sua letra…")},modifier=Modifier.fillMaxWidth().weight(1f))
+       }
+      }
+      "Projeto"->{
+       Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        var name by remember(projectId){mutableStateOf(projects.firstOrNull{it.id==projectId}?.name.orEmpty())}
+        var tempo by remember(projectId){mutableStateOf(bpm.toString())}
+        Text("Configurações do projeto",fontWeight=FontWeight.Bold,fontSize=20.sp)
+        Disclosure("Identidade musical",true){
+         OutlinedTextField(name,{name=it.take(64)},label={Text("Nome do projeto")},singleLine=true,modifier=Modifier.fillMaxWidth())
+         TextButton(onClick={renameProject(name)},enabled=name.isNotBlank()){Text("Salvar nome")}
+         OutlinedTextField(tempo,{v->tempo=v.filter{it.isDigit()}.take(3);tempo.toIntOrNull()?.takeIf{it in 20..300}?.let{bpm=it;saveProjectInfo()}},label={Text("BPM (20–300)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+         Text("BPM e tonalidade: metadados; não mudam o tempo ou afinação do áudio.",fontSize=11.sp)
+         ProjectChoice("Tonalidade",songKey,listOf("Não definida" to "Não definida")+listOf("C","C♯","D","E♭","E","F","F♯","G","A♭","A","B♭","B").flatMap{k->listOf("$k maior" to "$k maior","$k menor" to "$k menor")},true){songKey=it;saveProjectInfo()}
         }
-        lanes.forEachIndexed{i,l->key(l.id){
-         MixerStrip(index=i+1,name=l.name,color=Color(colors[i%colors.size]),gain=l.gain,pan=l.pan,muted=l.muted,solo=l.solo,selected=selected==l.id,enabled=canMix,fxCount=slots(l).size,
-          onSelect={selected=l.id;save()},onGain={v->change(l.id){it.copy(gain=v)}},onPan={v->change(l.id){it.copy(pan=v)}},onMute={change(l.id){it.copy(muted=!it.muted)}},onSolo={change(l.id){it.copy(solo=!it.solo)}},onFx={fx=l.id;fxFrom=page;page="FX"},position= l.start/48f,maxPosition=maxOf(1f,(Wav.MAX_FRAMES-length(l))/48f),positionEnabled=idle&&l.frames>0,onPosition={v->change(l.id){it.copy(start=v.toInt()*48)}})
-        }}
-        OutlinedButton(onClick={addDialog=true},enabled=idle&&lanes.size<32,modifier=Modifier.fillMaxWidth()){Text("+ Adicionar pista")}
-        Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
-         Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
-          TextButton(onClick={page="Master"},modifier=Modifier.weight(1f)){Text("Masterização global  ›")}
-          Switch(masterOn,{masterOn=it;save()},enabled=canMix)
-         }
+        Disclosure("Entrada e saída de áudio",true){
+         ProjectChoice("Input · entrada",inputChoice,listOf("" to "Automático (Android)")+audioDevices.filter{it.isSource}.distinctBy{AudioRoutes.key(it)}.map{AudioRoutes.key(it) to AudioRoutes.label(it)},idle){inputChoice=it;latencyMs=0;actualIn=null;saveProjectInfo()}
+         Text("Entrada real: "+(actualIn?:"aguardando gravação"),fontSize=12.sp)
+         ProjectChoice("Output · saída",outputChoice,listOf("" to "Automático (Android)")+audioDevices.filter{it.isSink}.distinctBy{AudioRoutes.key(it)}.map{AudioRoutes.key(it) to AudioRoutes.label(it)},idle){outputChoice=it;latencyMs=0;actualOut=null;saveProjectInfo()}
+         Text("Saída real: "+(actualOut?:"aguardando reprodução"),fontSize=12.sp)
+         OutlinedButton(onClick={refreshDevices()}){Text("Atualizar dispositivos")}
+         Text("Seleção aplicada ao iniciar a sessão. Android pode recusar combinações. Monitoramento por fone com fio/USB.",fontSize=11.sp)
         }
-        OutlinedButton(onClick={exporter.launch("EFG-mix.wav")},enabled=idle&&audio().isNotEmpty(),modifier=Modifier.fillMaxWidth()){Text("Exportar mix WAV")}
+        Disclosure("Compensação de latência",true){
+         Text("Ajuste manual: "+latencyMs+" ms",fontWeight=FontWeight.Bold)
+         Slider(latencyMs.toFloat(),{latencyMs=it.roundToInt();saveProjectInfo()},valueRange=-500f..500f,enabled=idle)
+         TextButton(onClick={latencyMs=0;saveProjectInfo()},enabled=idle){Text("Zerar")}
+         Text("Valor positivo adianta o take; negativo atrasa. Só afeta a posição de novas gravações, nunca reescreve o WAV. Limites do projeto são preservados.",fontSize=11.sp)
+         Text("Calibração automática física ainda não disponível. Não é uma medição de latência.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        OutlinedButton(onClick={page="Projetos"},enabled=idle){Text("Biblioteca de projetos")}
+        OutlinedButton(onClick={page="Personalizar"}){Text("Personalização do aplicativo")}
        }
       }
       else->Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){
        Disclosure("Temas e cores",true){palettes.forEachIndexed{i,p->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(paletteIndex==i,{paletteIndex=i;save()});Box(Modifier.size(16.dp).background(Color(p.accent)));Spacer(Modifier.width(8.dp));Text(p.name)}}}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.4.1 LIVE LAB · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.4.2 LIVE LAB · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
-     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={page=if(page=="Mixer")"Estúdio" else "Mixer"}){MixerMark();Spacer(Modifier.width(4.dp));Text(if(page=="Mixer")"Estúdio" else "Mix",color=MaterialTheme.colorScheme.primary)};TextButton(onClick={monitor=!monitor;live?.snapshot=liveSnapshot()}){Text(if(monitor)"Monitor ON" else "Monitor OFF",fontSize=11.sp)};Spacer(Modifier.weight(1f));Text(if(recording&&monitor&&!monitoring)"Use fones com fio/USB" else if(recording&&monitoring)"Monitor ativo" else "Offline",fontSize=10.sp,maxLines=2)}
+     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={monitor=!monitor;live?.snapshot=liveSnapshot()}){Text(if(monitor)"Monitor ON" else "Monitor OFF",fontSize=11.sp)};Spacer(Modifier.weight(1f));Text(if(recording&&monitor&&!monitoring)"Use fones com fio/USB" else if(recording&&monitoring)"Monitor ativo" else "Offline",fontSize=10.sp,maxLines=2)}
      if(playing||recording){LinearProgressIndicator(progress={outputLevel.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth());if(recording)LinearProgressIndicator(progress={inputLevel.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth(),color=Color(0xFFE15C68));Text("XRuns saída: "+dropouts,fontSize=10.sp)}
      HorizontalDivider();Text(status,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(vertical=3.dp))
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){
+      IconButton(onClick={page="Estúdio";mixOpen=!mixOpen}){Box(Modifier.background(if(mixOpen)MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,RoundedCornerShape(8.dp)).padding(8.dp)){MixerMark()}}
       TextButton(onClick={cursor=0},enabled=idle){Text("|◀")}
       Button(onClick={if(recording){stopPlayer();status="Finalizando…"}else requestRecord()},enabled=idle||recording,colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB83A49),contentColor=Color.White)){Text(if(recording)"■" else "● REC")}
       OutlinedButton(onClick={if(playing)stopPlayer()else preview()},enabled=!recording&&!busy&&(playing||audio().isNotEmpty())){Text(if(playing)"■" else "▶")}
@@ -405,5 +466,5 @@ class MainActivity:ComponentActivity(){
  override fun onResume(){super.onResume();if(::updates.isInitialized)updates.resume()}
  override fun onPause(){if(::updates.isInitialized)updates.pause();super.onPause()}
  override fun onStop(){epoch++;capture=false;stopPlayer();save();super.onStop()}
- override fun onDestroy(){if(::updates.isInitialized)updates.close();closed=true;capture=false;stopPlayer();super.onDestroy()}
+ override fun onDestroy(){audioManager.unregisterAudioDeviceCallback(deviceCallback);if(::updates.isInitialized)updates.close();closed=true;capture=false;stopPlayer();super.onDestroy()}
 }

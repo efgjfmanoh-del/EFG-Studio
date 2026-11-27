@@ -8,12 +8,14 @@ import kotlin.concurrent.thread
 
 /** Streaming prototype. Transport owns one worker; never reads Compose state from it. */
 class LiveSession(private val clips:List<Clip>,private val startFrame:Int,private val micId:String?,
- private val take:File?,initial:LiveDsp.Snapshot,private val done:(Result)->Unit){
+ private val take:File?,initial:LiveDsp.Snapshot,private val preferredIn:AudioDeviceInfo?,private val preferredOut:AudioDeviceInfo?,private val done:(Result)->Unit){
  data class Clip(val id:String,val file:File,val start:Int,val trimIn:Int,val trimOut:Int)
  data class Result(val frames:Int,val error:String?)
  data class AnalysisFrame(val lane:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray,val reduction:Map<String,Float>)
  @Volatile var analysisLane=""
  @Volatile var analysisFrame:AnalysisFrame?=null;private set
+ @Volatile var actualInput:String?=null;private set
+ @Volatile var actualOutput:String?=null;private set
  @Volatile var snapshot=initial
  @Volatile private var stopping=false
  @Volatile var positionMs=startFrame/48;private set
@@ -52,11 +54,13 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(max(outMin,block*4*4))
     .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build()
    output=track;check(track.state==AudioTrack.STATE_INITIALIZED){"Saída não inicializou"}
+   if(preferredOut!=null)check(track.setPreferredDevice(preferredOut)){"Android recusou a saída solicitada"}
    if(micId!=null){
     val min=AudioRecord.getMinBufferSize(Wav.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
     require(min>0){"Microfone indisponível"}
     val rec=AudioRecord(MediaRecorder.AudioSource.MIC,Wav.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,max(min,block*2*4))
     input=rec;check(rec.state==AudioRecord.STATE_INITIALIZED){"Microfone não inicializou"}
+    if(preferredIn!=null)check(rec.setPreferredDevice(preferredIn)){"Android recusou a entrada solicitada"}
     val file=RandomAccessFile(requireNotNull(take),"rw");dry=file;file.setLength(0);Wav.header(file,1,0)
     rec.startRecording();check(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING){"Microfone não iniciou"}
    }
@@ -66,14 +70,18 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val tap=FloatArray(FxAnalysis.N);val preL=FloatArray(tap.size);val preR=FloatArray(tap.size);val postL=FloatArray(tap.size);val postR=FloatArray(tap.size);var tapOffset=0;var tapLane=""
    var position=startFrame
    track.play()
+   var routeChecks=0;var inputChecks=0
    while(!stopping&&position<end){
     var n=min(block,end-position)
     val rec=input
     if(rec!=null){
      val read=rec.read(mic,0,n,AudioRecord.READ_BLOCKING)
      check(read>=0){"Captura interrompida: $read"};if(read==0)continue;n=read
+     val routed=rec.routedDevice;actualInput=routed?.let{AudioRoutes.label(it)}
+     if(preferredIn!=null){check(routed?.id==preferredIn.id || (routed==null&&inputChecks<40)){"Entrada solicitada não é a rota real; captura interrompida"}}
      var peak=0
      for(j in 0 until n){val v=mic[j].toInt();rawMic[j*2]=v.toByte();rawMic[j*2+1]=(v shr 8).toByte();peak=max(peak,abs(v))}
+     if(preferredIn!=null&&routed==null){inputChecks++;check(inputChecks<40){"Entrada não confirmada"};continue}
      dry!!.write(rawMic,0,n*2);captured+=n;inputPeak=peak/32768f
     }
     for(i in ids.indices){left[i].fill(0f,0,n);right[i].fill(0f,0,n)}
@@ -85,6 +93,9 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      for(j in 0 until count){val k=begin-position+j;val p=j*info.channels*2;left[i][k]=sample(p);right[i][k]=if(info.channels==2)sample(p+2)else left[i][k]}
     }
     if(micIndex>=0)for(j in 0 until n){left[micIndex][j]=mic[j].toFloat();right[micIndex][j]=mic[j].toFloat()}
+    val routedOut=track.routedDevice;actualOutput=routedOut?.let{AudioRoutes.label(it)}
+    if(preferredOut!=null){check(routedOut?.id==preferredOut.id || (routedOut==null&&routeChecks<40)){"Saída solicitada não é a rota real; sessão interrompida"}}
+    routeChecks++
     val state=snapshot
     monitorActive=micIndex>=0&&state.monitor&&safeRoute(track)
     dsp.requestedTap=analysisLane
@@ -95,6 +106,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      val takeCount=min(n,tap.size-tapOffset)
      if(dsp.copyStereoTap(tapLane,preL,preR,postL,postR,tapOffset,takeCount)){tapOffset+=takeCount;if(tapOffset==tap.size){analysisFrame=AnalysisFrame(tapLane,preL.copyOf(),preR.copyOf(),postL.copyOf(),postR.copyOf(),state.channels[tapLane]?.inserts.orEmpty().filter{it.kind==Inserts.Kind.COMP&&it.enabled}.associate{it.id to dsp.gainReduction(tapLane,it.id)});tapOffset=0}}
     }
+    if(preferredOut!=null&&routedOut==null)mixed.fill(0,0,n*2)
     var sent=0
     while(sent<n*2&&!stopping){val k=track.write(mixed,sent,n*2-sent,AudioTrack.WRITE_BLOCKING);check(k>0){"Saída interrompida: $k"};sent+=k}
     position+=n;positionMs=position/48;underruns=track.underrunCount
