@@ -1,7 +1,7 @@
 name: Android preview
 on:
   push:
-    branches: [main]
+    branches: [main, 'dev/efg-tune']
   workflow_dispatch:
     inputs:
       publish_qa:
