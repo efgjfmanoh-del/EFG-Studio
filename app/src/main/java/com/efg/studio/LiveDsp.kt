@@ -5,13 +5,12 @@ import kotlin.math.*
 /** Block DSP. Input and output samples use signed PCM16 units, intermediate float. */
 object LiveDsp {
  data class Control(val gain:Float=.7f,val pan:Float=0f,val muted:Boolean=false,val solo:Boolean=false,
-  val hp:Boolean=false,val drive:Float=0f,val source:String="",val duck:Float=0f)
+  val hp:Boolean=false,val drive:Float=0f,val source:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null)
  data class Snapshot(val channels:Map<String,Control>,val master:Wav.Master=Wav.Master(),val monitor:Boolean=false)
  class Mixer(private val ids:List<String>,private val block:Int){
   private val left=Array(ids.size){FloatArray(block)}
   private val right=Array(ids.size){FloatArray(block)}
-  private val lastIn=Array(ids.size){FloatArray(2)}
-  private val lastOut=Array(ids.size){FloatArray(2)}
+  private val chains=Array(ids.size){Inserts.Chain()}
   private val env=FloatArray(ids.size)
   private val previousL=FloatArray(ids.size)
   private val previousR=FloatArray(ids.size)
@@ -29,18 +28,10 @@ object LiveDsp {
     val gl=if(audible[i])gain*min(1f,1-pan)else 0f
     val gr=if(audible[i])gain*min(1f,1+pan)else 0f
     val fromL=if(initialized)previousL[i]else gl;val fromR=if(initialized)previousR[i]else gr
-    val drive=c.drive.coerceIn(0f,1f);val amount=1f+drive*4f
-    val divisor=tanh(amount.toDouble())
-    for(j in 0 until frames){
-     val t=(j+1f)/frames
-     for(k in 0..1){
-      val x=if(k==0)inputL[i][j]else inputR[i][j]
-      val filtered=.9896f*(lastOut[i][k]+x-lastIn[i][k])
-      lastIn[i][k]=x;lastOut[i][k]=filtered
-      var v=if(c.hp)filtered else x
-      if(drive>0f)v=(tanh(v/32768.0*amount)/divisor*32767).toFloat()
-      if(k==0)left[i][j]=v*(fromL+(gl-fromL)*t)else right[i][j]=v*(fromR+(gr-fromR)*t)
-     }
+    inputL[i].copyInto(left[i],0,0,frames);inputR[i].copyInto(right[i],0,0,frames)
+    chains[i].process(c.inserts?:Inserts.legacy(c.hp,c.drive),left[i],right[i],frames)
+    for(j in 0 until frames){val t=(j+1f)/frames
+     left[i][j]*=fromL+(gl-fromL)*t;right[i][j]*=fromR+(gr-fromR)*t
     }
     previousL[i]=gl;previousR[i]=gr
    }
