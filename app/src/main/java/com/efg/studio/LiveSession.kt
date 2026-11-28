@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Streaming prototype. Transport owns one worker; never reads Compose state from it. */
 class LiveSession(private val clips:List<Clip>,private val startFrame:Int,private val micId:String?,
  private val take:File?,initial:LiveDsp.Snapshot,private val preferredIn:AudioDeviceInfo?,private val preferredOut:AudioDeviceInfo?,private val requestedBuffer:Int=0,private val captureMode:CaptureQuality.Mode=CaptureQuality.Mode.MIC,private val rawSupported:Boolean=false,private val sessionLimit:Int?=null,private val backend:AudioBackend=AudioBackend.STANDARD,private val done:(Result)->Unit){
- data class Clip(val id:String,val file:File,val start:Int,val trimIn:Int,val trimOut:Int,val clipGainDb:Float=0f)
+ data class Clip(val id:String,val file:File,val start:Int,val trimIn:Int,val trimOut:Int,val clipGainDb:Float=0f,val envelope:ClipEnvelope=ClipEnvelope())
  data class Result(val frames:Int,val error:String?,val quality:CaptureQuality.Stats=CaptureQuality.Stats(),val source:CaptureQuality.Mode?=null,val xruns:Int=0)
  data class AnalysisFrame(val lane:String,val slot:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray,val reduction:Map<String,Float>)
  @Volatile var analysisLane=""
@@ -132,7 +132,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      if(count<=0)continue
      readers[i].read(info.offset+(begin-c.start+c.trimIn).toLong()*info.channels*2,raw,count*info.channels*2)
      fun sample(k:Int)=((raw[k].toInt() and 255) or (raw[k+1].toInt() shl 8)).toShort().toFloat()
-     for(j in 0 until count){val k=begin-position+j;val p=j*info.channels*2;left[i][k]=sample(p)*clipGains[i];right[i][k]=if(info.channels==2)sample(p+2)*clipGains[i]else left[i][k]}
+     for(j in 0 until count){val k=begin-position+j;val p=j*info.channels*2;val g=clipGains[i]*c.envelope.gainAt(begin-c.start+c.trimIn+j);left[i][k]=sample(p)*g;right[i][k]=if(info.channels==2)sample(p+2)*g else left[i][k]}
     }
     if(micIndex>=0)for(j in 0 until n){left[micIndex][j]=mic[j].toFloat();right[micIndex][j]=mic[j].toFloat()}
     val routedOut=if(oboe!=null)preferredOut else track?.routedDevice;actualOutput=routedOut?.let{AudioRoutes.label(it)}

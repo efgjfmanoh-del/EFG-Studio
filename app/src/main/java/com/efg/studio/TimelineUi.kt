@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.sp
     "trash"->{line(.17f,.25f,.83f,.25f);line(.35f,.12f,.65f,.12f);rect(.26f,.29f,.74f,.9f);line(.42f,.4f,.42f,.77f);line(.58f,.4f,.58f,.77f)}
     "normalize"->{line(.1f,.15f,.9f,.15f);line(.1f,.85f,.9f,.85f);for(i in 1..5){val x=i/6f;val a=if(i==3).28f else .12f;line(x,.5f-a,x,.5f+a)}}
     "gain"->{line(.12f,.5f,.88f,.5f);circle(.53f,.5f,.12f);line(.5f,.15f,.5f,.3f)}
+    "fade"->{line(.12f,.85f,.43f,.2f);line(.43f,.2f,.6f,.2f);line(.6f,.2f,.88f,.85f)}
     "move"->{line(.1f,.5f,.9f,.5f);line(.1f,.5f,.28f,.32f);line(.1f,.5f,.28f,.68f);line(.9f,.5f,.72f,.32f);line(.9f,.5f,.72f,.68f)}
     "undo","redo"->{val flip=kind=="redo"
      fun x(v:Float):Float=if(flip)1f-v else v
@@ -91,7 +92,7 @@ import androidx.compose.ui.unit.sp
   }
  }
 }
-@Composable fun ClipActions(modifier:Modifier=Modifier,canEdit:Boolean,canCut:Boolean,canCopy:Boolean,onCut:()->Unit,onCopy:()->Unit,onRemove:()->Unit,onNormalize:()->Unit,onGain:()->Unit,onMove:()->Unit,onClose:()->Unit){
+@Composable fun ClipActions(modifier:Modifier=Modifier,canEdit:Boolean,canCut:Boolean,canCopy:Boolean,onCut:()->Unit,onCopy:()->Unit,onRemove:()->Unit,onNormalize:()->Unit,onGain:()->Unit,onMove:()->Unit,onFade:()->Unit,onClose:()->Unit){
  val c=MaterialTheme.colorScheme
  Row(modifier.background(c.surface,RoundedCornerShape(10.dp)).border(1.dp,c.outline,RoundedCornerShape(10.dp)).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(1.dp)){
   StudioIconButton("cut","Cortar na agulha",canCut,onCut)
@@ -100,6 +101,7 @@ import androidx.compose.ui.unit.sp
   StudioIconButton("normalize","Normalizar pico",canEdit,onNormalize)
   StudioIconButton("gain","Ganho do clipe",canEdit,onGain)
   StudioIconButton("move","Deslocamento",canEdit,onMove)
+  StudioIconButton("fade","Fade In / Out",canEdit,onFade)
   StudioIconButton("close","Fechar edição",true,onClose)
  }
 }

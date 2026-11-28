@@ -36,7 +36,7 @@ object Wav {
   val frames=bytes/(channels*2); require(frames<=MAX_FRAMES) {"Limite: 10 minutos"}
   Info(channels,offset,frames.toInt())
  }
- data class Track(val file:File,val gain:Float,val pan:Float,val start:Int=0,val highPass:Boolean=false,val drive:Float=0f,val trimIn:Int=0,val trimOut:Int=0,val sidechain:Int=-1,val duck:Float=0f,val inserts:List<Inserts.Slot>?=null,val id:String="",val clipGainDb:Float=0f)
+ data class Track(val file:File,val gain:Float,val pan:Float,val start:Int=0,val highPass:Boolean=false,val drive:Float=0f,val trimIn:Int=0,val trimOut:Int=0,val sidechain:Int=-1,val duck:Float=0f,val inserts:List<Inserts.Slot>?=null,val id:String="",val clipGainDb:Float=0f,val envelope:ClipEnvelope=ClipEnvelope())
  fun peaks(file:File,bins:Int=96):List<Float> {
   val meta=info(file)
   return RandomAccessFile(file,"r").use { f ->
@@ -84,7 +84,7 @@ object Wav {
       if(count>0){
        val ch=infos[i].channels;val f=files[i];f.seek(infos[i].offset+(begin-start+t.trimIn).toLong()*ch*2);f.readFully(raw,0,count*ch*2)
        fun sample(k:Int)=((raw[k].toInt() and 255) or (raw[k+1].toInt() shl 8)).toShort().toFloat()
-       for(j in 0 until count){val k=begin-pos+j;val p=j*ch*2;left[i][k]=sample(p)*clipGains[i];right[i][k]=if(ch==2)sample(p+2)*clipGains[i]else left[i][k]}
+       for(j in 0 until count){val k=begin-pos+j;val p=j*ch*2;val g=clipGains[i]*t.envelope.gainAt(begin-start+t.trimIn+j);left[i][k]=sample(p)*g;right[i][k]=if(ch==2)sample(p+2)*g else left[i][k]}
       }
      }
      engine.render(left,right,n,state,-1,false,output)
