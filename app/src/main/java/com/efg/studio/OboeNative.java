@@ -9,5 +9,6 @@ final class OboeNative {
  static native boolean resetOutput(long handle);
  static native long head(long handle);
  static native int[] info(long handle);
+ static native void beginDrain(long handle);
  static native void close(long handle);
 }

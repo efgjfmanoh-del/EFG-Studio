@@ -2,7 +2,7 @@ package com.efg.studio
 import android.media.AudioDeviceInfo
 
 enum class AudioBackend(val label:String){
- STANDARD("Android Standard"),OBOE("EFG Oboe / AAudio · experimental");
+ STANDARD("Android Standard"),OBOE("EFG Oboe / AAudio · callback experimental");
  companion object{
   fun parse(s:String)=entries.firstOrNull{it.name==s}?:STANDARD
   fun routeAllowed(usb:Boolean,hasOutput:Boolean,recording:Boolean,hasInput:Boolean)=usb&&hasOutput&&(!recording||hasInput)
@@ -23,5 +23,6 @@ internal class OboeIo(input:AudioDeviceInfo?,output:AudioDeviceInfo?,capture:Boo
  fun seek(){check(OboeNative.resetOutput(handle)){"Oboe: não foi possível reposicionar."}}
  fun head()=OboeNative.head(handle).coerceAtLeast(0L)
  fun info()=OboeNative.info(handle)
+ fun beginDrain()=OboeNative.beginDrain(handle)
  override fun close(){val h=handle;handle=0L;if(h!=0L)OboeNative.close(h)}
 }

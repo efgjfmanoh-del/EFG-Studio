@@ -110,7 +110,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    track?.play()
    fun head():Long=oboe?.head()?:((track!!.playbackHeadPosition.toLong()) and 0xffffffffL)
    fun reportBuffer(queued:Long?){
-    if(oboe!=null){val v=oboe.info();underruns=v[5];actualBuffer=AudioBufferConfig.Actual(requestedBuffer,block,v[0].takeIf{it>=0},v[1],v[2],v[3],v[4]==1,queued?.takeIf{it in 0..v[2].toLong()}?.toInt())}
+    if(oboe!=null){val v=oboe.info();underruns=v[5];actualBuffer=AudioBufferConfig.Actual(requestedBuffer,block,v[0].takeIf{it>=0},v[1],v[2],v[3],v[4]==1,v[6].takeIf{it in 0..v[7]})}
     else {val t=track!!;underruns=t.underrunCount;actualBuffer=AudioBufferConfig.Actual(requestedBuffer,block,input?.bufferSizeInFrames,t.bufferSizeInFrames,t.bufferCapacityInFrames,t.sampleRate,t.performanceMode==AudioTrack.PERFORMANCE_MODE_LOW_LATENCY,queued?.takeIf{it in 0..t.bufferCapacityInFrames.toLong()}?.toInt())}
    }
    headBase=head()
@@ -192,7 +192,13 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    if(peakFrames>0)peakFrame=dsp.peakFrame(if(micIndex>=0)micPeaks.read()else null)
    // Let queued playback finish on natural completion, not on user stop.
    if(!stopping&&take==null){val remaining=writtenFrames-(if(oboe!=null)(head()-headBase).coerceAtLeast(0)else (head()-headBase) and 0xffffffffL)
-    if(remaining>0)Thread.sleep(min(150L,remaining*1000/48000))}
+    if(oboe!=null){
+     oboe.beginDrain()
+     val deadline=System.nanoTime()+500_000_000L
+     while(!stopping&&head()-headBase<writtenFrames&&System.nanoTime()<deadline)Thread.sleep(2)
+     check(stopping||head()-headBase>=writtenFrames){"Oboe: saída não drenou completamente"}
+     if(!stopping)positionMs=(origin+writtenFrames).toInt()/48
+    }else if(remaining>0)Thread.sleep(min(150L,remaining*1000/48000))}
   }catch(e:Exception){error=e.message?:e.javaClass.simpleName}
   finally{
    monitorActive=false
