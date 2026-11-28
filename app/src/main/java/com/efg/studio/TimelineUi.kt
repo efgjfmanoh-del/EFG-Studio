@@ -218,9 +218,9 @@ object StudioTimelineInk {
  if(wide)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){MusicBar(Modifier.weight(1f));RhythmBar(Modifier.weight(1.15f))}
  else Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){MusicBar(Modifier.fillMaxWidth());RhythmBar(Modifier.fillMaxWidth())}
 }
-@Composable fun StudioAddTrack(enabled:Boolean,size:Dp=48.dp,onClick:()->Unit){
+@Composable fun StudioAddTrack(enabled:Boolean,buttonSize:Dp=48.dp,onClick:()->Unit){
  val c=MaterialTheme.colorScheme
- Box(Modifier.size(size).clickable(enabled=enabled,role=Role.Button,onClick=onClick).semantics{contentDescription="Adicionar pista"},contentAlignment=Alignment.Center){
+ Box(Modifier.size(buttonSize).clickable(enabled=enabled,role=Role.Button,onClick=onClick).semantics{contentDescription="Adicionar pista"},contentAlignment=Alignment.Center){
   Box(Modifier.size(32.dp).background(c.surface,RoundedCornerShape(8.dp)).border(1.dp,c.outline,RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center){
    Canvas(Modifier.size(16.dp)){val ink=if(enabled)c.primary else c.onSurfaceVariant.copy(alpha=.4f);drawLine(ink,Offset(size.width*.15f,size.height*.5f),Offset(size.width*.85f,size.height*.5f),2.dp.toPx(),androidx.compose.ui.graphics.StrokeCap.Round);drawLine(ink,Offset(size.width*.5f,size.height*.15f),Offset(size.width*.5f,size.height*.85f),2.dp.toPx(),androidx.compose.ui.graphics.StrokeCap.Round)}
   }
