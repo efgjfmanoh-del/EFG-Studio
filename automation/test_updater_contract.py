@@ -20,3 +20,10 @@ import re
 build=Path("app/build.gradle.kts").read_text()
 version=re.search(r'versionName\s*=\s*"([^"]+)"',build)
 assert version and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-dev)?",version.group(1)), "Version name incompatible with existing update client"
+
+import xml.etree.ElementTree as ET
+ns='{http://schemas.android.com/apk/res/android}'
+activity=ET.parse('app/src/main/AndroidManifest.xml').getroot().find('./application/activity')
+assert activity is not None and activity.get(ns+'screenOrientation')=='fullUser'
+assert {'orientation','screenSize','smallestScreenSize','screenLayout'}<=set(activity.get(ns+'configChanges','').split('|'))
+print('User rotation and live Activity configuration guard passed')

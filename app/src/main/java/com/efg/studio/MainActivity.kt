@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalConfiguration
+import android.content.res.Configuration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.geometry.Offset
@@ -752,6 +754,10 @@ class MainActivity:ComponentActivity(){
  private fun duration()=maxOf(30000,(lanes.maxOfOrNull{it.start+length(it)}?:0)/48+5000,cursor+1000).coerceAtMost(600000)
  private fun clock(ms:Int)=String.format(java.util.Locale.ROOT,"%02d:%02d",ms/60000,ms/1000%60)
  @Composable private fun Studio(){
+  val configuration=LocalConfiguration.current
+  val landscape=configuration.orientation==Configuration.ORIENTATION_LANDSCAPE
+  val wide=StudioLayoutPolicy.wideChrome(configuration.screenWidthDp,landscape)
+  val inlineMixer=StudioLayoutPolicy.inlineMixer(configuration.screenHeightDp,landscape)
   var page by remember{mutableStateOf("Projetos")}
   LaunchedEffect(projectId,returnTransfer){if(returnTransfer.isNotEmpty())while(!returnConfirmed){
    if(getSharedPreferences("connectReceipts",MODE_PRIVATE).getBoolean(returnTransfer,false)){
@@ -784,6 +790,7 @@ class MainActivity:ComponentActivity(){
 
   var mixOpen by remember{mutableStateOf(false)}
   var rackDock by remember(projectId){mutableStateOf(false)}
+  LaunchedEffect(inlineMixer){if(!inlineMixer&&rackDock){rackDock=false;if(page=="Estúdio")page="Mix"}}
   val laneHeight by animateDpAsState(if(mixOpen)158.dp else 76.dp,tween(if(motion=="Suave")220 else 0),label="mixHeight")
   var zoom by remember{mutableFloatStateOf(1f)}
   LaunchedEffect(importedConnect){if(importedConnect>0)zoom=1f}
@@ -842,27 +849,31 @@ class MainActivity:ComponentActivity(){
   BackHandler(enabled=page!="Projetos"){if(page=="FX")page=fxFrom else leaveStudio()}
   val pages=listOf("Estúdio","Mix","Letra","Projeto")
   val menuGroups=listOf("Sessão" to listOf("Estúdio","Mix","Letra","Projeto","Projetos"),"Produção" to listOf("Master","Bateria","Piano Roll","Análise Vocal","Arranjo"),"Aplicativo" to listOf("Importar EFG Connect","Personalizar","Atualizações"))
+  @Composable fun PageTabs(modifier:Modifier){
+   Row(modifier.fillMaxWidth().padding(vertical=if(wide)0.dp else 4.dp).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(8.dp)),horizontalArrangement=Arrangement.spacedBy(3.dp)){pages.forEach{p->
+    val activePage=page==p
+    TextButton(onClick={page=p},contentPadding=PaddingValues(horizontal=if(wide)3.dp else 8.dp,vertical=4.dp),modifier=Modifier.weight(1f).background(if(activePage)theme.primaryContainer else Color.Transparent,RoundedCornerShape(7.dp)).then(if(activePage)Modifier.border(1.dp,theme.primary,RoundedCornerShape(7.dp))else Modifier)){
+     Text(p,fontSize=if(wide)11.sp else 13.sp,maxLines=1,color=if(activePage)theme.onPrimaryContainer else theme.onSurfaceVariant,fontWeight=if(activePage)FontWeight.Bold else FontWeight.Normal)
+    }
+   }}
+  }
+  fun openMix(){if(page=="Mix"){page="Estúdio";rackDock=false;return};if(page=="Estúdio"&&inlineMixer){rackDock=!rackDock;if(rackDock){mixOpen=false;rackSelected=active?.let{rack.assigned(it.id)}?:0}}else{mixOpen=false;rackDock=false;rackSelected=active?.let{rack.assigned(it.id)}?:0;page="Mix"}}
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground){
    Box(Modifier.fillMaxSize()){
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=10.dp)){
-     Row(Modifier.height(50.dp),verticalAlignment=Alignment.CenterVertically){
+     Row(Modifier.height(if(wide)48.dp else 50.dp),verticalAlignment=Alignment.CenterVertically){
       Box{TextButton(onClick={menu=true}){Text("☰",fontSize=20.sp)};DropdownMenu(menu,{menu=false}){menuGroups.forEachIndexed{i,(group,entries)->
        if(i>0)HorizontalDivider()
        Text(group,modifier=Modifier.padding(horizontal=14.dp,vertical=6.dp),fontSize=11.sp,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
        entries.forEach{p->DropdownMenuItem(text={Text(if(p=="Projetos")"Biblioteca de projetos" else if(p=="Master")"Masterização" else p)},onClick={menu=false;if(p=="Importar EFG Connect"){if(idle)connectPicker.launch(arrayOf(EfgConnect.MIME,"application/zip","application/octet-stream"))}else if(p=="Atualizações"){if(idle)updates.show()else status="Finalize a sessão de áudio antes de atualizar."}else if(p=="Projetos")leaveStudio() else if(page!="Projetos"||idle)page=p})}
       }}}
       if(page!="Projetos")StudioIconButton("back","Salvar e voltar à biblioteca",idle){leaveStudio()}
-      Brand();Spacer(Modifier.weight(1f))
+      Brand();if(wide&&page!="Projetos"){Spacer(Modifier.width(6.dp));PageTabs(Modifier.weight(1f));Spacer(Modifier.width(6.dp))}else Spacer(Modifier.weight(1f))
       if(page!="Projetos")StudioIconButton("cloud","Salvar / exportar",idle){saveName=projects.firstOrNull{it.id==projectId}?.name?:"Projeto";saveDialog=true}
       StudioIconButton("download",updateLabel,idle){updates.show()}
       if(page!="Projetos")StudioIconButton("settings","Configurações"){page="Projeto"}
      }
-     if(page!="Projetos")Row(Modifier.fillMaxWidth().padding(vertical=4.dp).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(8.dp)),horizontalArrangement=Arrangement.spacedBy(3.dp)){pages.forEach{p->
-      val activePage=page==p
-      TextButton(onClick={page=p},modifier=Modifier.weight(1f).background(if(activePage)MaterialTheme.colorScheme.primaryContainer else Color.Transparent,RoundedCornerShape(7.dp)).then(if(activePage)Modifier.border(1.dp,MaterialTheme.colorScheme.primary,RoundedCornerShape(7.dp))else Modifier)){
-       Text(p,color=if(activePage)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,fontWeight=if(activePage)FontWeight.Bold else FontWeight.Normal)
-      }
-     }}
+     if(page!="Projetos"&&!wide)PageTabs(Modifier.fillMaxWidth())
      HorizontalDivider()
      when(page){
       "Estúdio"->{
@@ -870,8 +881,8 @@ class MainActivity:ComponentActivity(){
        val gestureWindow by rememberUpdatedState(window);val gestureVisible by rememberUpdatedState(visible)
        val gestureCursor by rememberUpdatedState(cursor);val gestureSelection by rememberUpdatedState(clipSelected)
        val seekEnabled=!busy&&!recording&&!monitorOnly
-       StudioMetaBar(TimelineMath.clock(cursor),bpm,songKey,zoom,projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",{page="Projeto"},{factor->zoom=TimelineMath.pinchZoom(zoom,factor)},idle&&undoHistory.isNotEmpty(),idle&&redoHistory.isNotEmpty(),{editHistory(false);clipSelected=""},{editHistory(true);clipSelected=""},rhythmEnabled=idle,metronome=metronome,snapMode=snapMode,musicalRuler=musicalRuler,onMetronome={if(idle){metronome=!metronome;saveProjectInfo()}},onSnap={mode->if(idle){snapMode=mode;saveProjectInfo()}},onRuler={if(idle){musicalRuler=!musicalRuler;saveProjectInfo()}},meter=projectMeter)
-       val headerWidth=StudioLayoutPolicy.trackPanelWidth(rackDock||(mixOpen&&active!=null)).dp
+       StudioMetaBar(TimelineMath.clock(cursor),bpm,songKey,zoom,projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",{page="Projeto"},{factor->zoom=TimelineMath.pinchZoom(zoom,factor)},idle&&undoHistory.isNotEmpty(),idle&&redoHistory.isNotEmpty(),{editHistory(false);clipSelected=""},{editHistory(true);clipSelected=""},rhythmEnabled=idle,metronome=metronome,snapMode=snapMode,musicalRuler=musicalRuler,onMetronome={if(idle){metronome=!metronome;saveProjectInfo()}},onSnap={mode->if(idle){snapMode=mode;saveProjectInfo()}},onRuler={if(idle){musicalRuler=!musicalRuler;saveProjectInfo()}},meter=projectMeter,wide=wide)
+       val headerWidth=StudioLayoutPolicy.trackPanelWidth(rackDock).dp
        val panelWidth=headerWidth+StudioLayoutPolicy.METER_WIDTH.dp
        val metersLive=playing||recording||monitorOnly
        val playlistLeft=MaterialTheme.colorScheme.background
@@ -883,8 +894,8 @@ class MainActivity:ComponentActivity(){
          if(markers.isNotEmpty())Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
           SongArrangement.ordered(markers).forEach{mark->FilterChip(selected=kotlin.math.abs(cursor-mark.ms)<100,onClick={seekTo(mark.ms)},enabled=seekEnabled,label={Text(mark.name,fontSize=10.sp)})}
          }
-         Row(Modifier.fillMaxWidth().height(30.dp),verticalAlignment=Alignment.CenterVertically){
-          Text(if(musicalRuler)"Compasso · "+projectMeter+"/4" else "Tempo",modifier=Modifier.width(panelWidth).padding(start=4.dp),fontSize=11.sp,color=MaterialTheme.colorScheme.onBackground)
+         Row(Modifier.fillMaxWidth().height(44.dp),verticalAlignment=Alignment.CenterVertically){
+           Row(Modifier.width(panelWidth),verticalAlignment=Alignment.CenterVertically){StudioAddTrack(idle&&lanes.size<32,size=44.dp){trackGroup=null;addDialog=true};Text(if(musicalRuler)"Compasso · "+projectMeter+"/4" else "Tempo",modifier=Modifier.weight(1f),maxLines=1,fontSize=10.sp,color=MaterialTheme.colorScheme.onBackground)}
           TimelineRuler(window,visible,cursor,seekEnabled,Modifier.weight(1f).fillMaxHeight(),if(musicalRuler)bpm else null,exactBpm,projectMeter,firstBarOffset){v->clipSelected="";seekTo(v)}
          }
          // The black editing viewport alone receives timeline gestures. The blue
@@ -951,17 +962,12 @@ class MainActivity:ComponentActivity(){
         }
           }
          }
-         // Add-track remains in the fixed blue panel; only the black footer scrubs.
-         Box(Modifier.fillMaxWidth().height(48.dp)){
-          TimelineScrubArea(cursor,window,visible,seekEnabled,Modifier.matchParentSize().padding(start=panelWidth)){v->clipSelected="";seekTo(v)}
-          Box(Modifier.align(Alignment.CenterStart)){StudioAddTrack(idle&&lanes.size<32){trackGroup=null;addDialog=true}}
          }
-        }
-        GlobalPlayhead(Modifier.matchParentSize().padding(bottom=8.dp),panelWidth,anchor)
+         GlobalPlayhead(Modifier.matchParentSize(),panelWidth,anchor)
        }
        if(mixOpen&&active!=null&&!rackDock){
         val l=active
-        MixerStrip(index=lanes.indexOf(l)+1,name=l.name,color=Color(laneColor(l)),gain=l.gain,pan=l.pan,muted=l.muted,solo=l.solo,selected=true,enabled=canMix,fxCount=slots(l).size,route=rack.assigned(l.id),channels=rack.channels,onRoute={assignLane(l,it)},onChannelFx={rackSelected=rack.assigned(l.id);fx=MixRack.id(rackSelected);fxFrom="Estúdio";page="FX"},onSelect={},onGain={v->change(l.id){it.copy(gain=v)}},onPan={v->change(l.id){it.copy(pan=v)}},onMute={change(l.id){it.copy(muted=!it.muted)}},onSolo={change(l.id){it.copy(solo=!it.solo)}},onFx={fx=l.id;fxFrom="Estúdio";page="FX"},position=l.start/48f,maxPosition=maxOf(1f,(Wav.MAX_FRAMES-length(l))/48f),positionEnabled=idle&&l.frames>0,onPosition={v->change(l.id){it.copy(start=v.toInt()*48)}})
+        AlertDialog(onDismissRequest={mixOpen=false},title={Text("Mix · "+l.name)},text={Column(Modifier.fillMaxWidth().heightIn(max=360.dp).verticalScroll(rememberScrollState())){MixerStrip(index=lanes.indexOf(l)+1,name=l.name,color=Color(laneColor(l)),gain=l.gain,pan=l.pan,muted=l.muted,solo=l.solo,selected=true,enabled=canMix,fxCount=slots(l).size,route=rack.assigned(l.id),channels=rack.channels,onRoute={assignLane(l,it)},onChannelFx={mixOpen=false;rackSelected=rack.assigned(l.id);fx=MixRack.id(rackSelected);fxFrom="Estúdio";page="FX"},onSelect={},onGain={v->change(l.id){it.copy(gain=v)}},onPan={v->change(l.id){it.copy(pan=v)}},onMute={change(l.id){it.copy(muted=!it.muted)}},onSolo={change(l.id){it.copy(solo=!it.solo)}},onFx={mixOpen=false;fx=l.id;fxFrom="Estúdio";page="FX"},position=l.start/48f,maxPosition=maxOf(1f,(Wav.MAX_FRAMES-length(l))/48f),positionEnabled=idle&&l.frames>0,onPosition={v->change(l.id){it.copy(start=v.toInt()*48)}})}},confirmButton={TextButton(onClick={mixOpen=false}){Text("Fechar")}})
        }
        if(rackDock)Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface,RoundedCornerShape(8.dp)),verticalAlignment=Alignment.CenterVertically){
         TextButton(onClick={rackDock=!rackDock;if(rackDock){mixOpen=false;rackSelected=active?.let{rack.assigned(it.id)}?:0}},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp)){MixerMark();Spacer(Modifier.width(6.dp));Text(if(rackDock)"Mix / Roteamento  ▾" else "Mix / Roteamento  ▸",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
@@ -1116,6 +1122,7 @@ class MainActivity:ComponentActivity(){
          Text("Saída real: "+(actualOut?:"aguardando reprodução"),fontSize=12.sp)
          OutlinedButton(onClick={refreshDevices()}){Text("Atualizar dispositivos")}
          Text("Seleção aplicada ao iniciar a sessão. Android pode recusar combinações. Monitoramento por fone com fio/USB.",fontSize=11.sp)
+         Row(verticalAlignment=Alignment.CenterVertically){Text("Retorno limpo (sem FX)",modifier=Modifier.weight(1f));Switch(monitorDry,{monitorDry=it;live?.snapshot=liveSnapshot()},enabled=!busy)}
         }
         Disclosure("Qualidade da captura",true){
          Row(verticalAlignment=Alignment.CenterVertically){Text("Captura WAV 24 bits · experimental",modifier=Modifier.weight(1f));Switch(capture24,{capture24=it;restoreCalibration();actualBits=null;saveProjectInfo()},enabled=idle&&audioBackend==AudioBackend.STANDARD)}
@@ -1193,16 +1200,16 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.29 METER DESIGN · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.39 · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      if(page!="Projetos"){
       if(!dismissedStatus&&(busy||status.startsWith("Erro")||status.startsWith("Áudio:")))StudioNotice(status,busy){dismissedStatus=true}
-      StudioMonitorDock(monitorOnly||recording&&monitor,monitoring,monitorDry,!busy&&!playing,!busy,playing||recording||monitorOnly,recording||monitorOnly,outputLevel,inputLevel,dropouts,{toggleMonitor()},{dry->monitorDry=dry;live?.snapshot=liveSnapshot()},peaks=peakFrame)
-      StudioMasterDock(peakFrame.master,playing||recording||monitorOnly,peakFrame.output?.alarm==true)
-      StudioTransportDock(page=="Estúdio"&&rackDock,!busy&&!recording&&!monitorOnly,!busy&&!recording,!busy&&(playing||recording||monitorOnly),idle&&audio().isNotEmpty(),playing&&!busy,recording,
-       {if(page=="Estúdio"){rackDock=!rackDock}else{page="Estúdio";rackDock=true};if(rackDock){mixOpen=false;rackSelected=active?.let{rack.assigned(it.id)}?:0}},
-       {seekTo(0)},{requestRecord()},{stopTransport()},{preview()},{pauseTransport()})
+      @Composable fun Transport(modifier:Modifier){StudioTransportDock(page=="Mix"||page=="Estúdio"&&rackDock,!busy&&!recording&&!monitorOnly,!busy&&!recording,!busy&&(playing||recording||monitorOnly),idle&&audio().isNotEmpty(),playing&&!busy,recording,
+       {openMix()},{seekTo(0)},{requestRecord()},{stopTransport()},{preview()},{pauseTransport()},monitorRequested=monitorOnly||recording&&monitor,monitorActive=monitoring,canMonitor=!busy&&!playing,onMonitor={toggleMonitor()},modifier=modifier)}
+      if(wide)Row(Modifier.fillMaxWidth().padding(bottom=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+       StudioMasterDock(peakFrame.master,playing||recording||monitorOnly,peakFrame.output?.alarm==true,Modifier.weight(.85f));Transport(Modifier.weight(1.15f))
+      }else{StudioMasterDock(peakFrame.master,playing||recording||monitorOnly,peakFrame.output?.alarm==true);Transport(Modifier.fillMaxWidth())}
      }else if(!dismissedStatus&&(busy||status.startsWith("Erro")))StudioNotice(status,busy){dismissedStatus=true}
     }
     if(intro){Surface(Modifier.fillMaxSize().clickable{intro=false},color=MaterialTheme.colorScheme.background){Box(contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){WaveMark(Modifier.size(70.dp));Text("EFG Studio",fontSize=32.sp,fontWeight=FontWeight.Bold);Box(Modifier.width(220.dp).height(3.dp).background(MaterialTheme.colorScheme.outline)){Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(MaterialTheme.colorScheme.primary))};Text("RECORD · MIX · MASTER")}}}}

@@ -49,53 +49,25 @@ import androidx.compose.ui.unit.sp
 }
 private fun Modifier.clipDock(shape:RoundedCornerShape,fill:Color,border:Color,enabled:Boolean,label:String,onClick:()->Unit)=this.background(fill,shape).border(1.dp,border,shape).clickable(enabled=enabled,role=Role.Button,onClick=onClick).semantics{contentDescription=label}
 
-@Composable fun StudioTransportDock(mixActive:Boolean,canRewind:Boolean,canRecord:Boolean,canStop:Boolean,canPlay:Boolean,canPause:Boolean,recording:Boolean,onMix:()->Unit,onRewind:()->Unit,onRecord:()->Unit,onStop:()->Unit,onPlay:()->Unit,onPause:()->Unit){
+@Composable fun StudioTransportDock(mixActive:Boolean,canRewind:Boolean,canRecord:Boolean,canStop:Boolean,canPlay:Boolean,canPause:Boolean,recording:Boolean,onMix:()->Unit,onRewind:()->Unit,onRecord:()->Unit,onStop:()->Unit,onPlay:()->Unit,onPause:()->Unit,monitorRequested:Boolean=false,monitorActive:Boolean=false,canMonitor:Boolean=true,onMonitor:()->Unit={},modifier:Modifier=Modifier){
  val c=MaterialTheme.colorScheme
- Row(Modifier.fillMaxWidth().padding(top=3.dp,bottom=4.dp).background(c.surface,RoundedCornerShape(14.dp)).border(1.dp,c.outline,RoundedCornerShape(14.dp)).padding(4.dp),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
+ Row(modifier.fillMaxWidth().padding(top=3.dp,bottom=4.dp).background(c.surface,RoundedCornerShape(14.dp)).border(1.dp,c.outline,RoundedCornerShape(14.dp)).padding(4.dp),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
   DockKey("mix","Mix",true,mixActive,Modifier.weight(1f),onMix)
   DockKey("rewind","Início",canRewind,false,Modifier.weight(1f),onRewind)
   DockKey("record",if(recording)"REC ●" else "REC",canRecord,recording,Modifier.weight(1.14f),onRecord)
   DockKey("stop","Stop",canStop,false,Modifier.weight(1f),onStop)
   DockKey("play","Play",canPlay,false,Modifier.weight(1.08f),onPlay)
   DockKey("pause","Pause",canPause,false,Modifier.weight(1f),onPause)
+  val monitorState=StudioLayoutPolicy.monitorState(monitorRequested,monitorActive)
+  val monitorInk=if(!canMonitor)c.onSurfaceVariant.copy(alpha=.5f)else when(monitorState){2->c.primary;1->Color(0xFFE9B62F);else->c.onSurfaceVariant}
+  Box(Modifier.weight(1f).heightIn(min=48.dp).background(if(monitorState==2)c.primary.copy(alpha=.16f)else c.surface,RoundedCornerShape(8.dp)).border(1.dp,if(monitorState==2)c.primary else Color.Transparent,RoundedCornerShape(8.dp)).clickable(enabled=canMonitor,role=Role.Switch,onClick=onMonitor).semantics{contentDescription="Monitoramento por fone";stateDescription=when(monitorState){2->"Ativo";1->"Aguardando saída segura";else->"Desligado"}},contentAlignment=Alignment.Center){DockGlyph("headphones",monitorInk)}
  }
 }
-@Composable fun StudioMonitorDock(requested:Boolean,active:Boolean,dry:Boolean,canToggle:Boolean,canMode:Boolean,showMeters:Boolean,showInput:Boolean,outputLevel:Float,inputLevel:Float,xruns:Int,onToggle:()->Unit,onDry:(Boolean)->Unit,peaks:PeakMeter.Frame=PeakMeter.Frame()){
- val c=MaterialTheme.colorScheme
- val shape=RoundedCornerShape(12.dp)
- var modeOpen by remember{mutableStateOf(false)}
- LaunchedEffect(canMode){if(!canMode)modeOpen=false}
- Column(Modifier.fillMaxWidth().background(c.surface,shape).border(1.dp,c.outline,shape).padding(horizontal=6.dp,vertical=3.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
-  Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-   Row(Modifier.weight(1f).heightIn(min=44.dp).clickable(enabled=canToggle,role=Role.Switch,onClick=onToggle).semantics{contentDescription="Monitoramento";stateDescription=if(active)"Ativo" else if(requested)"Aguardando fones" else "Desligado"},verticalAlignment=Alignment.CenterVertically){
-    DockGlyph("headphones",if(active)c.primary else c.onSurfaceVariant)
-    Spacer(Modifier.width(5.dp))
-    Column{Text(if(active)"Monitor ON" else if(requested)"Aguardando fones" else "Monitor OFF",fontSize=11.sp,maxLines=1,color=if(active)c.primary else c.onSurface,fontWeight=FontWeight.Medium);Text("Fones / USB",fontSize=9.sp,color=c.onSurfaceVariant)}
-   }
-   Box{
-    Box(Modifier.heightIn(min=44.dp).clickable(enabled=canMode,onClick={modeOpen=true}).semantics{contentDescription="Modo de monitoramento"}.padding(horizontal=6.dp),contentAlignment=Alignment.Center){
-     Text(if(dry)"Limpo ▾" else "FX ▾",fontSize=11.sp,color=c.primary)
-    }
-    DropdownMenu(modeOpen&&canMode,{modeOpen=false}){
-     DropdownMenuItem(text={Text(if(dry)"✓ Limpo · −12 dB" else "Limpo · −12 dB")},onClick={modeOpen=false;onDry(true)})
-     DropdownMenuItem(text={Text(if(!dry)"✓ FX · pista / Mix / Master" else "FX · pista / Mix / Master")},onClick={modeOpen=false;onDry(false)})
-    }
-   }
-   Column(horizontalAlignment=Alignment.End){Text("48 kHz",fontSize=10.sp,color=c.onSurfaceVariant);Text("PCM",fontSize=9.sp,color=c.onSurfaceVariant)}
-  }
-  Row(Modifier.fillMaxWidth().height(27.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-   HorizontalPeakReadout("MIC IN",peaks.input,showMeters&&showInput,Modifier.weight(1f),false)
-   Column(horizontalAlignment=Alignment.End){Text(if(xruns<0)"XRuns —" else "XRuns "+xruns,fontSize=9.sp,color=if(xruns>0)c.error else c.onSurfaceVariant)
-    if(peaks.output?.alarm==true)Text("OUT CLIP",fontSize=9.sp,color=c.error)else Text("dBFS",fontSize=9.sp,color=c.onSurfaceVariant)}
-  }
- }
-}
-
 /** Independent, always visible stereo master display above the transport. */
-@Composable fun StudioMasterDock(reading:PeakMeter.Reading?,live:Boolean,outputClip:Boolean){
+@Composable fun StudioMasterDock(reading:PeakMeter.Reading?,live:Boolean,outputClip:Boolean,modifier:Modifier=Modifier){
  val c=MaterialTheme.colorScheme;val clip=reading?.alarm==true;val held=reading?.held?:0f
  val value=if(reading==null)"—" else PeakMeter.label(if(live)reading.peak else held)
- Row(Modifier.fillMaxWidth().heightIn(min=48.dp).background(c.surface,RoundedCornerShape(12.dp)).border(1.dp,c.outline,RoundedCornerShape(12.dp)).padding(horizontal=7.dp,vertical=5.dp).semantics{contentDescription="Master estéreo dBFS";stateDescription=value+"; pico "+PeakMeter.label(held)+(if(clip||outputClip)"; clipping"else "")},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+ Row(modifier.fillMaxWidth().heightIn(min=48.dp).background(c.surface,RoundedCornerShape(12.dp)).border(1.dp,c.outline,RoundedCornerShape(12.dp)).padding(horizontal=7.dp,vertical=5.dp).semantics{contentDescription="Master estéreo dBFS";stateDescription=value+"; pico "+PeakMeter.label(held)+(if(clip||outputClip)"; clipping"else "")},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
   DockGlyph("mix",c.primary,Modifier.size(18.dp))
   Text("Master",fontWeight=FontWeight.Bold,fontSize=12.sp,color=c.onSurface)
   Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){

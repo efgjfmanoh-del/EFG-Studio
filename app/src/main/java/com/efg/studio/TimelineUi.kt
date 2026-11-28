@@ -178,11 +178,11 @@ object StudioTimelineInk {
  }
 }
 
-@Composable fun StudioMetaBar(clock:String,bpm:Int,key:String,zoom:Float,project:String,onMusic:()->Unit,onZoom:(Float)->Unit,canUndo:Boolean,canRedo:Boolean,onUndo:()->Unit,onRedo:()->Unit,rhythmEnabled:Boolean,metronome:Boolean,snapMode:MusicalGrid.Snap,musicalRuler:Boolean,onMetronome:()->Unit,onSnap:(MusicalGrid.Snap)->Unit,onRuler:()->Unit,meter:Int=4){
+@Composable fun StudioMetaBar(clock:String,bpm:Int,key:String,zoom:Float,project:String,onMusic:()->Unit,onZoom:(Float)->Unit,canUndo:Boolean,canRedo:Boolean,onUndo:()->Unit,onRedo:()->Unit,rhythmEnabled:Boolean,metronome:Boolean,snapMode:MusicalGrid.Snap,musicalRuler:Boolean,onMetronome:()->Unit,onSnap:(MusicalGrid.Snap)->Unit,onRuler:()->Unit,meter:Int=4,wide:Boolean=false){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(12.dp)
- Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){
-  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+ @Composable fun MusicBar(modifier:Modifier){
+  Row(modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
    Text(clock,fontWeight=FontWeight.Bold,fontSize=15.sp,maxLines=1,modifier=Modifier.weight(1f))
    listOf("BPM $bpm","Tom "+TimelineMath.keyLabel(key)).forEach{label->
     Box(Modifier.border(1.dp,c.outline,shape).background(c.surface,shape).clickable(onClick=onMusic).padding(horizontal=8.dp,vertical=8.dp),contentAlignment=Alignment.Center){Text(label,fontSize=11.sp,maxLines=1,color=c.onSurface)}
@@ -193,7 +193,9 @@ object StudioTimelineInk {
     Box(Modifier.size(30.dp,36.dp).clickable{onZoom(1.5f)}.semantics{contentDescription="Aumentar zoom"},contentAlignment=Alignment.Center){Text("+",color=c.primary,fontSize=18.sp)}
    }
   }
-  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+ }
+ @Composable fun RhythmBar(modifier:Modifier){
+  Row(modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
    StudioIconButton("undo","Desfazer edição",canUndo,onUndo)
    StudioIconButton("redo","Refazer edição",canRedo,onRedo)
    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
@@ -213,10 +215,12 @@ object StudioTimelineInk {
    }
   }
  }
+ if(wide)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){MusicBar(Modifier.weight(1f));RhythmBar(Modifier.weight(1.15f))}
+ else Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){MusicBar(Modifier.fillMaxWidth());RhythmBar(Modifier.fillMaxWidth())}
 }
-@Composable fun StudioAddTrack(enabled:Boolean,onClick:()->Unit){
+@Composable fun StudioAddTrack(enabled:Boolean,size:Dp=48.dp,onClick:()->Unit){
  val c=MaterialTheme.colorScheme
- Box(Modifier.size(48.dp).clickable(enabled=enabled,role=Role.Button,onClick=onClick).semantics{contentDescription="Adicionar pista"},contentAlignment=Alignment.Center){
+ Box(Modifier.size(size).clickable(enabled=enabled,role=Role.Button,onClick=onClick).semantics{contentDescription="Adicionar pista"},contentAlignment=Alignment.Center){
   Box(Modifier.size(32.dp).background(c.surface,RoundedCornerShape(8.dp)).border(1.dp,c.outline,RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center){
    Canvas(Modifier.size(16.dp)){val ink=if(enabled)c.primary else c.onSurfaceVariant.copy(alpha=.4f);drawLine(ink,Offset(size.width*.15f,size.height*.5f),Offset(size.width*.85f,size.height*.5f),2.dp.toPx(),androidx.compose.ui.graphics.StrokeCap.Round);drawLine(ink,Offset(size.width*.5f,size.height*.15f),Offset(size.width*.5f,size.height*.85f),2.dp.toPx(),androidx.compose.ui.graphics.StrokeCap.Round)}
   }

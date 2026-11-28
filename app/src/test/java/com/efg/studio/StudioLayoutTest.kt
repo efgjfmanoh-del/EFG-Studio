@@ -78,4 +78,15 @@ class StudioLayoutTest {
   assertEquals("C♯",TimelineMath.keyLabel("C♯ maior"))
   assertEquals("—",TimelineMath.keyLabel("Não definida"))
  }
+
+ @Test fun rotationAndMixerSizing(){
+  assertFalse(StudioLayoutPolicy.wideChrome(393,false));assertTrue(StudioLayoutPolicy.wideChrome(780,true))
+  assertFalse(StudioLayoutPolicy.inlineMixer(780,false));assertFalse(StudioLayoutPolicy.inlineMixer(393,true));assertTrue(StudioLayoutPolicy.inlineMixer(1000,false))
+  assertTrue(StudioLayoutPolicy.denseMixer(240f));assertEquals(62f,StudioLayoutPolicy.mixerFaderHeight(240f,false),.001f)
+  assertEquals(34f,StudioLayoutPolicy.mixerFaderHeight(160f,false),.001f);assertEquals(122f,StudioLayoutPolicy.mixerFaderHeight(500f,false),.001f)
+  assertEquals(76f,StudioLayoutPolicy.mixerFaderHeight(500f,true),.001f)
+ }
+ @Test fun monitorRequestIsNotActiveWithoutSafeOutput(){
+  assertEquals(0,StudioLayoutPolicy.monitorState(false,false));assertEquals(1,StudioLayoutPolicy.monitorState(true,false));assertEquals(2,StudioLayoutPolicy.monitorState(true,true))
+ }
 }
