@@ -183,11 +183,14 @@ class MainActivity:ComponentActivity(){
  private var incomingReceipt:android.app.PendingIntent?=null
  private var returnTransfer by mutableStateOf("")
  private var returnConfirmed by mutableStateOf(false)
+ private var returnRevision by mutableStateOf("")
+ private var returnProvider:String?=null
  private var importedConnect by mutableIntStateOf(0)
  private var connectWorking by mutableStateOf<String?>(null)
  private fun updateConnectLyrics(raw:String){val next=JSONObject(raw).getString("freeLyrics");if(prefs.edit().putString(projectKey("connectWorking"),raw).putString(projectKey("lyrics"),next).commit()){connectWorking=raw;lyrics=next}else status="Erro: não foi possível salvar a letra."}
  private fun returnToLyricLab(){
   if(!idle)return
+  if(returnTransfer.isNotEmpty()&&!returnConfirmed){status="Retorno anterior ainda sem confirmação.";return}
   val raw=connectWorking?:return
   val name=prefs.getString(projectKey("connectOriginal"),null)?:return
   if(File(name).name!=name)return
@@ -209,7 +212,7 @@ class MainActivity:ComponentActivity(){
    runOnUiThread{
     busy=false
     if(closed)return@runOnUiThread
-    result.onSuccess{i->runCatching{startActivity(i);returnTransfer=transfer;returnConfirmed=false;status="Retorno enviado; aguardando confirmação de importação."}.onFailure{status="Erro: atualize o LyricLab para receber revisões."}}.onFailure{status="Erro: "+it.message}
+    result.onSuccess{i->runCatching{check(prefs.edit().putString(projectKey("returnTransfer"),transfer).putString(projectKey("returnRevision"),revision).commit());returnTransfer=transfer;returnRevision=revision;returnConfirmed=false;startActivity(i);status="Retorno enviado; aguardando confirmação de importação."}.onFailure{prefs.edit().remove(projectKey("returnTransfer")).remove(projectKey("returnRevision")).commit();returnTransfer="";returnRevision="";status="Erro: atualize o LyricLab para receber revisões."}}.onFailure{status="Erro: "+it.message}
    }
   }
  }
@@ -225,7 +228,7 @@ class MainActivity:ComponentActivity(){
  private fun receiveConnect(i:android.content.Intent?){
   if(i?.action==EfgConnect.ACTION){
    val uri=i.data
-   if(uri?.scheme=="content"&&i.type==EfgConnect.MIME&&incomingConnect==null&&trustedConnectUri(uri)){incomingConnect=uri;incomingReceipt=ConnectTransport.incomingReceipt(this,i)}
+   if(uri?.scheme=="content"&&i.type==EfgConnect.MIME&&incomingConnect==null&&trustedConnectUri(uri)){incomingConnect=uri;incomingReceipt=ConnectTransport.incomingReceipt(this,i);returnProvider=packageManager.resolveContentProvider(uri.authority!!,0)?.packageName}
    else status="Erro: transferência EFG Connect inválida ou já aguardando confirmação."
   }
  }
@@ -233,13 +236,14 @@ class MainActivity:ComponentActivity(){
  private val connectPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri?.scheme=="content"&&incomingConnect==null)incomingConnect=uri}
  private fun importConnect(uri:android.net.Uri){
   if(!idle)return
-  val receipt=incomingReceipt;incomingReceipt=null;incomingConnect=null;saveProgress()
+  val receipt=incomingReceipt;val sourceProvider=returnProvider;returnProvider=null;incomingReceipt=null;incomingConnect=null;saveProgress()
   val previous=projectId;val id=UUID.randomUUID().toString();val original=File(filesDir,"connect-"+id+".source");val wav=File(filesDir,"connect-"+id+".wav")
   busy=true;status="Verificando projeto LyricLab…"
   thread{
    val result=runCatching{
     require(filesDir.usableSpace>150L*1024*1024){"Espaço insuficiente para importar"}
     val meta=contentResolver.openInputStream(uri)?.use{EfgConnect.extract(it,original)}?:error("Pacote indisponível")
+    require(sourceProvider==null||sourceProvider==meta.sourceApp){"Origem do pacote divergente"}
     try{Wav.info(original);original.copyTo(wav,overwrite=false)}catch(_:Exception){wav.delete();AudioImport.decode(original,wav)}
     val frames=Wav.info(wav).frames
     require(kotlin.math.abs(frames/48000.0-meta.duration)<=1.0){"Duração do instrumental diverge do manifesto"}
@@ -251,10 +255,10 @@ class MainActivity:ComponentActivity(){
     val data=result.getOrNull()
     if(data==null||projectId!=previous||!idle){wav.delete();original.delete();status="Erro: "+(result.exceptionOrNull()?.message?:"Sessão alterada.");return@runOnUiThread}
     val (meta,frames)=data
-    if(projects.any{p->prefs.getString("project."+p.id+".connectTransfer",null)==meta.transferId||prefs.getString("project."+p.id+".connectRevision",null)==meta.revisionId}){wav.delete();original.delete();status="Erro: revisão já importada.";return@runOnUiThread}
+    if(projects.any{p->prefs.getString("project."+p.id+".connectTransfer",null)==meta.transferId||prefs.getString("project."+p.id+".connectRevision",null)==meta.revisionId||runCatching{val old=JSONObject(prefs.getString("project."+p.id+".connectManifest",null)?:return@runCatching false);old.optString("transferId")==meta.transferId||old.optString("revisionId")==meta.revisionId}.getOrDefault(false)}){wav.delete();original.delete();status="Erro: revisão já importada.";return@runOnUiThread}
     val lane=Lane(UUID.randomUUID().toString(),meta.originalName,file=wav.name,frames=frames,gain=1f,color=0xFF4FB0D8L,isBeat=true)
     val vocal=Lane(UUID.randomUUID().toString(),"Vocal 1",icon="mic")
-    val entry=ProjectLibrary.Entry(id,meta.title.take(64),updated=System.currentTimeMillis(),durationMs=frames/48,audioCount=1)
+    val entry=ProjectLibrary.Entry(id,meta.title,updated=System.currentTimeMillis(),durationMs=frames/48,audioCount=1)
     val key="project."+id+"."
     val markerJson=JSONArray();meta.markers.forEach{m->markerJson.put(JSONObject().put("id",m.id).put("name",m.label).put("ms",(m.seconds*1000).roundToInt().coerceIn(0,599999)))}
     val ok=prefs.edit().putString("projects",encodeProjects(projects.toList()+entry)).putString(key+"lanes",JSONArray().put(encodeLane(lane)).put(encodeLane(vocal)).toString()).putString(key+"selected",vocal.id)
@@ -473,7 +477,9 @@ class MainActivity:ComponentActivity(){
   prefs.edit().putString(projectKey("lanes"),arr.toString()).putString(projectKey("selected"),selected).putBoolean(projectKey("masterOn"),masterOn).putFloat(projectKey("masterGain"),masterGain).putFloat(projectKey("masterCeiling"),masterCeiling).putInt("theme",paletteIndex).putString("motion",motion).apply()
  }
  private fun load(){
-  connectWorking=prefs.getString(projectKey("connectWorking"),prefs.getString(projectKey("connectManifest"),null))
+  val originalManifest=prefs.getString(projectKey("connectManifest"),null)
+  connectWorking=prefs.getString(projectKey("connectWorking"),originalManifest?.takeIf{runCatching{JSONObject(it).getString("freeLyrics")==prefs.getString(projectKey("lyrics"),"")}.getOrDefault(false)})
+  returnTransfer=prefs.getString(projectKey("returnTransfer"),"")?:"";returnRevision=prefs.getString(projectKey("returnRevision"),"")?:"";returnConfirmed=false
   loadMarkers()
   rack=MixRack.State();prefs.getString(projectKey("rack"),null)?.let{raw->try{val o=JSONObject(raw);val a=o.getJSONArray("channels");require(a.length()==MixRack.COUNT);val channels=List(MixRack.COUNT){i->val c=a.getJSONObject(i);val sends=c.getJSONObject("sends");MixRack.Channel(c.getString("name"),c.optLong("color"),c.optDouble("gain",1.0).toFloat().coerceIn(0f,2f),c.optDouble("pan").takeIf{it.isFinite()}?.toFloat()?.coerceIn(-1f,1f)?:0f,c.optBoolean("mute"),c.optBoolean("solo"),sends.keys().asSequence().associate{it.toInt() to sends.getDouble(it).toFloat()},c.optInt("sidechain",-1).takeIf{it in 1 until MixRack.COUNT},decodeSlots(c).orEmpty().take(MixRack.SLOTS))};val routes=o.getJSONObject("assign");val next=MixRack.State(channels,routes.keys().asSequence().associate{it to routes.getInt(it)});next.order();rack=next}catch(_:Exception){status="Roteamento inválido; usando Master direto."}}
   lyrics=prefs.getString(projectKey("lyrics"),"")?:"";bpm=prefs.getInt(projectKey("bpm"),120).coerceIn(20,300);musicalRuler=prefs.getBoolean(projectKey("musicalRuler"),false);snapMode=MusicalGrid.Snap.parse(prefs.getString(projectKey("snapMode"),"OFF")?:"OFF");metronome=prefs.getBoolean(projectKey("metronome"),false);songKey=prefs.getString(projectKey("songKey"),"Não definida")?:"Não definida";inputChoice=prefs.getString(projectKey("inputChoice"),"")?:"";outputChoice=prefs.getString(projectKey("outputChoice"),"")?:"";latencyMs=prefs.getInt(projectKey("latencyMs"),0).coerceIn(-500,500);bufferFrames=AudioBufferConfig.normalize(prefs.getInt(projectKey("bufferFrames"),0));captureMode=CaptureQuality.mode(prefs.getString(projectKey("captureMode"),"MIC")?:"MIC");audioBackend=AudioBackend.parse(prefs.getString(projectKey("audioBackend"),"STANDARD")?:"STANDARD");actualCapture=null;captureStats=CaptureQuality.Stats();actualBuffer=null;actualIn=null;actualOut=null
@@ -738,7 +744,15 @@ class MainActivity:ComponentActivity(){
  private fun clock(ms:Int)=String.format(java.util.Locale.ROOT,"%02d:%02d",ms/60000,ms/1000%60)
  @Composable private fun Studio(){
   var page by remember{mutableStateOf("Projetos")}
-  LaunchedEffect(returnTransfer){if(returnTransfer.isNotEmpty())while(!returnConfirmed){returnConfirmed=getSharedPreferences("connectReceipts",MODE_PRIVATE).getBoolean(returnTransfer,false);if(!returnConfirmed)delay(1000)}}
+  LaunchedEffect(projectId,returnTransfer){if(returnTransfer.isNotEmpty())while(!returnConfirmed){
+   if(getSharedPreferences("connectReceipts",MODE_PRIVATE).getBoolean(returnTransfer,false)){
+    val raw=connectWorking
+    if(raw!=null&&returnRevision.isNotEmpty()){val next=JSONObject(raw).put("parentRevisionId",JSONObject(raw).getString("revisionId")).put("revisionId",returnRevision).toString()
+     if(prefs.edit().putString(projectKey("connectWorking"),next).remove(projectKey("returnTransfer")).remove(projectKey("returnRevision")).commit()){connectWorking=next;returnConfirmed=true}
+    }
+   }
+   if(!returnConfirmed)delay(1000)
+  }}
   LaunchedEffect(importedConnect){if(importedConnect>0)page="Estúdio"}
   var organizeEntry by remember{mutableStateOf<ProjectLibrary.Entry?>(null)}
   LaunchedEffect(Unit){
@@ -1028,8 +1042,8 @@ class MainActivity:ComponentActivity(){
         Text("Letra · "+(projects.firstOrNull{it.id==projectId}?.name?:"Projeto"),fontWeight=FontWeight.Bold,fontSize=17.sp)
         Text("Salvamento local automático · "+lyrics.length+" caracteres",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         val raw=connectWorking
-        if(raw!=null){Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={returnToLyricLab()},enabled=idle){Text("Devolver ao LyricLab")};Text(if(returnConfirmed)"Importado ✓"else if(returnTransfer.isNotEmpty())"Sem confirmação"else "EFG Connect",fontSize=10.sp)};ConnectLyricEditor(raw,cursor,!recording&&!busy&&!monitorOnly,idle,{updateConnectLyrics(it)},{seekTo(it)},Modifier.weight(1f).fillMaxWidth())}
-        else OutlinedTextField(value=lyrics,onValueChange={lyrics=it.take(100000);saveProjectInfo()},placeholder={Text("Escreva sua letra…")},modifier=Modifier.fillMaxWidth().weight(1f))
+        if(raw!=null){Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={returnToLyricLab()},enabled=idle&&(returnTransfer.isEmpty()||returnConfirmed)){Text("Devolver ao LyricLab")};Text(if(returnConfirmed)"Importado ✓"else if(returnTransfer.isNotEmpty())"Sem confirmação"else "EFG Connect",fontSize=10.sp)};ConnectLyricEditor(raw,cursor,!recording&&!busy&&!monitorOnly,idle,{updateConnectLyrics(it)},{seekTo(it)},Modifier.weight(1f).fillMaxWidth())}
+        else {if(prefs.contains(projectKey("connectManifest")))Text("Letra local alterada em versão anterior. Manifesto original preservado; reimporte do LyricLab para recuperar vínculos sem sobrescrever.",fontSize=11.sp);TextButton(enabled=idle,onClick={runCatching{ConnectLyrics.importMarked(lyrics)}.onSuccess{(text,title)->lyrics=text;if(title.isNotBlank())renameProject(title);saveProjectInfo()}.onFailure{status="Erro: "+it.message}}){Text("Interpretar {estruturas} e tema")};OutlinedTextField(value=lyrics,onValueChange={lyrics=it.take(100000);saveProjectInfo()},placeholder={Text("Escreva sua letra…")},modifier=Modifier.fillMaxWidth().weight(1f))}
        }
       }
       "Projeto"->{
@@ -1180,7 +1194,7 @@ class MainActivity:ComponentActivity(){
     if(intro){Surface(Modifier.fillMaxSize().clickable{intro=false},color=MaterialTheme.colorScheme.background){Box(contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){WaveMark(Modifier.size(70.dp));Text("EFG Studio",fontSize=32.sp,fontWeight=FontWeight.Bold);Box(Modifier.width(220.dp).height(3.dp).background(MaterialTheme.colorScheme.outline)){Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(MaterialTheme.colorScheme.primary))};Text("RECORD · MIX · MASTER")}}}}
    }
   }
-  incomingConnect?.let{uri->AlertDialog(onDismissRequest={incomingConnect=null},title={Text("Importar do LyricLab")},text={Text("Será criada uma nova cópia do projeto. O instrumental será verificado e a letra e marcações preservadas. Nenhum projeto existente será substituído.")},confirmButton={TextButton(onClick={importConnect(uri)},enabled=idle){Text("Importar nova cópia")}},dismissButton={TextButton(onClick={incomingConnect=null}){Text("Cancelar")}})}
+  incomingConnect?.let{uri->AlertDialog(onDismissRequest={incomingConnect=null},title={Text("Importar do LyricLab")},text={Text("Será criada uma nova cópia do projeto. O instrumental será verificado e a letra e marcações preservadas. Nenhum projeto existente será substituído.")},confirmButton={TextButton(onClick={importConnect(uri)},enabled=idle){Text("Importar nova cópia")}},dismissButton={TextButton(onClick={incomingConnect=null;incomingReceipt=null;returnProvider=null}){Text("Cancelar")}})}
   organizeEntry?.let{entry->OrganizeProjectDialog(entry,{organizeEntry=null},{next->updateLibraryEntry(next);organizeEntry=null})}
   if(saveDialog)AlertDialog(onDismissRequest={saveDialog=false},title={Text("Salvar projeto / exportar")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
    OutlinedTextField(saveName,{saveName=it.take(64)},label={Text("Nome do projeto")},singleLine=true)

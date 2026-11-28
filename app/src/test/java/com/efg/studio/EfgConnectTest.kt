@@ -22,6 +22,14 @@ class EfgConnectTest{
    assertTrue(runCatching{EfgConnect.extract(ByteArrayInputStream(bytes),dest)}.isFailure);assertFalse(dest.exists())
   }
  }
+ @Test fun returnPackagePreservesHashAndRevision(){
+  val original=File.createTempFile("connect-original",".wav");val dest=File.createTempFile("connect-return",".zip")
+  try{original.writeBytes(beat);val t="44444444-4444-4444-8444-444444444444";val rev="55555555-5555-4555-8555-555555555555"
+   assertEquals("com.lyriclab.efg.qa",ConnectTransport.createReturn(manifest().toString(),"Novo",original,dest,t,rev))
+   ZipInputStream(dest.inputStream()).use{z->assertEquals("manifest.json",z.nextEntry.name);val m=JSONObject(z.readBytes().toString(Charsets.UTF_8));assertEquals("toLyricLab",m.getString("direction"));assertEquals("33333333-3333-4333-8333-333333333333",m.getString("parentRevisionId"));assertEquals(rev,m.getString("revisionId"));assertEquals(hash,m.getJSONObject("assets").getJSONObject("beat").getString("sha256"));assertEquals("beat/audio.wav",z.nextEntry.name);assertArrayEquals(beat,z.readBytes());assertNull(z.nextEntry)}
+   original.writeBytes(byteArrayOf(4,3,2,1));assertTrue(runCatching{ConnectTransport.createReturn(manifest().toString(),"Novo",original,dest,t,rev)}.isFailure);assertFalse(dest.exists())
+  }finally{original.delete();dest.delete()}
+ }
  @Test fun gridUsesOffsetAndDecimalTempo(){
   val ticks=MusicalGrid.ticks(0,3000,123,123.45,3,.25)
   assertEquals(250.0,ticks.first().ms,.001);assertTrue(ticks.first().bar);assertTrue(ticks[3].bar)

@@ -22,10 +22,15 @@ import org.json.JSONObject
  val active=model.activeLine(cursor);val word=model.activeWord(cursor)
  val activeIndex=model.lines.indexOfFirst{it.index==active}
  LaunchedEffect(activeIndex,follow){if(follow&&activeIndex>=0&&activeIndex !in list.layoutInfo.visibleItemsInfo.map{it.index})list.scrollToItem(activeIndex)}
- val colors=listOf(Color(0xFF55BEEB),Color(0xFFC3A2F4),Color(0xFFE8B45B),Color(0xFF69D7BD))
- fun tint(section:String)=if(section.startsWith("Refrão",true))Color(0xFF35D995)else colors[(section.hashCode() and Int.MAX_VALUE)%colors.size]
+ fun tint(section:String):Color{
+  val verse=Regex("^Verso(?: (\\d+))?$",RegexOption.IGNORE_CASE).matchEntire(section)
+  if(verse!=null){val n=verse.groupValues[1].toIntOrNull()?:1;return Color.hsl(((195.0+(n.coerceAtLeast(1)-1)*137.508)%360).toFloat(),.68f,.64f)}
+  return when{section.startsWith("Refrão",true)->Color(0xFFD0A1FF);section.startsWith("Intro",true)->Color(0xFFE2BE76);section.startsWith("Pré-refrão",true)->Color(0xFFF2A58C);section.startsWith("Ponte",true)->Color(0xFF79CFAA);else->Color(0xFF9DAED0)}
+ }
+ val markers=remember(raw){runCatching{val a=JSONObject(raw).optJSONArray("markers");if(a==null)emptyList()else (0 until a.length()).map{a.getJSONObject(it)}}.getOrDefault(emptyList())}
  Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)){
   Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text(TimelineMath.clock(cursor),color=c.primary,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("Seguir",fontSize=11.sp);Switch(follow,{follow=it})}
+  if(markers.isNotEmpty())LazyRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){items(markers,key={it.getString("id")}){m->val ms=(m.getDouble("startSeconds")*1000).toInt();val end=if(m.isNull("endSeconds"))null else (m.getDouble("endSeconds")*1000).toInt();OutlinedButton(enabled=canSeek,onClick={seek(ms)},contentPadding=PaddingValues(horizontal=8.dp,vertical=3.dp)){Text(m.getString("label")+" · "+TimelineMath.clock(ms)+(end?.let{" – "+TimelineMath.clock(it)}?:""),fontSize=10.sp)}}}
   if(error.isNotEmpty())Text(error,color=c.error,fontSize=11.sp)
   LazyColumn(state=list,modifier=Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)){
    items(model.lines,key={it.index}){line->

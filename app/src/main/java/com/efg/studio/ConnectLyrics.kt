@@ -18,6 +18,13 @@ object ConnectLyrics {
  fun lines(text:String):List<Line>{var section="Letra livre";var number=0
   return text.split('\n').mapIndexedNotNull{i,raw->val t=raw.trim();when{heading.matches(t)->{section=t.substring(1,t.length-1);Line(i,0,raw,section,true)};t.isEmpty()->null;else->Line(i,++number,raw,section)}}}
  fun canonical(text:String):String=text.split('\n').joinToString("\n"){val t=it.trim();if(t.startsWith("{")&&t.endsWith("}")&&t.length>2)"["+t.substring(1,t.length-1)+"]"else it}
+ fun importMarked(raw:String):Pair<String,String>{
+  val out=ArrayList<String>();var title="";var seq=0
+  val kinds=mapOf("verso" to "Verso","refrão" to "Refrão","refrao" to "Refrão","intro" to "Intro","pré-refrão" to "Pré-refrão","pre-refrão" to "Pré-refrão","pre-refrao" to "Pré-refrão","ponte" to "Ponte","outro" to "Outro","final" to "Outro")
+  for(line in raw.replace("\r\n","\n").replace("\r","\n").split('\n')){val t=line.trim();if(t.length>2&&t.first()=='\\'&&t.last()=='\\'&&!t.substring(1,t.length-1).contains('\\')){val next=t.substring(1,t.length-1).trim();require(title.isEmpty()||title==next){"Informe somente um tema"};title=next;continue}
+   if(t.startsWith("{")&&t.endsWith("}")){val name=t.substring(1,t.length-1).trim();val match=Regex("^(.+?)(?:\\s+(\\d+))?$").matchEntire(name)?:error("Estrutura inválida");val kind=kinds[match.groupValues[1].lowercase()]?:error("Estrutura desconhecida: "+name);val label=if(kind=="Verso"){val n=match.groupValues[2].takeIf{it.isNotEmpty()}?.toIntOrNull()?:seq+1;require(n in 1..999);seq=maxOf(seq,n);"Verso "+n}else kind;out.add("["+label+"]")}else out.add(line)
+  };val text=out.joinToString("\n").trim('\n');require(lines(text).any{!it.header}&&text.length<=100000&&title.length<=200);return text to title
+ }
  private fun time(o:JSONObject,k:String,d:Double,allowEnd:Boolean=false):Int {val v=o.getDouble(k);require(v.isFinite()&&v>=0&&(if(allowEnd)v<=d else v<d)){"Horário inválido: "+k};return (v*1000).roundToInt()}
  private fun end(o:JSONObject,d:Double,start:Int):Int?=if(o.isNull("endSeconds"))null else time(o,"endSeconds",d,true).also{require(it>start)}
  private fun array(o:JSONObject,k:String,max:Int=100000):List<JSONObject>{if(o.isNull(k))return emptyList();val a=o.getJSONArray(k);require(a.length()<=max);return (0 until a.length()).map{a.getJSONObject(it)}}
