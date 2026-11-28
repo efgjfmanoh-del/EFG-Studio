@@ -206,6 +206,14 @@ object StudioTimelineInk {
   }
  }
 }
+@Composable fun StudioAddTrack(enabled:Boolean,onClick:()->Unit){
+ val c=MaterialTheme.colorScheme
+ Box(Modifier.size(48.dp).clickable(enabled=enabled,role=Role.Button,onClick=onClick).semantics{contentDescription="Adicionar pista"},contentAlignment=Alignment.Center){
+  Box(Modifier.size(32.dp).background(c.surface,RoundedCornerShape(8.dp)).border(1.dp,c.outline,RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center){
+   Canvas(Modifier.size(16.dp)){val ink=if(enabled)c.primary else c.onSurfaceVariant.copy(alpha=.4f);drawLine(ink,Offset(size.width*.15f,size.height*.5f),Offset(size.width*.85f,size.height*.5f),2.dp.toPx(),androidx.compose.ui.graphics.StrokeCap.Round);drawLine(ink,Offset(size.width*.5f,size.height*.15f),Offset(size.width*.5f,size.height*.85f),2.dp.toPx(),androidx.compose.ui.graphics.StrokeCap.Round)}
+  }
+ }
+}
 @Composable fun StudioTrackHeader(index:Int,name:String,kind:String,tint:Color,selected:Boolean,muted:Boolean,solo:Boolean,enabled:Boolean,onSelect:()->Unit,onMute:()->Unit,onSolo:()->Unit,canImport:Boolean,onImport:()->Unit,onRename:()->Unit,onMix:()->Unit,onFx:()->Unit,onEdit:()->Unit,canEdit:Boolean){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(7.dp)
@@ -220,7 +228,7 @@ object StudioTimelineInk {
    }else for(i in 0..4){val h=size.height*listOf(.35f,.65f,1f,.65f,.35f)[i];val x=size.width*(i+.5f)/5;drawLine(tint,Offset(x,(size.height-h)/2),Offset(x,(size.height+h)/2),1.6.dp.toPx(),androidx.compose.ui.graphics.StrokeCap.Round)}
   }
   Spacer(Modifier.width(3.dp))
-  Column(Modifier.weight(1f)){
+  Column(Modifier.weight(1f).fillMaxHeight(),verticalArrangement=Arrangement.Center){
    Row(verticalAlignment=Alignment.CenterVertically){
     Column(Modifier.weight(1f).clickable(onClick=onSelect)){
      Text(String.format(java.util.Locale.ROOT,"%02d",index),fontSize=9.sp,color=tint,fontWeight=FontWeight.Bold)
@@ -237,9 +245,10 @@ object StudioTimelineInk {
      }
     }
    }
+   Spacer(Modifier.height(4.dp))
    Row(horizontalArrangement=Arrangement.spacedBy(3.dp)){
     listOf(Triple("M",muted,onMute),Triple("S",solo,onSolo)).forEach{(label,on,action)->
-     Box(Modifier.weight(1f).height(25.dp).background(if(on)tint.copy(alpha=.45f)else c.background, RoundedCornerShape(5.dp)).border(1.dp,c.outline,RoundedCornerShape(5.dp)).clickable(enabled=enabled,onClick=action).semantics{contentDescription=if(label=="M")"Mute $name" else "Solo $name";stateDescription=if(on)"Ativo" else "Desligado"},contentAlignment=Alignment.Center){Text(label,fontSize=11.sp,color=c.onSurface)}
+     Box(Modifier.weight(1f).height(32.dp).background(if(on)tint.copy(alpha=.45f)else c.background, RoundedCornerShape(5.dp)).border(1.dp,c.outline,RoundedCornerShape(5.dp)).clickable(enabled=enabled,onClick=action).semantics{contentDescription=if(label=="M")"Mute $name" else "Solo $name";stateDescription=if(on)"Ativo" else "Desligado"},contentAlignment=Alignment.Center){Text(label,fontSize=11.sp,color=c.onSurface)}
     }
    }
   }

@@ -594,7 +594,7 @@ class MainActivity:ComponentActivity(){
          val wave=waveforms[l.file]
          val col=Color(laneColor(l));val fg=StudioTimelineInk.text
          if(clipSelected==l.id&&l.frames>0){ClipActions(Modifier.fillMaxWidth(),l.name,col,idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,snapFrame(cursor*48))!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{normalizeClip(l)},{controlLane=l.id;clipControl="Ganho do clipe";editValue=l.clipGainDb},{controlLane=l.id;clipControl="Deslocamento";editValue=l.start/48f},{fadeLane=l.id;fadeInMs=l.envelope.inFrames/48f;fadeOutMs=l.envelope.outFrames/48f},{noiseLane=l.id;noiseStrength=.65f},{clipSelected=""})}
-         Box(Modifier.fillMaxWidth().height(66.dp)){
+         Box(Modifier.fillMaxWidth().height(StudioLayoutPolicy.trackHeight(androidx.compose.ui.platform.LocalDensity.current.fontScale).dp)){
          Row(Modifier.fillMaxWidth().fillMaxHeight().background(StudioTimelineInk.background,RoundedCornerShape(8.dp)),verticalAlignment=Alignment.CenterVertically){
           StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()},{fx=l.id;fxFrom="Estúdio";page="FX"},{selected=l.id;clipSelected=l.id;save()},l.frames>0)
           val liveLane by rememberUpdatedState(l)
@@ -645,20 +645,20 @@ class MainActivity:ComponentActivity(){
          }
          }
         }
-        OutlinedButton(onClick={trackGroup=null;addDialog=true},enabled=idle&&lanes.size<32,modifier=Modifier.fillMaxWidth()){Text("+ Adicionar pista")}
-        Spacer(Modifier.fillMaxWidth().height(8.dp))
+        Spacer(Modifier.fillMaxWidth().height(4.dp))
          }
-         Box(Modifier.fillMaxWidth().height(18.dp).padding(start=104.dp)){
-          TimelineScrubArea(cursor,window,visible,seekEnabled,Modifier.fillMaxSize()){v->clipSelected="";seekTo(v)}
+         Row(Modifier.fillMaxWidth().height(48.dp),verticalAlignment=Alignment.CenterVertically){
+          Box(Modifier.width(104.dp).fillMaxHeight(),contentAlignment=Alignment.CenterStart){StudioAddTrack(idle&&lanes.size<32){trackGroup=null;addDialog=true}}
+          TimelineScrubArea(cursor,window,visible,seekEnabled,Modifier.weight(1f).fillMaxHeight()){v->clipSelected="";seekTo(v)}
          }
         }
-        GlobalPlayhead(Modifier.matchParentSize(),104.dp,anchor)
+        GlobalPlayhead(Modifier.matchParentSize().padding(bottom=48.dp),104.dp,anchor)
        }
        if(mixOpen&&active!=null&&!rackDock){
         val l=active
         MixerStrip(index=lanes.indexOf(l)+1,name=l.name,color=Color(laneColor(l)),gain=l.gain,pan=l.pan,muted=l.muted,solo=l.solo,selected=true,enabled=canMix,fxCount=slots(l).size,route=rack.assigned(l.id),channels=rack.channels,onRoute={assignLane(l,it)},onChannelFx={rackSelected=rack.assigned(l.id);fx=MixRack.id(rackSelected);fxFrom="Estúdio";page="FX"},onSelect={},onGain={v->change(l.id){it.copy(gain=v)}},onPan={v->change(l.id){it.copy(pan=v)}},onMute={change(l.id){it.copy(muted=!it.muted)}},onSolo={change(l.id){it.copy(solo=!it.solo)}},onFx={fx=l.id;fxFrom="Estúdio";page="FX"},position=l.start/48f,maxPosition=maxOf(1f,(Wav.MAX_FRAMES-length(l))/48f),positionEnabled=idle&&l.frames>0,onPosition={v->change(l.id){it.copy(start=v.toInt()*48)}})
        }
-       Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface,RoundedCornerShape(8.dp)),verticalAlignment=Alignment.CenterVertically){
+       if(rackDock)Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface,RoundedCornerShape(8.dp)),verticalAlignment=Alignment.CenterVertically){
         TextButton(onClick={rackDock=!rackDock;if(rackDock){mixOpen=false;rackSelected=active?.let{rack.assigned(it.id)}?:0}},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp)){MixerMark();Spacer(Modifier.width(6.dp));Text(if(rackDock)"Mix / Roteamento  ▾" else "Mix / Roteamento  ▸",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
         TextButton(onClick={page="Mix"},contentPadding=PaddingValues(horizontal=4.dp)){Text("Expandir",fontSize=11.sp)}
        }
