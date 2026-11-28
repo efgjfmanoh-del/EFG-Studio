@@ -460,7 +460,8 @@ class MainActivity:ComponentActivity(){
              FxKnob("Mix",s.mix*100f,0f..100f,"%",canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(mix=v/100f)}}
             }
            }
-           Inserts.Kind.DYNAMIC_EQ,Inserts.Kind.MULTIBAND,Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS,Inserts.Kind.DEESSER,Inserts.Kind.GATE,Inserts.Kind.SATURATOR,Inserts.Kind.LIMITER,Inserts.Kind.WIDTH->SuitePanel(s,canMix,if(analyzing)reductions[s.id] else null){f->editSlot(lane.id,s.id,f)}
+           Inserts.Kind.GATE->NoiseGatePanel(s,canMix,if(analyzing)reductions[s.id] else null,if(analyzing)preLevel else null,if(analyzing)postLevel else null){f->editSlot(lane.id,s.id,f)}
+           Inserts.Kind.DYNAMIC_EQ,Inserts.Kind.MULTIBAND,Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS,Inserts.Kind.DEESSER,Inserts.Kind.SATURATOR,Inserts.Kind.LIMITER,Inserts.Kind.WIDTH->SuitePanel(s,canMix,if(analyzing)reductions[s.id] else null){f->editSlot(lane.id,s.id,f)}
            Inserts.Kind.DRIVE->FxSlider("Drive",s.a,0f..1f,"",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
           }
          }}}
@@ -553,7 +554,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.2 STUDIO REFINED · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.5 NOISE GATE · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){TextButton(onClick={monitor=!monitor;live?.snapshot=liveSnapshot()}){Text(if(monitor)"Monitor ON" else "Monitor OFF",fontSize=11.sp)};Spacer(Modifier.weight(1f));Text(if(recording&&monitor&&!monitoring)"Use fones com fio/USB" else if(recording&&monitoring)"Monitor ativo" else "Offline",fontSize=10.sp,maxLines=2)}

@@ -4,7 +4,7 @@ import kotlin.math.*
 
 /** Per-channel insert chain. Each instance owns its filter and envelope history. */
 object Inserts {
- enum class Kind(val label:String,val category:String){FILTER("EFG Filter","Equalizadores"),EQ("EFG EQ · 3 bandas","Equalizadores"),PARAMETRIC("EFG EQ · Paramétrico","Equalizadores"),MULTI_EQ("EFG EQ Professional","Equalizadores"),COMP("EFG Compressor","Compressores"),DRIVE("EFG Drive","Saturação"),DYNAMIC_EQ("EFG EQ Dynamic","Equalizadores"),MULTIBAND("EFG Multiband Compressor","Compressores"),REVERB("EFG Reverb","Ambiência"),DELAY("EFG Delay","Ambiência"),CHORUS("EFG Chorus","Modulação"),DEESSER("EFG De-Esser","Limpeza de áudio"),GATE("EFG Gate","Limpeza de áudio"),SATURATOR("EFG Saturator","Saturação"),LIMITER("EFG Limiter","Limitação e estéreo"),WIDTH("EFG Stereo Width","Limitação e estéreo")}
+ enum class Kind(val label:String,val category:String){FILTER("EFG Filter","Equalizadores"),EQ("EFG EQ · 3 bandas","Equalizadores"),PARAMETRIC("EFG EQ · Paramétrico","Equalizadores"),MULTI_EQ("EFG EQ Professional","Equalizadores"),COMP("EFG Compressor","Compressores"),DRIVE("EFG Drive","Saturação"),DYNAMIC_EQ("EFG EQ Dynamic","Equalizadores"),MULTIBAND("EFG Multiband Compressor","Compressores"),REVERB("EFG Reverb","Ambiência"),DELAY("EFG Delay","Ambiência"),CHORUS("EFG Chorus","Modulação"),DEESSER("EFG De-Esser","Limpeza de áudio"),GATE("EFG Noise Gate","Limpeza de áudio"),SATURATOR("EFG Saturator","Saturação"),LIMITER("EFG Limiter","Limitação e estéreo"),WIDTH("EFG Stereo Width","Limitação e estéreo")}
  data class Slot(val id:String,val kind:Kind,val enabled:Boolean=true,val a:Float=0f,val b:Float=0f,val c:Float=0f,val attack:Float=5f,val release:Float=100f,val mix:Float=1f,val bands:List<MultiEq.Band> = emptyList(),val extra:Float=0f,val extra2:Float=0f)
  fun legacy(hp:Boolean,drive:Float):List<Slot> = buildList{
   if(hp)add(Slot("legacy-filter",Kind.FILTER,a=80f))
@@ -20,7 +20,7 @@ object Inserts {
   Kind.DYNAMIC_EQ->Slot(id,kind,a=3000f,b=-24f,c=2f,extra=9f)
   Kind.DEESSER->Slot(id,kind,a=6500f,b=-24f,extra=9f,attack=2f,release=60f)
   Kind.MULTIBAND->Slot(id,kind,a=-18f,b=3f,extra=250f,extra2=3000f)
-  Kind.GATE->Slot(id,kind,a=-45f,b=60f,c=40f)
+  Kind.GATE->Slot(id,kind,a=-48f,b=18f,c=90f,attack=2f,release=180f,extra=5f)
   Kind.LIMITER->Slot(id,kind,a=-1f,b=0f,release=80f)
   Kind.DELAY->Slot(id,kind,a=250f,b=.35f,c=1f,extra=.3f,mix=.25f)
   Kind.REVERB->Slot(id,kind,a=.7f,b=1.8f,c=.4f,mix=.22f)

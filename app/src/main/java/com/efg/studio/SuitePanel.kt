@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.sp
   Inserts.Kind.DYNAMIC_EQ->listOf(a("Freq",20f..18000f,"Hz"),b("Threshold",-60f..0f,"dB"),c("Q",.1f..12f,""),extra("Range",0f..18f,"dB"),attack,release,mix)
   Inserts.Kind.DEESSER->listOf(a("Freq",2000f..12000f,"Hz"),b("Threshold",-60f..0f,"dB"),extra("Range",0f..18f,"dB"),attack,release,mix)
   Inserts.Kind.MULTIBAND->listOf(a("Threshold",-48f..0f,"dB"),b("Ratio",1f..20f,":1"),c("Makeup",-6f..12f,"dB"),extra("Low X",100f..500f,"Hz"),K("High X",s.extra2,1500f..8000f,"Hz"){s.copy(extra2=it)},attack,release,mix)
-  Inserts.Kind.GATE->listOf(a("Threshold",-80f..-10f,"dB"),b("Range",0f..80f,"dB"),c("Hold",0f..300f,"ms"),attack,release,mix)
+  Inserts.Kind.GATE->emptyList()
   Inserts.Kind.LIMITER->listOf(a("Ceiling",-12f..-.1f,"dBFS"),b("Input",0f..18f,"dB"),release)
   Inserts.Kind.REVERB->listOf(a("Room",.1f..1f,""),b("Decay",.1f..5f,"s"),c("Damping",0f.. .95f,""),mix)
   Inserts.Kind.DELAY->listOf(a("Time",10f..2000f,"ms"),b("Feedback",0f.. .8f,""),extra("Damping",0f.. .95f,""),mix)

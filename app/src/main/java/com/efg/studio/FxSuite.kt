@@ -14,7 +14,7 @@ object FxSuite {
   private val z1=DoubleArray(2);private val z2=DoubleArray(2)
   private val damp=FloatArray(2)
   private val gains=FloatArray(3){1f}
-  private var env=1f;private var hold=0
+  private var env=1f;private var hold=0;private var gateOpen=false
   var reduction=0f;private set
   private fun idx(n:Int)=(pos-n+size)%size
   private fun read(a:FloatArray,delay:Float):Float{val d=delay.coerceIn(1f,(size-2).toFloat());val i=d.toInt();val f=d-i;return a[idx(i)]*(1-f)+a[idx(i+1)]*f}
@@ -42,9 +42,15 @@ object FxSuite {
     Inserts.Kind.GATE->{
      val threshold=db(s.a.coerceIn(-80f,-10f))*32768f;val floor=db(-s.b.coerceIn(0f,80f))
      val holdFrames=(s.c.coerceIn(0f,300f)*48).toInt()
-     for(i in 0 until n){if(max(abs(l[i]),abs(r[i]))>=threshold)hold=holdFrames else if(hold>0)hold--
-      val t=if(hold>0||max(abs(l[i]),abs(r[i]))>=threshold)1f else floor
-      val coef=if(t>env)attack else release;env=coef*env+(1-coef)*t;val g=1-wet+wet*env;l[i]*=g;r[i]*=g}
+     val closeThreshold=threshold*db(-s.extra.coerceIn(0f,12f))
+     for(i in 0 until n){
+      val peak=max(abs(l[i]),abs(r[i]))
+      if(peak>=threshold||(gateOpen&&peak>=closeThreshold)){gateOpen=true;hold=holdFrames}
+      else if(hold>0)hold-- else gateOpen=false
+      val t=if(gateOpen)1f else floor
+      val coef=if(t>env)attack else release;env=coef*env+(1-coef)*t
+      val g=1-wet+wet*env;l[i]*=g;r[i]*=g
+     }
     }
     Inserts.Kind.LIMITER->{
      val ceil=db(s.a.coerceIn(-12f,-.1f))*32767f;val input=db(s.b.coerceIn(0f,18f))
@@ -99,7 +105,7 @@ object FxSuite {
     }
     else->Unit
    }
-   reduction=(-20f*log10(env.coerceAtLeast(.000001f))).coerceAtLeast(0f)
+   reduction=(-20f*log10((if(kind==Inserts.Kind.GATE)1-wet+wet*env else env).coerceAtLeast(.000001f))).coerceAtLeast(0f)
   }
  }
 }

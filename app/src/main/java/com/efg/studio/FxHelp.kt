@@ -28,6 +28,7 @@ object FxHelp {
   "Damping"->"Amortecimento das altas frequências nas repetições."
   "Time"->"Intervalo entre repetições, em milissegundos."
   "Feedback"->"Quantidade de sinal realimentada; maior valor produz mais repetições."
+  "Hysteresis"->"Diferença entre limiar de abertura e fechamento; evita abrir e fechar repetidamente perto do limite."
   "Hold"->"Tempo mínimo em que o gate permanece aberto."
   "Depth"->"Profundidade da modulação do atraso no chorus."
   "Rate"->"Velocidade da modulação em Hertz."
