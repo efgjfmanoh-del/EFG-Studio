@@ -591,7 +591,7 @@ class MainActivity:ComponentActivity(){
          if(clipSelected==l.id&&l.frames>0){ClipActions(Modifier.fillMaxWidth(),idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,snapFrame(cursor*48))!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{normalizeClip(l)},{controlLane=l.id;clipControl="Ganho do clipe";editValue=l.clipGainDb},{controlLane=l.id;clipControl="Deslocamento";editValue=l.start/48f},{fadeLane=l.id;fadeInMs=l.envelope.inFrames/48f;fadeOutMs=l.envelope.outFrames/48f},{noiseLane=l.id;noiseStrength=.65f},{clipSelected=""})}
          Box(Modifier.fillMaxWidth().height(66.dp)){
          Row(Modifier.fillMaxWidth().fillMaxHeight().background(StudioTimelineInk.background,RoundedCornerShape(8.dp)),verticalAlignment=Alignment.CenterVertically){
-          StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()})
+          StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()},{fx=l.id;fxFrom="Estúdio";page="FX"},{selected=l.id;clipSelected=l.id;save()},l.frames>0)
           val liveLane by rememberUpdatedState(l)
           Canvas(Modifier.weight(1f).fillMaxHeight().padding(start=3.dp,end=2.dp,top=4.dp,bottom=4.dp).pointerInput(l.id,seekEnabled){
            detectTapGestures{p->val cur=liveLane;val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);if(cur.frames>0&&TimelineMath.contains(cur.start,length(cur),at)){selected=cur.id;clipSelected=cur.id;save()}else{clipSelected="";if(seekEnabled)seekTo(at)}}
@@ -654,13 +654,13 @@ class MainActivity:ComponentActivity(){
         MixerStrip(index=lanes.indexOf(l)+1,name=l.name,color=Color(laneColor(l)),gain=l.gain,pan=l.pan,muted=l.muted,solo=l.solo,selected=true,enabled=canMix,fxCount=slots(l).size,route=rack.assigned(l.id),channels=rack.channels,onRoute={assignLane(l,it)},onChannelFx={rackSelected=rack.assigned(l.id);fx=MixRack.id(rackSelected);fxFrom="Estúdio";page="FX"},onSelect={},onGain={v->change(l.id){it.copy(gain=v)}},onPan={v->change(l.id){it.copy(pan=v)}},onMute={change(l.id){it.copy(muted=!it.muted)}},onSolo={change(l.id){it.copy(solo=!it.solo)}},onFx={fx=l.id;fxFrom="Estúdio";page="FX"},position=l.start/48f,maxPosition=maxOf(1f,(Wav.MAX_FRAMES-length(l))/48f),positionEnabled=idle&&l.frames>0,onPosition={v->change(l.id){it.copy(start=v.toInt()*48)}})
        }
        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface,RoundedCornerShape(8.dp)),verticalAlignment=Alignment.CenterVertically){
-        TextButton(onClick={rackDock=!rackDock;if(rackDock){mixOpen=false;rackSelected=active?.let{rack.assigned(it.id)}?:0}},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp)){MixerMark();Spacer(Modifier.width(6.dp));Text(if(rackDock)"Mix / Roteamento  ▾" else "Mix / Roteamento  ▴",fontSize=12.sp)}
+        TextButton(onClick={rackDock=!rackDock;if(rackDock){mixOpen=false;rackSelected=active?.let{rack.assigned(it.id)}?:0}},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp)){MixerMark();Spacer(Modifier.width(6.dp));Text(if(rackDock)"Mix / Roteamento  ▾" else "Mix / Roteamento  ▸",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
         TextButton(onClick={page="Mix"},contentPadding=PaddingValues(horizontal=4.dp)){Text("Expandir",fontSize=11.sp)}
        }
        if(rackDock){
         MixRackPanel(rack,rackSelected,{rackSelected=it},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1.2f).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(14.dp)).padding(4.dp),{updateRack(it)},{i->fx=MixRack.id(i);fxFrom="Estúdio";page="FX"},compact=true)
        }
-       if(active!=null){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){TextButton(onClick={fx=active.id;fxFrom=page;page="FX"}){Text("FX")};TextButton(onClick={rename=active.id;title=active.name},enabled=idle){Text("Nome")};TextButton(onClick={target=active.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},enabled=idle&&active.frames==0){Text("Importar")};TextButton(onClick={clipSelected=active.id},enabled=active.frames>0){Text("Editar")}}}
+
       }
       "Projetos"->{ProjectLibraryPanel(projects.toList(),projectId,idle,playing,cursor,{projectTitle="";projectDialog=true},{id->switchProject(id);zoom=1f;page="Estúdio"},{id->listenProject(id)},{pauseTransport()},{organizeEntry=it},{id->projects.firstOrNull{it.id==id}?.let{updateLibraryEntry(it.copy(favorite=!it.favorite))}},Modifier.weight(1f))}
       "Mix"->{
@@ -837,29 +837,15 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.19 RHYTHM SHORTCUTS · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.20 STUDIO DOCK · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      if(page!="Projetos"){
-     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-      OutlinedButton(onClick={toggleMonitor()},enabled=!busy&&!playing,contentPadding=PaddingValues(horizontal=8.dp)){Text(if(monitorOnly||recording&&monitor)"■ Monitor" else "🎧 Monitor",fontSize=12.sp)}
-      FilterChip(selected=monitorDry,onClick={monitorDry=true;live?.snapshot=liveSnapshot()},label={Text("Limpo",fontSize=11.sp)},enabled=!busy)
-      FilterChip(selected=!monitorDry,onClick={monitorDry=false;live?.snapshot=liveSnapshot()},label={Text("FX",fontSize=11.sp)},enabled=!busy)
-      Spacer(Modifier.weight(1f))
-      Text(if(monitoring)"Ativo" else if(monitorOnly||recording&&monitor)"Aguardando fones" else "Off",fontSize=10.sp,maxLines=2,color=if(monitoring)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-     }
-     if(monitorOnly)Text("Teste sem gravação · "+(lanes.firstOrNull{it.id==monitorLane}?.name?:"Pista")+" · use fones com fio/USB",fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-     if((recording&&monitor)||monitorOnly)Text(if(monitorDry)"Limpo: microfone direto, nível de segurança −12 dB." else "FX: pista → canal vinculado → Master.",fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-     if(playing||recording||monitorOnly){LinearProgressIndicator(progress={outputLevel.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth());if(recording||monitorOnly)LinearProgressIndicator(progress={inputLevel.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth(),color=Color(0xFFE15C68));Text("XRuns saída: "+(if(dropouts<0)"indisponível" else dropouts.toString()),fontSize=10.sp)}
-     if(!dismissedStatus&&(busy||status.startsWith("Erro")||status.startsWith("Áudio:")))StudioNotice(status,busy){dismissedStatus=true}
-     Row(Modifier.fillMaxWidth().padding(vertical=4.dp).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(10.dp)).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(10.dp)),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){
-      IconButton(onClick={page="Estúdio";mixOpen=!mixOpen;if(mixOpen)rackDock=false}){Box(Modifier.background(if(mixOpen)MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,RoundedCornerShape(8.dp)).padding(8.dp)){MixerMark()}}
-      StudioIconButton("rewind","Voltar ao início",!busy&&!recording&&!monitorOnly){seekTo(0)}
-      Button(onClick={if(!recording)requestRecord()},enabled=!busy&&!recording,contentPadding=PaddingValues(horizontal=12.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB83A49),contentColor=Color.White)){Text("● REC")}
-      StudioIconButton("stop","Parar e voltar ao início",!busy&&(playing||recording||monitorOnly)){stopTransport()}
-      StudioIconButton("play","Reproduzir",idle&&audio().isNotEmpty()){preview()}
-      StudioIconButton("pause","Pausar na posição atual",playing&&!busy){pauseTransport()}
-     }
+      if(!dismissedStatus&&(busy||status.startsWith("Erro")||status.startsWith("Áudio:")))StudioNotice(status,busy){dismissedStatus=true}
+      StudioMonitorDock(monitorOnly||recording&&monitor,monitoring,monitorDry,!busy&&!playing,!busy,playing||recording||monitorOnly,recording||monitorOnly,outputLevel,inputLevel,dropouts,{toggleMonitor()},{dry->monitorDry=dry;live?.snapshot=liveSnapshot()})
+      StudioTransportDock(page=="Estúdio"&&rackDock,!busy&&!recording&&!monitorOnly,!busy&&!recording,!busy&&(playing||recording||monitorOnly),idle&&audio().isNotEmpty(),playing&&!busy,recording,
+       {if(page=="Estúdio"){rackDock=!rackDock}else{page="Estúdio";rackDock=true};if(rackDock){mixOpen=false;rackSelected=active?.let{rack.assigned(it.id)}?:0}},
+       {seekTo(0)},{requestRecord()},{stopTransport()},{preview()},{pauseTransport()})
      }else if(!dismissedStatus&&status.startsWith("Erro"))StudioNotice(status,false){dismissedStatus=true}
     }
     if(intro){Surface(Modifier.fillMaxSize().clickable{intro=false},color=MaterialTheme.colorScheme.background){Box(contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){WaveMark(Modifier.size(70.dp));Text("EFG Studio",fontSize=32.sp,fontWeight=FontWeight.Bold);Box(Modifier.width(220.dp).height(3.dp).background(MaterialTheme.colorScheme.outline)){Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(MaterialTheme.colorScheme.primary))};Text("RECORD · MIX · MASTER")}}}}

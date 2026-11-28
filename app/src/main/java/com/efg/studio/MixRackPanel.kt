@@ -45,7 +45,7 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
   for((i,v) in listOf(m?.peakL?:0f,m?.peakR?:0f).withIndex()){
    val d=if(v<=0f)-60f else (20*log10(v)).coerceIn(-60f,0f);val h=size.height*(d+60)/60
    val w=size.width*.39f;val x=i*size.width*.55f
-   drawRect(c.background,Offset(x,0f),Size(w,size.height));drawRect(if(v>=1f)c.error else c.primary,Offset(x,size.height-h),Size(w,h))
+   drawRoundRect(Color(0xFF20252A),Offset(x,0f),Size(w,size.height),androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()));if(h>0f)drawRoundRect(if(v>=1f)c.error else c.primary,Offset(x,size.height-h),Size(w,h),androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
   }
  }
 }
@@ -59,7 +59,7 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
  val scroll=rememberScrollState()
  val stripWidth=if(compact)72.dp else 78.dp
  val gap=4.dp
- val faderHeight=if(compact)48.dp else 108.dp
+ val faderHeight=if(compact)64.dp else 108.dp
  val colors=listOf(0L,0xFF33D69BL,0xFFF06A70L,0xFFE9B62FL,0xFF4FB0D8L,0xFFB49DF8L)
  fun edit(i:Int,f:(MixRack.Channel)->MixRack.Channel)=change(state.edit(i,f))
  fun route(to:Int,sc:Boolean){try{change(state.connect(selected,to,sc))}catch(e:IllegalArgumentException){routeError=e.message?:"Rota inválida"}}
@@ -75,7 +75,7 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
    Row(verticalAlignment=Alignment.CenterVertically){RackMeter(met,height=faderHeight);RackFader(b.gain,enabled,{v->edit(i){it.copy(gain=v)}},height=faderHeight)}
    Text("GR "+(met?.let{String.format(java.util.Locale.ROOT,"%.1f",it.gr)}?:"—"),fontSize=9.sp,color=c.onSurfaceVariant)
    Row{listOf("M","S").forEach{label->val active=if(label=="M")b.mute else b.solo;Box(Modifier.weight(1f).height(if(compact)26.dp else 32.dp).padding(1.dp).background(if(active)c.primary.copy(alpha=.35f)else c.background,RoundedCornerShape(4.dp)).clickable(enabled=enabled&&(label=="M"||i!=0)){edit(i){if(label=="M")it.copy(mute=!it.mute)else it.copy(solo=!it.solo)}},contentAlignment=Alignment.Center){Text(label,fontSize=11.sp)}}}
-   Box(Modifier.fillMaxWidth().height(if(compact)24.dp else 30.dp).clickable{select(i);fx(i)},contentAlignment=Alignment.Center){Text(if(b.inserts.isEmpty())"+ FX" else "FX "+b.inserts.size,fontSize=10.sp,color=c.primary)}
+   Box(Modifier.fillMaxWidth().height(if(compact)24.dp else 30.dp).clickable{select(i);fx(i)},contentAlignment=Alignment.Center){Text(if(b.inserts.isEmpty())"+ Plugin" else "FX "+b.inserts.size+"  +",fontSize=10.sp,color=c.primary,maxLines=1)}
    Box{
     Box(Modifier.fillMaxWidth().height(if(compact)28.dp else 36.dp).clickable(enabled=enabled&&selected!=0&&i!=selected){routeTarget=i}.semantics{contentDescription=if(i==selected)"Origem selecionada" else "Conectar a "+b.name},contentAlignment=Alignment.Center){Text(if(i==selected)"↓" else "↑",fontSize=24.sp,color=if(i==selected||send)c.primary else if(side)Color(0xFFB49DF8)else c.onSurfaceVariant)}
     DropdownMenu(routeTarget==i,{routeTarget=-1}){
@@ -98,7 +98,7 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
     val a=pos(selected);val b=pos(to)
     if(selected>0&&a<step||to>0&&b<step||a>size.width||b>size.width)return
     val p=Path();p.moveTo(a,0f);p.cubicTo(a,size.height,b,size.height,b,0f)
-    val ink=if(side)Color(0xFFB49DF8)else c.primary
+    val ink=if(side)Color(0xFFB49DF8)else Color(0xFF33D69B)
     drawPath(p,ink,style=Stroke(1.6.dp.toPx(),pathEffect=if(side)PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(),3.dp.toPx()))else null))
     drawCircle(ink,2.8.dp.toPx(),Offset(a,1f));drawCircle(ink,2.8.dp.toPx(),Offset(b,1f))
    }

@@ -189,7 +189,7 @@ object StudioTimelineInk {
   }
  }
 }
-@Composable fun StudioTrackHeader(index:Int,name:String,kind:String,tint:Color,selected:Boolean,muted:Boolean,solo:Boolean,enabled:Boolean,onSelect:()->Unit,onMute:()->Unit,onSolo:()->Unit,canImport:Boolean,onImport:()->Unit,onRename:()->Unit,onMix:()->Unit){
+@Composable fun StudioTrackHeader(index:Int,name:String,kind:String,tint:Color,selected:Boolean,muted:Boolean,solo:Boolean,enabled:Boolean,onSelect:()->Unit,onMute:()->Unit,onSolo:()->Unit,canImport:Boolean,onImport:()->Unit,onRename:()->Unit,onMix:()->Unit,onFx:()->Unit,onEdit:()->Unit,canEdit:Boolean){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(7.dp)
  Row(Modifier.width(104.dp).fillMaxHeight().background(c.surface,shape).border(1.dp,if(selected)tint else c.outline,shape).padding(3.dp),verticalAlignment=Alignment.CenterVertically){
@@ -215,6 +215,8 @@ object StudioTimelineInk {
       DropdownMenuItem(text={Text("Importar áudio")},enabled=canImport,onClick={open=false;onImport()})
       DropdownMenuItem(text={Text("Renomear")},enabled=enabled,onClick={open=false;onRename()})
       DropdownMenuItem(text={Text("Mix da pista")},onClick={open=false;onMix()})
+      DropdownMenuItem(text={Text("Plugins da pista")},onClick={open=false;onFx()})
+      DropdownMenuItem(text={Text("Editar clipe")},enabled=canEdit,onClick={open=false;onEdit()})
      }
     }
    }
