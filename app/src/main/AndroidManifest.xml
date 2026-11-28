@@ -7,6 +7,8 @@
  <provider android:name="androidx.core.content.FileProvider" android:authorities="com.efg.studio.updates" android:exported="false" android:grantUriPermissions="true">
  <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths"/>
  </provider>
+ <receiver android:name=".ConnectReceiptReceiver" android:exported="false"/>
+ <provider android:name="androidx.core.content.FileProvider" android:authorities="com.efg.studio.connect" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/connect_paths"/></provider>
  <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait" android:launchMode="singleTop">
  <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
  <intent-filter><action android:name="com.efg.connect.action.IMPORT_PROJECT"/><category android:name="android.intent.category.DEFAULT"/><data android:scheme="content" android:mimeType="application/vnd.efg.music-project+zip"/></intent-filter>

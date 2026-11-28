@@ -47,8 +47,7 @@ object ConnectLyrics {
   for(k in listOf("vocalLines","lineStarts"))for(q in array(o,k))if(q.getInt("line")==index)q.put("text",value)
   val words=JSONArray();for(q in array(o,"wordTimings")){if(q.getInt("line")!=index)words.put(q)else{val i=q.getInt("word");if(before.getOrNull(i)==after.getOrNull(i)&&after.getOrNull(i)!=null){q.put("lineText",value);words.put(q)}}};o.put("wordTimings",words)
   for(k in listOf("markers","blockPlacements"))for(q in array(o,k)){val r=q.optJSONObject("lyricRange")?:continue;val a=r.optInt("firstLine",-1);val b=r.optInt("lastLine",-1);if(a>=0&&b<rows.size&&index in a..b&&r.optString("text")==text.split('\n').subList(a,b+1).joinToString("\n"))r.put("text",rows.subList(a,b+1).joinToString("\n"))}
-  // bars are a derived representation, not a source of vocal clocks; remove stale text only.
-  for(q in array(o,"bars",2000))if(q.optString("text").isNotEmpty())q.put("text","")
+  // Preserve the source grid and its original bar text. freeLyrics is authoritative.
   parse(o);return o.toString()
  }
  fun setStart(raw:String,index:Int,ms:Int):String{

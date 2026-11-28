@@ -180,9 +180,39 @@ class MainActivity:ComponentActivity(){
  private fun saveProgress(){saveProjectInfo();save();prefs.edit().putInt(projectKey("cursor"),libraryPreviewCursor?:cursor).apply();refreshProjectSummary(true);saveProjects()}
  private fun switchProject(id:String){if(!idle||id==projectId||projects.none{it.id==id})return;saveProgress();projectId=id;lanes.clear();load();refreshProjectSummary();saveProjects();status="Projeto aberto."}
  private var incomingConnect by mutableStateOf<android.net.Uri?>(null)
+ private var incomingReceipt:android.app.PendingIntent?=null
+ private var returnTransfer by mutableStateOf("")
+ private var returnConfirmed by mutableStateOf(false)
  private var importedConnect by mutableIntStateOf(0)
  private var connectWorking by mutableStateOf<String?>(null)
  private fun updateConnectLyrics(raw:String){val next=JSONObject(raw).getString("freeLyrics");if(prefs.edit().putString(projectKey("connectWorking"),raw).putString(projectKey("lyrics"),next).commit()){connectWorking=raw;lyrics=next}else status="Erro: não foi possível salvar a letra."}
+ private fun returnToLyricLab(){
+  if(!idle)return
+  val raw=connectWorking?:return
+  val name=prefs.getString(projectKey("connectOriginal"),null)?:return
+  if(File(name).name!=name)return
+  val original=File(filesDir,name);val transfer=UUID.randomUUID().toString();val revision=UUID.randomUUID().toString()
+  val title=projects.firstOrNull{it.id==projectId}?.name?:return
+  busy=true;status="Preparando retorno ao LyricLab…"
+  thread{
+   val result=runCatching{
+    val dir=File(cacheDir,"efg-connect");dir.mkdirs();dir.listFiles()?.filter{System.currentTimeMillis()-it.lastModified()>86400000L}?.forEach{it.delete()}
+    require(dir.usableSpace>EfgConnect.MAX_BEAT+EfgConnect.MAX_MANIFEST){"Espaço insuficiente"}
+    val dest=File(dir,transfer+".efgproject")
+    val pkg=ConnectTransport.createReturn(raw,title,original,dest,transfer,revision)
+    require(ConnectTransport.trusted(this,pkg)){"LyricLab compatível não instalado ou assinatura divergente"}
+    val uri=androidx.core.content.FileProvider.getUriForFile(this,"com.efg.studio.connect",dest)
+    android.content.Intent(EfgConnect.ACTION).setPackage(pkg).setDataAndType(uri,EfgConnect.MIME).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION).apply{
+     clipData=android.content.ClipData.newRawUri("EFG Connect",uri);putExtra(ConnectTransport.ACK,ConnectTransport.receipt(this@MainActivity,transfer))
+    }
+   }
+   runOnUiThread{
+    busy=false
+    if(closed)return@runOnUiThread
+    result.onSuccess{i->runCatching{startActivity(i);returnTransfer=transfer;returnConfirmed=false;status="Retorno enviado; aguardando confirmação de importação."}.onFailure{status="Erro: atualize o LyricLab para receber revisões."}}.onFailure{status="Erro: "+it.message}
+   }
+  }
+ }
  private fun trustedConnectUri(uri:android.net.Uri):Boolean=runCatching{
   val authority=uri.authority?:return false
   val provider=packageManager.resolveContentProvider(authority,0)?:return false
@@ -195,7 +225,7 @@ class MainActivity:ComponentActivity(){
  private fun receiveConnect(i:android.content.Intent?){
   if(i?.action==EfgConnect.ACTION){
    val uri=i.data
-   if(uri?.scheme=="content"&&i.type==EfgConnect.MIME&&incomingConnect==null&&trustedConnectUri(uri))incomingConnect=uri
+   if(uri?.scheme=="content"&&i.type==EfgConnect.MIME&&incomingConnect==null&&trustedConnectUri(uri)){incomingConnect=uri;incomingReceipt=ConnectTransport.incomingReceipt(this,i)}
    else status="Erro: transferência EFG Connect inválida ou já aguardando confirmação."
   }
  }
@@ -203,7 +233,7 @@ class MainActivity:ComponentActivity(){
  private val connectPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri?.scheme=="content"&&incomingConnect==null)incomingConnect=uri}
  private fun importConnect(uri:android.net.Uri){
   if(!idle)return
-  incomingConnect=null;saveProgress()
+  val receipt=incomingReceipt;incomingReceipt=null;incomingConnect=null;saveProgress()
   val previous=projectId;val id=UUID.randomUUID().toString();val original=File(filesDir,"connect-"+id+".source");val wav=File(filesDir,"connect-"+id+".wav")
   busy=true;status="Verificando projeto LyricLab…"
   thread{
@@ -232,6 +262,7 @@ class MainActivity:ComponentActivity(){
       .putString(key+"songKey",meta.key).putBoolean(key+"musicalRuler",true).putString(key+"markers",markerJson.toString()).putString(key+"connectManifest",meta.raw).putString(key+"connectWorking",meta.raw).putString(key+"connectTransfer",meta.transferId).putString(key+"connectRevision",meta.revisionId).putString(key+"connectOriginal",original.name).commit()
     if(!ok){wav.delete();original.delete();status="Erro: não foi possível salvar o projeto importado.";return@runOnUiThread}
     projects.add(entry);switchProject(id);importedConnect++;status="Projeto LyricLab importado em nova sessão."
+    if(receipt?.creatorPackage==meta.sourceApp)runCatching{receipt.send()}
    }
   }
  }
@@ -707,6 +738,7 @@ class MainActivity:ComponentActivity(){
  private fun clock(ms:Int)=String.format(java.util.Locale.ROOT,"%02d:%02d",ms/60000,ms/1000%60)
  @Composable private fun Studio(){
   var page by remember{mutableStateOf("Projetos")}
+  LaunchedEffect(returnTransfer){if(returnTransfer.isNotEmpty())while(!returnConfirmed){returnConfirmed=getSharedPreferences("connectReceipts",MODE_PRIVATE).getBoolean(returnTransfer,false);if(!returnConfirmed)delay(1000)}}
   LaunchedEffect(importedConnect){if(importedConnect>0)page="Estúdio"}
   var organizeEntry by remember{mutableStateOf<ProjectLibrary.Entry?>(null)}
   LaunchedEffect(Unit){
@@ -996,7 +1028,7 @@ class MainActivity:ComponentActivity(){
         Text("Letra · "+(projects.firstOrNull{it.id==projectId}?.name?:"Projeto"),fontWeight=FontWeight.Bold,fontSize=17.sp)
         Text("Salvamento local automático · "+lyrics.length+" caracteres",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         val raw=connectWorking
-        if(raw!=null)ConnectLyricEditor(raw,cursor,!recording&&!busy&&!monitorOnly,idle,{updateConnectLyrics(it)},{seekTo(it)},Modifier.weight(1f).fillMaxWidth())
+        if(raw!=null){Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={returnToLyricLab()},enabled=idle){Text("Devolver ao LyricLab")};Text(if(returnConfirmed)"Importado ✓"else if(returnTransfer.isNotEmpty())"Sem confirmação"else "EFG Connect",fontSize=10.sp)};ConnectLyricEditor(raw,cursor,!recording&&!busy&&!monitorOnly,idle,{updateConnectLyrics(it)},{seekTo(it)},Modifier.weight(1f).fillMaxWidth())}
         else OutlinedTextField(value=lyrics,onValueChange={lyrics=it.take(100000);saveProjectInfo()},placeholder={Text("Escreva sua letra…")},modifier=Modifier.fillMaxWidth().weight(1f))
        }
       }
