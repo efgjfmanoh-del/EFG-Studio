@@ -50,7 +50,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   val files=ArrayList<RandomAccessFile>()
   var output:AudioTrack?=null;var input:AudioRecord?=null;var native:OboeIo?=null;var dry:RandomAccessFile?=null
   var captured=0;var error:String?=null
-  var readFrames=0L;var firstSavedInputFrame=-1L;val offsets=ArrayList<Int>(9);var lastTimestampCheck=0L
+  var readFrames=0L;var firstSavedInputFrame=-1L;val offsets=ArrayList<Int>(9);var lastTimestampCheck=0L;val nativeClock=TakeTiming.ClockDiagnostics()
   val bits=if(capture24&&micId!=null)24 else 16
   val inputEncoding=if(bits==24)AudioFormat.ENCODING_PCM_FLOAT else AudioFormat.ENCODING_PCM_16BIT
   val diagnostic=CaptureQuality.Meter()
@@ -110,7 +110,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    track?.play()
    fun head():Long=oboe?.head()?:((track!!.playbackHeadPosition.toLong()) and 0xffffffffL)
    fun reportBuffer(queued:Long?){
-    if(oboe!=null){val v=oboe.info();underruns=v[5];actualBuffer=AudioBufferConfig.Actual(requestedBuffer,block,v[0].takeIf{it>=0},v[1],v[2],v[3],v[4]==1,v[6].takeIf{it in 0..v[7]})}
+    if(oboe!=null){val v=oboe.info();underruns=v[5];actualBuffer=AudioBufferConfig.Actual(requestedBuffer,block,v[0].takeIf{it>=0},v[1],v[2],v[3],v[4]==1,v[6].takeIf{it in 0..v[7]},v[8].takeIf{it>=0},v[9],v[10].takeIf{it>=0},nativeClock.estimate().takeIf{v[5]==0},nativeClock.spread().takeIf{v[5]==0})}
     else {val t=track!!;underruns=t.underrunCount;actualBuffer=AudioBufferConfig.Actual(requestedBuffer,block,input?.bufferSizeInFrames,t.bufferSizeInFrames,t.bufferCapacityInFrames,t.sampleRate,t.performanceMode==AudioTrack.PERFORMANCE_MODE_LOW_LATENCY,queued?.takeIf{it in 0..t.bufferCapacityInFrames.toLong()}?.toInt())}
    }
    headBase=head()
@@ -185,6 +185,10 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      if(rec.getTimestamp(ti,AudioTimestamp.TIMEBASE_MONOTONIC)==AudioRecord.SUCCESS&&track.getTimestamp(to)&&ti.framePosition>=firstSavedInputFrame&&to.framePosition>=headBase){
       TakeTiming.timestampOffset(ti.framePosition,ti.nanoTime,to.framePosition-headBase,to.nanoTime,firstSavedInputFrame)?.let{offsets.add(it)}
      }
+    }
+    if(oboe!=null&&take!=null&&sessionLimit==null&&firstSavedInputFrame>=0&&writtenFrames-lastTimestampCheck>=4800){
+     lastTimestampCheck=writtenFrames
+     oboe.timestamps()?.let{t->if(t.size==4&&t[0]>=firstSavedInputFrame)TakeTiming.timestampOffset(t[0],t[1],t[2],t[3],firstSavedInputFrame)?.let(nativeClock::add)}
     }
     if(track!=null)underruns=track.underrunCount
     if(meterTick==0){quality=diagnostic.snapshot();val consumed=if(oboe!=null)(head()-headBase).coerceAtLeast(0)else (head()-headBase) and 0xffffffffL;reportBuffer(writtenFrames-consumed)}

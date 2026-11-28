@@ -15,6 +15,14 @@ object TakeTiming {
   if(sorted.last()-sorted.first()>Wav.RATE/100)return null
   return sorted[sorted.size/2]
  }
+ /** Diagnostic only: all observations in the session contribute to the spread. */
+ class ClockDiagnostics{
+  private var low=Int.MAX_VALUE;private var high=Int.MIN_VALUE
+  private var total=0L;private var count=0
+  fun add(value:Int){if(value !in -Wav.RATE/2..Wav.RATE/2)return;low=minOf(low,value);high=maxOf(high,value);total+=value;count++}
+  fun spread():Int?=if(count>=3)high-low else null
+  fun estimate():Int?=if(count>=3&&high-low<=Wav.RATE/100)(total/count).toInt()else null
+ }
  data class Placement(val start:Int,val trimIn:Int)
  fun placement(start:Int,frames:Int,manualMs:Int,measured:Int?):Placement{
   require(frames in 1..Wav.MAX_FRAMES)

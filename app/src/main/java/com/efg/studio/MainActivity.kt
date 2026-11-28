@@ -1242,13 +1242,19 @@ class MainActivity:ComponentActivity(){
           Text("Buffer captura: "+(measured.input?.let{fmt(it)}?:"sem captura"),fontSize=12.sp)
           Text("Fila de saída estimada: "+(measured.queued?.let{fmt(it)}?:"indisponível"),fontSize=12.sp)
           Text("Modo de baixa latência: "+if(measured.lowLatency)"aceito pelo Android" else "não concedido pelo Android",fontSize=12.sp)
-          Text("XRuns saída: "+(if(dropouts<0)"indisponível" else dropouts.toString()),fontSize=12.sp,color=if(dropouts>0)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+          Text("XRuns / falhas de transporte: "+(if(dropouts<0)"indisponível" else dropouts.toString()),fontSize=12.sp,color=if(dropouts>0)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+          if(audioBackend==AudioBackend.OBOE){
+           Text("XRuns entrada: "+(measured?.inputXruns?.toString()?:"indisponível")+" · perdas FIFO: "+(measured?.lostCaptureFrames?.toString()?:"—"),fontSize=11.sp)
+           Text("Fila captura: "+(measured?.captureQueued?.let{"$it frames"}?:"—"),fontSize=11.sp)
+           Text("Relógios duplex (diagnóstico): "+(measured?.clockOffsetFrames?.let{String.format(java.util.Locale.ROOT,"%+.1f ms",it/48f)}?:"indisponível/instável"),fontSize=11.sp)
+           measured?.clockSpreadFrames?.let{Text("Variação dos relógios: "+String.format(java.util.Locale.ROOT,"%.2f ms",it/48f),fontSize=11.sp)}
+          }
          }else Text("Inicie uma reprodução ou gravação para consultar os buffers reais.",fontSize=11.sp)
          Text("Valores em ms são durações de buffer, não a latência física total. O ajuste vale na próxima sessão; confira a compensação após mudar o buffer.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Disclosure("Compensação de latência",true){
          Row(verticalAlignment=Alignment.CenterVertically){Text("Sincronizar pelos relógios de áudio",modifier=Modifier.weight(1f));Switch(autoTakeTiming,{autoTakeTiming=it;saveProjectInfo()},enabled=idle)}
-         Text("Android Standard: timestamps consistentes e sem XRuns. Calibração fixa ou manual diferente de zero prevalecem. Oboe ou timestamps ausentes: manual/loopback. Estimativa, não latência física.",fontSize=11.sp)
+         Text("Android Standard: timestamps consistentes e sem XRuns. Calibração fixa ou manual diferente de zero prevalecem. Oboe duplex: relógios somente diagnósticos; manual/loopback para posicionar takes. Estimativa, não latência física.",fontSize=11.sp)
          if(takeTimingNote.isNotEmpty())Text(takeTimingNote,fontSize=12.sp)
          Text("Ajuste manual: "+latencyMs+" ms",fontWeight=FontWeight.Bold)
          Slider(latencyMs.toFloat(),{setManualTiming(it.roundToInt())},valueRange=-500f..500f,enabled=idle)

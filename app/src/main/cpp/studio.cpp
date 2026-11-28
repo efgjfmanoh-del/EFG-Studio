@@ -7,14 +7,30 @@
 #include <atomic>
 #include <chrono>
 #include <thread>
+#include <ctime>
 #include "stereo_queue.h"
 using namespace oboe;
 namespace {
-constexpr int64_t TIMEOUT_NS=100000000;
 constexpr int MAX_FRAMES=256;
+struct InputCallback final : AudioStreamDataCallback {
+ efg::StereoQueue<4096,1> queue;
+ std::atomic<int> lost{0};
+ std::atomic<bool> failed{false};
+ DataCallbackResult onAudioReady(AudioStream*,void* data,int32_t frames) override {
+  if(frames<=0)return DataCallbackResult::Continue;
+  if(failed.load(std::memory_order_relaxed))return DataCallbackResult::Stop;
+  const unsigned n=queue.push(static_cast<const int16_t*>(data),static_cast<unsigned>(frames));
+  if(n<static_cast<unsigned>(frames)){
+   lost.store(frames-static_cast<int>(n),std::memory_order_relaxed);
+   failed.store(true,std::memory_order_release);
+   return DataCallbackResult::Stop;
+  }
+  return DataCallbackResult::Continue;
+ }
+};
 struct OutputCallback final : AudioStreamDataCallback {
  efg::StereoQueue<4096> queue;
- std::atomic<int64_t> delivered{0},lastValidEnd{0};
+ std::atomic<int64_t> delivered{0},lastValidEnd{0},firstValid{-1};
  std::atomic<int> starved{0};
  std::atomic<bool> draining{false};
  int64_t total=0;
@@ -22,7 +38,7 @@ struct OutputCallback final : AudioStreamDataCallback {
  DataCallbackResult onAudioReady(AudioStream*,void* data,int32_t frames) override {
   if(frames<=0)return DataCallbackResult::Continue;
   const auto n=queue.pop(static_cast<int16_t*>(data),static_cast<unsigned>(frames));
-  if(n>0){started=true;lastValidEnd.store(total+n,std::memory_order_relaxed);delivered.fetch_add(n,std::memory_order_release);}
+  if(n>0){if(!started)firstValid.store(total,std::memory_order_release);started=true;lastValidEnd.store(total+n,std::memory_order_relaxed);delivered.fetch_add(n,std::memory_order_release);}
   total+=frames;
   if(started&&n<static_cast<unsigned>(frames)&&!draining.load(std::memory_order_acquire))starved.fetch_add(1,std::memory_order_relaxed);
   return DataCallbackResult::Continue;
@@ -34,19 +50,20 @@ struct Session {
  unsigned queueLimit=256;
  int64_t lastHead=0;
  std::shared_ptr<OutputCallback> callback;
+ std::shared_ptr<InputCallback> capture;
  std::array<int16_t,MAX_FRAMES*2> pcm{};
  ~Session(){if(output){output->stop();output->close();}if(input){input->stop();input->close();}}
 };
 Session* ptr(jlong h){return reinterpret_cast<Session*>(h);}
 void error(JNIEnv* env,const std::string& msg){auto cls=env->FindClass("java/lang/IllegalStateException");if(cls)env->ThrowNew(cls,msg.c_str());}
 bool route(const std::shared_ptr<AudioStream>& s,int id){return s&&s->getDeviceId()==id&&s->getState()==StreamState::Started;}
-Result openStream(bool input,int device,int buffer,int source,std::shared_ptr<AudioStream>& stream,const std::shared_ptr<OutputCallback>& callback={}){
+Result openStream(bool input,int device,int buffer,int source,std::shared_ptr<AudioStream>& stream,const std::shared_ptr<AudioStreamDataCallback>& callback={}){
  AudioStreamBuilder b;
  b.setDirection(input?Direction::Input:Direction::Output);
  b.setAudioApi(AudioApi::AAudio);b.setDeviceId(device);
  b.setFormat(AudioFormat::I16);b.setChannelCount(input?1:2);b.setSampleRate(48000);
  b.setPerformanceMode(PerformanceMode::LowLatency);b.setSharingMode(SharingMode::Shared);
- if(!input)b.setDataCallback(callback);
+ b.setDataCallback(callback);
  if(input)b.setInputPreset(source==1?InputPreset::Unprocessed:source==2?InputPreset::VoiceRecognition:InputPreset::Generic);
  auto r=b.openStream(stream);if(r!=Result::OK)return r;
  if(stream->getAudioApi()!=AudioApi::AAudio||stream->getFormat()!=AudioFormat::I16||stream->getChannelCount()!=(input?1:2)||stream->getSampleRate()!=48000)return Result::ErrorInvalidFormat;
@@ -68,7 +85,8 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_efg_studio_OboeNative_open(JNIEnv* e
  auto r=openOutput(*s);
  if(r!=Result::OK){error(env,std::string("Oboe output: ")+convertToText(r));return 0;}
  if(input>0){
-  r=openStream(true,input,buffer,source,s->input);
+  s->capture=std::make_shared<InputCallback>();
+  r=openStream(true,input,buffer,source,s->input,s->capture);
   if(r!=Result::OK){error(env,std::string("Oboe input: ")+convertToText(r));return 0;}
   r=s->input->start();if(r!=Result::OK){error(env,std::string("Oboe input start: ")+convertToText(r));return 0;}
  }
@@ -78,12 +96,21 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_efg_studio_OboeNative_open(JNIEnv* e
 }
 extern "C" JNIEXPORT jint JNICALL Java_com_efg_studio_OboeNative_read(JNIEnv* env,jclass,jlong h,jshortArray pcm,jint n){
  auto* s=ptr(h);
+ if(s&&s->capture&&s->capture->failed.load(std::memory_order_acquire)){error(env,"Oboe: capture FIFO overflow; take interrupted to avoid gaps");return -1;}
  if(!s||!route(s->input,s->inputId)||!route(s->output,s->outputId)||n<=0||n>MAX_FRAMES||env->GetArrayLength(pcm)<n){error(env,"Oboe: input or output disconnected");return -1;}
- auto r=s->input->read(s->pcm.data(),n,TIMEOUT_NS);
- if(!r){if(r.error()==Result::ErrorTimeout)return 0;error(env,std::string("Oboe read: ")+convertToText(r.error()));return -1;}
- if(!route(s->input,s->inputId)||!route(s->output,s->outputId)){error(env,"Oboe: USB route changed");return -1;}
- int got=r.value();if(got<0||got>n){error(env,"Oboe: invalid read size");return -1;}
- env->SetShortArrayRegion(pcm,0,got,s->pcm.data());return got;
+ if(!s->capture){error(env,"Oboe: capture callback unavailable");return -1;}
+ const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(100);
+ do{
+  if(s->capture->failed.load(std::memory_order_acquire)){error(env,"Oboe: capture FIFO overflow; take interrupted to avoid gaps");return -1;}
+  if(!route(s->input,s->inputId)||!route(s->output,s->outputId)){error(env,"Oboe: USB route changed");return -1;}
+  if(s->capture->queue.queued()>=static_cast<unsigned>(n)){
+   const auto got=s->capture->queue.pop(s->pcm.data(),n);
+   if(s->capture->failed.load(std::memory_order_acquire)){error(env,"Oboe: capture FIFO overflow; take interrupted to avoid gaps");return -1;}
+   env->SetShortArrayRegion(pcm,0,got,s->pcm.data());return static_cast<int>(got);
+  }
+  std::this_thread::sleep_for(std::chrono::microseconds(500));
+ }while(std::chrono::steady_clock::now()<deadline);
+ return 0;
 }
 extern "C" JNIEXPORT jint JNICALL Java_com_efg_studio_OboeNative_write(JNIEnv* env,jclass,jlong h,jshortArray pcm,jint offset,jint samples){
  auto* s=ptr(h);
@@ -119,9 +146,26 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_efg_studio_OboeNative_info(JNIEn
  auto* s=ptr(h);if(!s||!s->output||!s->callback){error(env,"Oboe closed");return nullptr;}
  auto xr=s->output->getXRunCount();auto& o=*s->output;
  const int starvation=s->callback->starved.load(std::memory_order_relaxed);
- const int combined=xr?std::max(0,xr.value())+starvation:starvation>0?starvation:-1;
- jint v[]={s->input?s->input->getBufferSizeInFrames():-1,o.getBufferSizeInFrames(),o.getBufferCapacityInFrames(),o.getSampleRate(),o.getPerformanceMode()==PerformanceMode::LowLatency?1:0,combined,static_cast<jint>(s->callback->queue.queued()),static_cast<jint>(s->queueLimit)};
- auto a=env->NewIntArray(8);if(a)env->SetIntArrayRegion(a,0,8,v);return a;
+ const auto ix=s->input?s->input->getXRunCount():ResultWithValue<int32_t>(Result::ErrorUnavailable);
+ const int lost=s->capture?s->capture->lost.load(std::memory_order_relaxed):0;
+ const int inX=ix?std::max(0,ix.value()):-1;
+ const int known=(xr?std::max(0,xr.value()):0)+starvation+std::max(0,inX)+(lost>0?1:0);
+ const int combined=known>0?known:((!xr||(s->input&&!ix))?-1:0);
+ jint v[]={s->input?s->input->getBufferSizeInFrames():-1,o.getBufferSizeInFrames(),o.getBufferCapacityInFrames(),o.getSampleRate(),o.getPerformanceMode()==PerformanceMode::LowLatency?1:0,combined,static_cast<jint>(s->callback->queue.queued()),static_cast<jint>(s->queueLimit),inX,lost,s->capture?static_cast<jint>(s->capture->queue.queued()):-1};
+ auto a=env->NewIntArray(11);if(a)env->SetIntArrayRegion(a,0,11,v);return a;
+}
+extern "C" JNIEXPORT jlongArray JNICALL Java_com_efg_studio_OboeNative_timestamps(JNIEnv* env,jclass,jlong h){
+ auto* s=ptr(h);
+ if(!s||!s->input||!s->output||!s->capture||!s->callback||!route(s->input,s->inputId)||!route(s->output,s->outputId))return nullptr;
+ const auto ix=s->input->getXRunCount(),ox=s->output->getXRunCount();
+ if(!ix||!ox||ix.value()!=0||ox.value()!=0||s->capture->failed.load(std::memory_order_acquire)||s->callback->starved.load(std::memory_order_relaxed)!=0)return nullptr;
+ const int64_t origin=s->callback->firstValid.load(std::memory_order_acquire);
+ if(origin<0)return nullptr;
+ int64_t ip=0,it=0,op=0,ot=0;
+ if(s->input->getTimestamp(CLOCK_MONOTONIC,&ip,&it)!=Result::OK||s->output->getTimestamp(CLOCK_MONOTONIC,&op,&ot)!=Result::OK)return nullptr;
+ if(ip<0||op<origin||it<=0||ot<=0)return nullptr;
+ jlong values[]={ip,it,op-origin,ot};
+ auto a=env->NewLongArray(4);if(a)env->SetLongArrayRegion(a,0,4,values);return a;
 }
 extern "C" JNIEXPORT void JNICALL Java_com_efg_studio_OboeNative_beginDrain(JNIEnv*,jclass,jlong h){
  auto* s=ptr(h);if(s&&s->callback)s->callback->draining.store(true,std::memory_order_release);
