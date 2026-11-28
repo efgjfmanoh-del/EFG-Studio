@@ -3,7 +3,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import kotlin.math.*
 
-/** Local, bounded analysis. Estimates are suggestions, never automatic project edits. */
+/** Local, bounded analysis. Estimates are applied only by explicit import policy or manual confirmation. */
 object BeatIntelligence{
  data class Result(val bpm:Int?,val tempoScore:Float,val key:String?,val keyScore:Float)
  private val names=listOf("C","C♯","D","E♭","E","F","F♯","G","A♭","A","B♭","B")

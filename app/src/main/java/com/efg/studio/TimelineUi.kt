@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.sp
 @Composable fun GlobalPlayhead(modifier:Modifier=Modifier,header:Dp=76.dp,anchor:Float=TimelineMath.ANCHOR){
  val tint=Color(0xFFF2F5F7)
  Canvas(modifier){
-  val left=header.toPx();val x=left+(size.width-left).coerceAtLeast(0f)*anchor;val tip=5.dp.toPx()
+  val x=TimelineMath.surfaceAnchorX(size.width,header.toPx(),anchor);val tip=5.dp.toPx()
   drawLine(tint,Offset(x,tip),Offset(x,(size.height-tip).coerceAtLeast(tip)),1.5.dp.toPx())
   drawPath(Path().apply{moveTo(x-tip,0f);lineTo(x+tip,0f);lineTo(x,tip*1.6f);close()},tint)
   drawCircle(tint,2.dp.toPx(),Offset(x,(size.height-tip).coerceAtLeast(tip)))
@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.sp
 }
 @Composable fun TimelineRuler(window:Int,span:Int,cursor:Int,enabled:Boolean,modifier:Modifier=Modifier,musicalBpm:Int?=null,exactBpm:Double=musicalBpm?.toDouble()?:120.0,meter:Int=4,offsetSeconds:Double=0.0,onSeek:(Int)->Unit){
  val c=MaterialTheme.colorScheme
- Box(modifier.background(StudioTimelineInk.ruler,RoundedCornerShape(6.dp))){
+ Box(modifier){
   Canvas(Modifier.fillMaxSize()){
    if(musicalBpm!=null){MusicalGrid.ticks(window,span,musicalBpm,exactBpm,meter,offsetSeconds).forEach{tick->val x=((tick.ms-window)/span*size.width).toFloat();drawLine(StudioTimelineInk.muted,Offset(x,size.height-if(tick.bar)14.dp.toPx()else 6.dp.toPx()),Offset(x,size.height),1.dp.toPx())}}else TimelineMath.timeTicks(window,span).forEach{tick->
     val x=(tick.ms-window).toFloat()/span*size.width
@@ -175,7 +175,7 @@ object StudioTimelineInk {
  }
 }
 
-@Composable fun StudioMetaBar(clock:String,bpm:Int,key:String,zoom:Float,project:String,onMusic:()->Unit,onZoom:(Float)->Unit,canUndo:Boolean,canRedo:Boolean,onUndo:()->Unit,onRedo:()->Unit,rhythmEnabled:Boolean,metronome:Boolean,snapMode:MusicalGrid.Snap,musicalRuler:Boolean,onMetronome:()->Unit,onSnap:(MusicalGrid.Snap)->Unit,onRuler:()->Unit){
+@Composable fun StudioMetaBar(clock:String,bpm:Int,key:String,zoom:Float,project:String,onMusic:()->Unit,onZoom:(Float)->Unit,canUndo:Boolean,canRedo:Boolean,onUndo:()->Unit,onRedo:()->Unit,rhythmEnabled:Boolean,metronome:Boolean,snapMode:MusicalGrid.Snap,musicalRuler:Boolean,onMetronome:()->Unit,onSnap:(MusicalGrid.Snap)->Unit,onRuler:()->Unit,meter:Int=4){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(12.dp)
  Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){
@@ -205,7 +205,7 @@ object StudioTimelineInk {
       }
      }
     }
-    RhythmShortcut("4/4","Régua por compassos",musicalRuler,rhythmEnabled,Role.Switch,onRuler)
+    RhythmShortcut("$meter/4","Régua por compassos",musicalRuler,rhythmEnabled,Role.Switch,onRuler)
     Text(project,fontSize=10.sp,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.widthIn(max=90.dp))
    }
   }

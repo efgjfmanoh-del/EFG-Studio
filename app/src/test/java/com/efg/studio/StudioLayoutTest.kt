@@ -2,6 +2,14 @@ package com.efg.studio
 import org.junit.Assert.*
 import org.junit.Test
 class StudioLayoutTest {
+ @Test fun colorBoundaryIsTheFixedPlayhead(){
+  for(width in listOf(320f,360f,393f,1080f)){
+   val header=104f;val x=TimelineMath.surfaceAnchorX(width,header)
+   assertEquals(header+(width-header)*TimelineMath.ANCHOR,x,.001f)
+   assertEquals(17000,TimelineMath.surfaceAtX(x,width,header,TimelineMath.window(17000,30000),30000))
+  }
+  assertEquals(80f,TimelineMath.surfaceAnchorX(80f,104f),.001f)
+ }
  @Test fun fullSurfaceCoordinatesMatchRulerAndLane(){
   val width=360f;val header=104f;val span=30000;val cursor=18000
   val window=TimelineMath.window(cursor,span)

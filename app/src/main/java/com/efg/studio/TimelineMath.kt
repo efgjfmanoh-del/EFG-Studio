@@ -14,6 +14,10 @@ object TimelineMath {
  }
  fun window(cursor:Int,span:Int,anchor:Float=ANCHOR)=cursor-(span*anchor).roundToInt()
  fun atX(x:Float,width:Float,window:Int,span:Int)=(window+x/width.coerceAtLeast(1f)*span).roundToInt().coerceIn(0,599999)
+ fun surfaceAnchorX(width:Float,header:Float,anchor:Float=ANCHOR):Float{
+  val w=width.coerceAtLeast(0f);val left=header.coerceIn(0f,w)
+  return left+(w-left)*anchor.coerceIn(0f,1f)
+ }
  fun surfaceWidth(width:Float,header:Float)=(width-header.coerceIn(0f,width.coerceAtLeast(0f))).coerceAtLeast(1f)
  fun surfaceAtX(x:Float,width:Float,header:Float,window:Int,span:Int):Int{
   val usable=surfaceWidth(width,header)
