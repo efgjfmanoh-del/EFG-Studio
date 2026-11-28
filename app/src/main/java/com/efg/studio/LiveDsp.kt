@@ -18,6 +18,13 @@ object LiveDsp {
   private val previousR=FloatArray(ids.size)
   private val controls=Array(ids.size){Control()}
   private val sources=IntArray(ids.size)
+  private val destinations=IntArray(ids.size)
+  private val slotLists=Array<List<Inserts.Slot>>(ids.size){emptyList()}
+  private val missingControl=Control(muted=true)
+  private var priorSnapshot:Snapshot?=null
+  private var hasSolo=false
+  private var masterGain=1f
+  private var ceiling=32767f
   private val audible=BooleanArray(ids.size)
   private var initialized=false
   fun gainReduction(lane:String,slot:String):Float{MixRack.index(lane)?.let{return rackEngine.reduction(it,slot)};val i=ids.indexOf(lane);return if(i<0)0f else chains[i].reductionDb(slot)}
@@ -39,10 +46,20 @@ object LiveDsp {
   }
   fun render(inputL:Array<FloatArray>,inputR:Array<FloatArray>,frames:Int,snapshot:Snapshot,micIndex:Int,monitor:Boolean,out:ShortArray):Float{
    require(frames in 1..block && out.size>=frames*2)
-   for(i in ids.indices){controls[i]=snapshot.channels[ids[i]]?:Control(muted=true);sources[i]=ids.indexOf(controls[i].source)}
+   if(priorSnapshot!==snapshot){
+    for(i in ids.indices){
+     val control=snapshot.channels[ids[i]]?:missingControl
+     controls[i]=control;sources[i]=ids.indexOf(control.source)
+     destinations[i]=snapshot.rack.assigned(ids[i])
+     slotLists[i]=control.inserts?:Inserts.legacy(control.hp,control.drive)
+    }
+    hasSolo=controls.any{it.solo&&!it.muted}
+    masterGain=10f.pow(snapshot.master.gainDb.coerceIn(-12f,12f)/20f)
+    ceiling=32767f*10f.pow(snapshot.master.ceilingDb.coerceIn(-6f,-.1f)/20f)
+    priorSnapshot=snapshot
+   }
    tapId=requestedTap.takeIf{it in ids}.orEmpty()
    if(tapSlot!=requestedSlot){tapSlot=requestedSlot;slotTap=if(tapSlot.isEmpty())null else Inserts.Chain.Tap(tapSlot,tapInL,tapInR,tapOutL,tapOutR)}
-   val hasSolo=controls.any{it.solo&&!it.muted}
    for(i in ids.indices){
     val c=controls[i];audible[i]=!c.muted&&(!hasSolo||c.solo)
     val pan=c.pan.coerceIn(-1f,1f);val gain=c.gain.coerceIn(0f,1f)
@@ -52,7 +69,7 @@ object LiveDsp {
     inputL[i].copyInto(left[i],0,0,frames);inputR[i].copyInto(right[i],0,0,frames)
     val tap=ids[i]==tapId
     if(tap&&tapSlot.isEmpty()){left[i].copyInto(tapInL,0,0,frames);right[i].copyInto(tapInR,0,0,frames)}
-    chains[i].process(c.inserts?:Inserts.legacy(c.hp,c.drive),left[i],right[i],frames,if(tap)slotTap else null)
+    chains[i].process(slotLists[i],left[i],right[i],frames,if(tap)slotTap else null)
     if(tap&&tapSlot.isEmpty()){left[i].copyInto(tapOutL,0,0,frames);right[i].copyInto(tapOutR,0,0,frames)}
     for(j in 0 until frames){val t=(j+1f)/frames
      left[i][j]*=fromL+(gl-fromL)*t;right[i][j]*=fromR+(gr-fromR)*t
@@ -60,8 +77,6 @@ object LiveDsp {
     previousL[i]=gl;previousR[i]=gr
    }
    initialized=true
-   val masterGain=10f.pow(snapshot.master.gainDb.coerceIn(-12f,12f)/20f)
-   val ceiling=32767f*10f.pow(snapshot.master.ceilingDb.coerceIn(-6f,-.1f)/20f)
    rackEngine.begin(snapshot.rack,frames,requestedTap,requestedSlot)
    for(j in 0 until frames){
     for(i in ids.indices){
@@ -72,18 +87,18 @@ object LiveDsp {
       env[i]=coefficient*env[i]+(1-coefficient)*detector
       g=1f-c.duck.coerceIn(0f,1f)*((env[i]-.035f)/.20f).coerceIn(0f,1f)*.85f
      }
-     if(i!=micIndex||(monitor&&!snapshot.monitorDry)){rackEngine.add(snapshot.rack.assigned(ids[i]),j,left[i][j]*g,right[i][j]*g)}
+     if(i!=micIndex||(monitor&&!snapshot.monitorDry)){rackEngine.add(destinations[i],j,left[i][j]*g,right[i][j]*g)}
     }
    }
    rackEngine.process(snapshot.rack,frames)
-   var peakOut=0f;var finalL=0f;var finalR=0f;var legacyGr=0f
+   var peakOut=0f;var finalL=0f;var finalR=0f;var legacyMinGain=1f
    for(j in 0 until frames){
     var l=rackEngine.left(j);var r=rackEngine.right(j)
     if(snapshot.master.enabled){
      l*=masterGain;r*=masterGain;val peak=max(abs(l),abs(r));val knee=ceiling*.55f
      val compressed=if(peak>knee)knee+(peak-knee)/3f else peak
      val g=if(peak>0f)min(1f,min(ceiling,compressed)/peak)else 1f
-     legacyGr=max(legacyGr,-20f*log10(g.coerceAtLeast(.000001f)));l*=g;r*=g
+     legacyMinGain=min(legacyMinGain,g);l*=g;r*=g
     }
     // Dry monitor bypasses all track/bus/master inserts; fixed safe attenuation.
     if(monitor&&snapshot.monitorDry&&micIndex in ids.indices){l+=inputL[micIndex][j]*.25f;r+=inputR[micIndex][j]*.25f}
@@ -91,7 +106,7 @@ object LiveDsp {
     val a=l.roundToInt().coerceIn(-32768,32767);val b=r.roundToInt().coerceIn(-32768,32767)
     out[j*2]=a.toShort();out[j*2+1]=b.toShort();peakOut=max(peakOut,max(abs(a),abs(b))/32768f)
    }
-   rackEngine.finalMasterMeter(finalL,finalR,legacyGr)
+   rackEngine.finalMasterMeter(finalL,finalR,-20f*log10(legacyMinGain.coerceAtLeast(.000001f)))
    return peakOut
   }
  }

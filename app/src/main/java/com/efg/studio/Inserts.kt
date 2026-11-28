@@ -46,10 +46,10 @@ object Inserts {
    if(tap!=null)tap.found=false
    if(activeSlots!==slots){states.keys.retainAll(slots.map{it.id}.toSet());activeSlots=slots}
    for(s in slots){
-    val old=states[s.id];val state=if(old?.kind==s.kind)old else State(s.kind).also{states[s.id]=it}
     val capture=tap?.takeIf{it.id==s.id}
     if(capture!=null){left.copyInto(capture.preL,0,0,n);right.copyInto(capture.preR,0,0,n)}
     if(!s.enabled){states.remove(s.id);if(capture!=null){left.copyInto(capture.postL,0,0,n);right.copyInto(capture.postR,0,0,n);capture.found=true};continue}
+    val old=states[s.id];val state=if(old?.kind==s.kind)old else State(s.kind).also{states[s.id]=it}
     when(s.kind){
      Kind.FILTER->{val alpha=coefficient(s.a.coerceIn(20f,500f))
       for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i];val y=alpha*(state.hp[k]+x-state.prior[k]);state.prior[k]=x;state.hp[k]=y;buf[i]=y}

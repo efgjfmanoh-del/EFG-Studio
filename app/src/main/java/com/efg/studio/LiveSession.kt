@@ -54,6 +54,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val infos=clips.map{Wav.info(it.file)}
    val lengths=clips.indices.map{Wav.clipLength(infos[it].frames,clips[it].trimIn,clips[it].trimOut)}
    clips.forEach{files.add(RandomAccessFile(it.file,"r"))}
+   val readers=infos.mapIndexed{i,info->PcmReadWindow(files[i],info.offset,info.offset+info.frames.toLong()*info.channels*2)}
    val end=sessionLimit?.coerceIn(1,Wav.MAX_FRAMES)?:if(micId!=null)Wav.MAX_FRAMES else ((clips.indices.maxOfOrNull{clips[it].start+lengths[it]}?:startFrame)+max(snapshot.channels.values.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0,snapshot.rack.tailFrames())).coerceAtMost(Wav.MAX_FRAMES)
    require(startFrame in 0..Wav.MAX_FRAMES)
    val outMin=AudioTrack.getMinBufferSize(Wav.RATE,AudioFormat.CHANNEL_OUT_STEREO,AudioFormat.ENCODING_PCM_16BIT)
@@ -115,7 +116,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     for(i in clips.indices){
      val c=clips[i];val info=infos[i];val begin=max(position,c.start);val finish=min(position+n,c.start+lengths[i]);val count=finish-begin
      if(count<=0)continue
-     val f=files[i];f.seek(info.offset+(begin-c.start+c.trimIn).toLong()*info.channels*2);f.readFully(raw,0,count*info.channels*2)
+     readers[i].read(info.offset+(begin-c.start+c.trimIn).toLong()*info.channels*2,raw,count*info.channels*2)
      fun sample(k:Int)=((raw[k].toInt() and 255) or (raw[k+1].toInt() shl 8)).toShort().toFloat()
      for(j in 0 until count){val k=begin-position+j;val p=j*info.channels*2;left[i][k]=sample(p);right[i][k]=if(info.channels==2)sample(p+2)else left[i][k]}
     }
