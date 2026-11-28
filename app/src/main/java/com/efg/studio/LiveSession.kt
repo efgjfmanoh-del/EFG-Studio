@@ -182,7 +182,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     if(take!=null&&sessionLimit==null&&rec!=null&&track!=null&&firstSavedInputFrame>=0&&offsets.size<9&&writtenFrames-lastTimestampCheck>=4800){
      lastTimestampCheck=writtenFrames
      val ti=AudioTimestamp();val to=AudioTimestamp()
-     if(rec.getTimestamp(ti,AudioTimestamp.TIMEBASE_MONOTONIC)==AudioRecord.SUCCESS&&track.getTimestamp(to)){
+     if(rec.getTimestamp(ti,AudioTimestamp.TIMEBASE_MONOTONIC)==AudioRecord.SUCCESS&&track.getTimestamp(to)&&ti.framePosition>=firstSavedInputFrame&&to.framePosition>=headBase){
       TakeTiming.timestampOffset(ti.framePosition,ti.nanoTime,to.framePosition-headBase,to.nanoTime,firstSavedInputFrame)?.let{offsets.add(it)}
      }
     }
@@ -203,7 +203,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    try{dry?.close()}catch(_:Exception){}
    files.forEach{try{it.close()}catch(_:Exception){}}
    if(take!=null&&captured==0)take.delete()
-   quality=diagnostic.snapshot();done(Result(captured,error,quality,actualCapture,underruns,TakeTiming.stableOffset(offsets)))
+   quality=diagnostic.snapshot();done(Result(captured,error,quality,actualCapture,underruns,if(error==null&&underruns==0)TakeTiming.stableOffset(offsets)else null))
   }
  }
 }

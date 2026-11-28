@@ -18,4 +18,6 @@ class AudioBufferConfigTest {
   assertEquals(10.6666667,AudioBufferConfig.milliseconds(512),.00001)
   assertEquals(21.3333333,AudioBufferConfig.milliseconds(1024),.00001)
  }
+
+ @Test fun adaptiveRespectsCalibrationAndRespondsToLoad(){assertTrue(AudioBufferConfig.adaptiveAllowed(true,0,true,0));assertFalse(AudioBufferConfig.adaptiveAllowed(true,0,true,0,true));assertFalse(AudioBufferConfig.adaptiveAllowed(true,0,true,20));assertFalse(AudioBufferConfig.adaptiveAllowed(true,128,true,0));assertEquals(512,AudioBufferConfig.adaptiveNext(256,0,6,100));assertEquals(256,AudioBufferConfig.adaptiveNext(256,0,5,100));assertEquals(512,AudioBufferConfig.adaptiveNext(256,1,0,0))}
 }

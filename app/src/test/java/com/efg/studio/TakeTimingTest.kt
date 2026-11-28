@@ -17,4 +17,6 @@ class TakeTimingTest {
   assertEquals(TakeTiming.Placement(0,2400),TakeTiming.placement(0,48000,0,offset))
   assertEquals(TakeTiming.Placement(43200,0),TakeTiming.placement(48000,48000,100,offset))
  }
+
+ @Test fun manualAtZeroUsesNonDestructiveTrim(){assertEquals(TakeTiming.Placement(0,4800),TakeTiming.placement(0,48000,100,null));assertEquals(TakeTiming.Placement(0,0),TakeTiming.placement(0,1000,100,null));assertEquals(TakeTiming.Placement(0,2400),TakeTiming.placement(2400,48000,100,null))}
 }

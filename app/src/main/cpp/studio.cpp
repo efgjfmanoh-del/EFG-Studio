@@ -63,8 +63,8 @@ extern "C" JNIEXPORT jint JNICALL Java_com_efg_studio_OboeNative_write(JNIEnv* e
  int n=r.value();if(n<0||n>samples/2){error(env,"Oboe: invalid write size");return -1;}return n*2;
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_efg_studio_OboeNative_resetOutput(JNIEnv*,jclass,jlong h){
- auto* s=ptr(h);if(!s||s->input||!route(s->output,s->outputId))return false;
- return s->output->pause()==Result::OK&&s->output->flush()==Result::OK&&s->output->start()==Result::OK&&route(s->output,s->outputId);
+ auto* s=ptr(h);if(!s||!route(s->output,s->outputId)||(s->input&&!route(s->input,s->inputId)))return false;
+ return s->output->pause()==Result::OK&&s->output->flush()==Result::OK&&s->output->start()==Result::OK&&route(s->output,s->outputId)&&(!s->input||route(s->input,s->inputId));
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_efg_studio_OboeNative_head(JNIEnv*,jclass,jlong h){
  auto* s=ptr(h);return s?s->output->getFramesRead():0;

@@ -20,4 +20,6 @@ class UsbAudioProfileTest {
   assertEquals(UsbAudioProfile.Match.AMBIGUOUS,UsbAudioProfile.match(listOf(fast,fast),1))
   assertEquals(UsbAudioProfile.Match.AMBIGUOUS,UsbAudioProfile.match(listOf(fast),2))
  }
+
+ @Test fun genericUsbAutoRoute(){assertEquals(UsbAudioProfile.Match.UNIQUE,UsbAudioProfile.automatic(listOf(other),1));assertEquals(UsbAudioProfile.Match.WAITING,UsbAudioProfile.automatic(listOf(other),0));assertEquals(UsbAudioProfile.Match.AMBIGUOUS,UsbAudioProfile.automatic(listOf(other,fast),1));assertEquals(UsbAudioProfile.Match.ABSENT,UsbAudioProfile.automatic(emptyList(),0))}
 }

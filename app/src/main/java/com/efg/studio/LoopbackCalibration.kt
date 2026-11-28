@@ -28,8 +28,8 @@ object LoopbackCalibration{
   RandomAccessFile(file,"rw").use{f->f.setLength(0);Wav.header(f,1,pcm.size);f.write(bytes)}
  }
  fun readMono(file:File):ShortArray{
-  val info=Wav.info(file);require(info.channels==1&&info.frames==FRAMES&&info.bits==16){"Teste incompleto"}
-  return RandomAccessFile(file,"r").use{f->f.seek(info.offset);val bytes=ByteArray(info.frames*2);f.readFully(bytes);ShortArray(info.frames){i->((bytes[2*i].toInt() and 255) or (bytes[2*i+1].toInt() shl 8)).toShort()}}
+  val info=Wav.info(file);require(info.channels==1&&info.frames==FRAMES){"Teste incompleto"}
+  return RandomAccessFile(file,"r").use{f->f.seek(info.offset);val bytes=ByteArray(info.frames*info.sampleBytes);f.readFully(bytes);ShortArray(info.frames){i->PcmSamples.read(bytes,i*info.sampleBytes,info.bits).roundToInt().coerceIn(-32768,32767).toShort()}}
  }
  fun measure(pcm:ShortArray):Measurement{
   require(pcm.size==FRAMES){"Teste incompleto"}

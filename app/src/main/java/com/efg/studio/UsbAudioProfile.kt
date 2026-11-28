@@ -10,6 +10,10 @@ object UsbAudioProfile {
   val id get()="%04X:%04X".format(java.util.Locale.ROOT,vendor,product)
  }
  enum class Match { ABSENT, WAITING, AMBIGUOUS, UNIQUE }
+ fun automatic(hardware:List<Hardware>,routes:Int):Match{
+  val known=hardware.count{it.audio||it.fastTrack}
+  return when{known>1||routes>1->Match.AMBIGUOUS;routes==1->Match.UNIQUE;known==1->Match.WAITING;else->Match.ABSENT}
+ }
  fun match(hardware:List<Hardware>,routes:Int):Match{
   val fast=hardware.count{it.fastTrack}
   if(fast==0)return Match.ABSENT

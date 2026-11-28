@@ -114,7 +114,8 @@ class MainActivity:ComponentActivity(){
  private var calibrating by mutableStateOf(false)
  private var calibrationConfirm by mutableStateOf(false)
  private var calibrationMessage by mutableStateOf("")
- private fun calibrationKey()="calibration:"+JSONArray(listOf(inputChoice,outputChoice,captureMode.name,bufferFrames.toString())+(if(audioBackend==AudioBackend.OBOE)listOf("OBOE")else emptyList())+(if(capture24)listOf("PCM24")else emptyList())).toString()
+ private fun calibrationKey()="calibration-v2:"+JSONArray(listOf(inputChoice,outputChoice,captureMode.name,bufferFrames.toString(),audioBackend.name,capture24.toString())).toString()
+ private fun hasCalibration()=inputChoice.isNotEmpty()&&outputChoice.isNotEmpty()&&prefs.contains(calibrationKey())
  private fun restoreCalibration(){calibrationResult=null;calibrationMessage="";latencyMs=if(inputChoice.isNotEmpty()&&outputChoice.isNotEmpty())prefs.getInt(calibrationKey(),0).coerceIn(-500,500)else 0}
  private fun applyCalibration(){val result=calibrationResult?:return;if(!idle)return;latencyMs=result.compensationMs;prefs.edit().putInt(calibrationKey(),latencyMs).apply();saveProjectInfo();calibrationMessage="Compensação aplicada ao perfil atual."}
  private fun supportsRaw()=audioManager.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED).equals("true",ignoreCase=true)
@@ -611,7 +612,7 @@ class MainActivity:ComponentActivity(){
   monitorOnly=listenOnly&&!playWithMonitor;recording=micId!=null&&!listenOnly;playing=micId==null||playWithMonitor;inputLevel=0f;outputLevel=0f;dropouts=0;peakFrame=PeakMeter.Frame()
   status=if(playWithMonitor)"Reprodução com retorno ao vivo" else if(listenOnly)"Teste de monitoramento · sem gravar" else if(recording)"Gravando take original · FX ao vivo" else "Reprodução em tempo real"
   val stableKey="usb-stable:"+JSONArray(listOf(routing.first?.let{AudioRoutes.key(it)}.orEmpty(),routing.second?.let{AudioRoutes.key(it)}.orEmpty(),audioBackend.name,captureMode.name,capture24.toString())).toString()
-  val stable=autoStableBuffer&&bufferFrames==0&&routing.second?.let{UsbAudioHardware.usb(it)}==true&&offset==0
+  val stable=AudioBufferConfig.adaptiveAllowed(autoStableBuffer,bufferFrames,routing.second?.let{UsbAudioHardware.usb(it)}==true,offset,hasCalibration())
   val sessionBuffer=if(stable)AudioBufferConfig.nextStable(prefs.getInt(stableKey,256),0)else bufferFrames
   val session=LiveSession(clips,at*48,micId,file,initial,routing.first,routing.second,sessionBuffer,captureMode,supportsRaw(),backend=audioBackend,capture24=capture24,clickBpm=if(metronome&&(!listenOnly||playWithMonitor))bpm else 0,clickExactBpm=exactBpm,clickMeter=projectMeter,clickOffset=firstBarOffset,monitorPlayback=playWithMonitor){result->
    runOnUiThread{
@@ -622,11 +623,11 @@ class MainActivity:ComponentActivity(){
     captureStats=result.quality;actualCapture=result.source;dropouts=result.xruns
     live?.let{finished->peakFrame=finished.peakFrame;actualIn=finished.actualInput;actualOut=finished.actualOutput;actualBuffer=finished.actualBuffer;actualBits=finished.actualBits}
     live=null;playing=false;recording=false;monitorOnly=false;monitorLane="";monitoring=false;inputLevel=0f;outputLevel=0f
-    if(!listenOnly&&micId!=null&&result.frames>0&&projectId==activeProject){val placement=TakeTiming.placement(at*48,result.frames,offset,if(autoTakeTiming)result.timestampOffset else null);change(micId){it.copy(file=filename,frames=result.frames,start=placement.start,trimIn=placement.trimIn)};takeTimingNote=if(autoTakeTiming&&offset==0&&result.timestampOffset!=null)"Relógios Android: "+String.format(java.util.Locale.ROOT,"%+.1f ms",result.timestampOffset/48f) else "Compensação manual: $offset ms"}
+    if(!listenOnly&&micId!=null&&result.frames>0&&projectId==activeProject){val placement=TakeTiming.placement(at*48,result.frames,offset,if(autoTakeTiming&&!hasCalibration())result.timestampOffset else null);change(micId){it.copy(file=filename,frames=result.frames,start=placement.start,trimIn=placement.trimIn)};takeTimingNote=if(autoTakeTiming&&!hasCalibration()&&offset==0&&result.timestampOffset!=null)"Relógios Android: "+String.format(java.util.Locale.ROOT,"%+.1f ms",result.timestampOffset/48f) else if(hasCalibration())"Calibração do perfil: $offset ms" else if(autoTakeTiming&&offset==0)"Sincronização automática indisponível; take preservado sem correção." else "Compensação manual: $offset ms"}
     val pending=recordAfterStop;val nextPlay=playbackAfterStop;val nextMonitor=monitorAfterStop;recordAfterStop=null;playbackAfterStop=null;monitorAfterStop=false
     if(listenOnly&&pending==null&&nextPlay==null&&!nextMonitor)monitor=false
     if(!closed)status=if(result.error!=null)"Áudio: "+result.error+(if(result.frames>0)" · take parcial salvo" else "")else if(listenOnly)"Monitoramento encerrado · nenhum take criado." else if(micId!=null)"Take salvo." else "Reprodução encerrada."
-    if(stable&&result.xruns>0&&projectId==activeProject){val next=AudioBufferConfig.nextStable(sessionBuffer,result.xruns);prefs.edit().putInt(stableKey,next).apply();if(next>sessionBuffer)status+=" · próximo buffer $next frames"}
+    if(stable&&projectId==activeProject){val next=AudioBufferConfig.adaptiveNext(sessionBuffer,result.xruns,result.quality.overBudget,result.quality.blocks);prefs.edit().putInt(stableKey,next).apply();if(next>sessionBuffer)status+=" · próximo buffer $next frames"}
     if(!closed&&projectId==activeProject)saveProgress()
     if(!closed&&result.error==null&&projectId==activeProject){if(pending!=null){cursor=pending;requestRecord()}else if(nextPlay!=null){cursor=nextPlay;preview()}else if(nextMonitor)startMonitor()}
    }
@@ -723,14 +724,14 @@ class MainActivity:ComponentActivity(){
   if(!idle)return
   val usb=setOf(AudioDeviceInfo.TYPE_USB_DEVICE,AudioDeviceInfo.TYPE_USB_HEADSET)
   val routes=try{val i=AudioRoutes.resolve(audioManager,true,inputChoice);val o=AudioRoutes.resolve(audioManager,false,outputChoice);require(i!=null&&o!=null&&i.type in usb&&o.type in usb){"Selecione explicitamente entrada e saída USB."};i to o}catch(e:Exception){calibrationMessage=e.message?:"Rota indisponível";return}
-  val source=captureMode;val raw=supportsRaw();val buffer=bufferFrames;val key=calibrationKey();val runEpoch=epoch
+  val source=captureMode;val raw=supportsRaw();val buffer=bufferFrames;val key=calibrationKey();val runEpoch=epoch;val bits24=capture24
   calibrationResult=null;calibrationMessage="Preparando teste de loopback…";busy=true;calibrating=true
   val reference=File(cacheDir,"cal-reference-"+UUID.randomUUID()+".wav");val take=File(cacheDir,"cal-take-"+UUID.randomUUID()+".wav")
   try{LoopbackCalibration.writeReference(reference)}catch(e:Exception){reference.delete();take.delete();busy=false;calibrating=false;calibrationMessage="Falha ao preparar teste: "+e.message;return}
   val signal="calibration-signal";val mic="calibration-input"
   val state=LiveDsp.Snapshot(mapOf(signal to LiveDsp.Control(gain=1f),mic to LiveDsp.Control(gain=0f)),monitor=false)
   status="Calibração USB · 4 segundos de sinal baixo"
-  val session=LiveSession(listOf(LiveSession.Clip(signal,reference,0,0,0)),0,mic,take,state,routes.first,routes.second,buffer,source,raw,LoopbackCalibration.FRAMES,backend=audioBackend){result->
+  val session=LiveSession(listOf(LiveSession.Clip(signal,reference,0,0,0)),0,mic,take,state,routes.first,routes.second,buffer,source,raw,LoopbackCalibration.FRAMES,backend=audioBackend,capture24=bits24){result->
    val outcome=runCatching{
     require(result.error==null){result.error?:"Erro de áudio"};require(result.frames==LoopbackCalibration.FRAMES){"Teste interrompido"};require(result.source==source){"Fonte mudou por fallback. Selecione a fonte aberta e repita."};require(result.xruns==0){"XRuns durante teste: "+result.xruns+". Aumente o buffer e repita."};require(result.quality.clipped==0L){"Entrada saturada"}
     LoopbackCalibration.measure(LoopbackCalibration.readMono(take))
@@ -1224,12 +1225,14 @@ class MainActivity:ComponentActivity(){
          if(audioBackend==AudioBackend.OBOE)Text("Experimental: selecione saída USB explícita e entrada USB para REC/monitor. Mantém o DSP atual. Se falhar, selecione Android Standard; não troca rotas automaticamente. A redução de latência ainda não foi comprovada.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
          ProjectChoice("Buffer solicitado",bufferFrames.toString(),AudioBufferConfig.choices.map{v->v.toString() to if(v==0)"Automático" else "$v frames · "+String.format(java.util.Locale.ROOT,"%.2f ms",AudioBufferConfig.milliseconds(v))},idle){v->bufferFrames=AudioBufferConfig.normalize(v.toIntOrNull()?:0);restoreCalibration();actualBuffer=null;saveProjectInfo()}
          Row(verticalAlignment=Alignment.CenterVertically){Text("Buffer adaptativo USB",modifier=Modifier.weight(1f));Switch(autoStableBuffer,{autoStableBuffer=it;saveProjectInfo()},enabled=idle)}
-         Text("Com buffer Automático e compensação zero, inicia em 256 frames e aumenta na próxima sessão após XRuns de saída. Não altera durante o take. Buffer manual prevalece.",fontSize=11.sp)
+         Text("Com Automático e sem compensação/calibração fixa, inicia em 256 frames e aprende por rota, aumentando na próxima sessão após XRuns ou sobrecarga de DSP. Não muda durante REC. Calibração fixa e buffer manual prevalecem.",fontSize=11.sp)
          Text("Taxa da sessão: 48 kHz · captura "+(if(capture24)"24 bits (experimental)" else "16 bits"),fontSize=12.sp)
-         Text("Bloco DSP solicitado: "+AudioBufferConfig.block(bufferFrames)+" frames",fontSize=12.sp)
+         Text("Bloco DSP padrão: "+AudioBufferConfig.block(bufferFrames)+" frames",fontSize=12.sp)
          val measured=actualBuffer
          if(measured!=null){
           fun fmt(frames:Int)=frames.toString()+" frames · "+String.format(java.util.Locale.ROOT,"%.2f ms",AudioBufferConfig.milliseconds(frames,measured.rate))
+          Text("Buffer solicitado nesta sessão: "+if(measured.requested==0)"Automático" else fmt(measured.requested),fontSize=12.sp)
+          Text("Bloco DSP efetivo: "+fmt(measured.block),fontSize=12.sp)
           Text("Buffer saída aplicado: "+fmt(measured.output),fontSize=12.sp)
           Text("Capacidade saída: "+measured.capacity+" frames",fontSize=11.sp)
           Text("Buffer captura: "+(measured.input?.let{fmt(it)}?:"sem captura"),fontSize=12.sp)
@@ -1241,7 +1244,7 @@ class MainActivity:ComponentActivity(){
         }
         Disclosure("Compensação de latência",true){
          Row(verticalAlignment=Alignment.CenterVertically){Text("Sincronizar pelos relógios de áudio",modifier=Modifier.weight(1f));Switch(autoTakeTiming,{autoTakeTiming=it;saveProjectInfo()},enabled=idle)}
-         Text("Android Standard: timestamps consistentes. Manual diferente de zero prevalece. Oboe ou timestamps ausentes: manual/loopback.",fontSize=11.sp)
+         Text("Android Standard: timestamps consistentes e sem XRuns. Calibração fixa ou manual diferente de zero prevalecem. Oboe ou timestamps ausentes: manual/loopback. Estimativa, não latência física.",fontSize=11.sp)
          if(takeTimingNote.isNotEmpty())Text(takeTimingNote,fontSize=12.sp)
          Text("Ajuste manual: "+latencyMs+" ms",fontWeight=FontWeight.Bold)
          Slider(latencyMs.toFloat(),{latencyMs=it.roundToInt();saveProjectInfo()},valueRange=-500f..500f,enabled=idle)
@@ -1253,7 +1256,7 @@ class MainActivity:ComponentActivity(){
          calibrationResult?.let{r->
           Text("Deslocamento mediano: "+String.format(java.util.Locale.ROOT,"%.2f ms",r.medianMs),fontWeight=FontWeight.Bold)
           Text("3 medidas · dispersão "+String.format(java.util.Locale.ROOT,"%.2f ms",r.spreadMs)+" · correlação mínima "+String.format(java.util.Locale.ROOT,"%.2f",r.minCorrelation),fontSize=11.sp)
-          Text("Resultado mede o posicionamento do take no motor atual, não o round-trip físico isolado. O início em zero não pode ser adiantado além do projeto.",fontSize=11.sp)
+          Text("Resultado mede o posicionamento do take no motor atual, não o round-trip físico isolado. Em zero, antecipação usa trim não destrutivo; o WAV original é mantido.",fontSize=11.sp)
           Button(onClick={applyCalibration()},enabled=idle){Text("Aplicar "+r.compensationMs+" ms")}
          }
         }

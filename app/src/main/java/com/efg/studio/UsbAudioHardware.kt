@@ -17,10 +17,10 @@ object UsbAudioHardware {
  fun resolve(manager:AudioManager,input:Boolean,choice:String,hardware:List<UsbAudioProfile.Hardware>):AudioDeviceInfo?{
   if(choice!=AudioRoutes.AUTO)return AudioRoutes.resolve(manager,input,choice)
   val candidates=routes(manager,input)
-  return when(UsbAudioProfile.match(hardware,candidates.size)){
+  return when(UsbAudioProfile.automatic(hardware,candidates.size)){
    UsbAudioProfile.Match.ABSENT->null
    UsbAudioProfile.Match.UNIQUE->candidates.single()
-   UsbAudioProfile.Match.WAITING->error("Fast Track conectada; Android ainda não disponibilizou "+if(input)"a entrada USB." else "a saída USB.")
+   UsbAudioProfile.Match.WAITING->error("Interface USB conectada; Android ainda não disponibilizou "+if(input)"a entrada USB." else "a saída USB.")
    UsbAudioProfile.Match.AMBIGUOUS->error("Mais de uma interface/rota USB: selecione "+if(input)"a entrada explicitamente." else "a saída explicitamente.")
   }
  }

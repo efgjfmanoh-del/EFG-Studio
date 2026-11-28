@@ -15,9 +15,10 @@ object TakeTiming {
  }
  data class Placement(val start:Int,val trimIn:Int)
  fun placement(start:Int,frames:Int,manualMs:Int,measured:Int?):Placement{
-  if(measured==null||manualMs!=0)return Placement(correctedStart(start,frames,manualMs),0)
-  val raw=start.toLong()+measured
-  val trim=(-raw).coerceIn(0L,(frames-1).toLong()).toInt()
+  require(frames in 1..Wav.MAX_FRAMES)
+  val shift=if(measured==null||manualMs!=0)-manualMs.coerceIn(-500,500)*48L else measured.toLong()
+  val raw=start.toLong()+shift
+  val trim=if(raw<=-frames.toLong())0 else (-raw).coerceIn(0L,(frames-1).toLong()).toInt()
   return Placement(raw.coerceIn(0L,(Wav.MAX_FRAMES-frames+trim).toLong()).toInt(),trim)
  }
  fun correctedStart(start:Int,frames:Int,offsetMs:Int):Int {
