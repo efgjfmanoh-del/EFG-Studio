@@ -12,7 +12,10 @@ object LiveDsp {
   private val trackPeaks=Array(ids.size){PeakMeter.Accumulator(floatStage=true)}
   private val masterPeak=PeakMeter.Accumulator()
   private val outputPeak=PeakMeter.Accumulator()
-  fun peakFrame(input:PeakMeter.Reading?=null)=PeakMeter.Frame(ids.indices.associate{ids[it] to trackPeaks[it].read()},masterPeak.read(),input,outputPeak.read())
+  fun peakFrame(input:PeakMeter.Reading?=null):PeakMeter.Frame{
+   val master=masterPeak.read()
+   return PeakMeter.Frame(ids.indices.associate{ids[it] to trackPeaks[it].read()},master,input,outputPeak.read(),rackEngine.readPeakWindow(master))
+  }
   fun rackMeters()=rackEngine.meters()
   private val left=Array(ids.size){FloatArray(block)}
   private val right=Array(ids.size){FloatArray(block)}

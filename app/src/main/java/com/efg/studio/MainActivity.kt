@@ -968,13 +968,13 @@ class MainActivity:ComponentActivity(){
         TextButton(onClick={page="Mix"},contentPadding=PaddingValues(horizontal=4.dp)){Text("Expandir",fontSize=11.sp)}
        }
        if(rackDock){
-        MixRackPanel(rack,rackSelected,{rackSelected=it},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1.2f).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(14.dp)).padding(4.dp),{updateRack(it)},{i->fx=MixRack.id(i);fxFrom="Estúdio";page="FX"},compact=true,masterPeak=peakFrame.master,metersLive=playing||recording||monitorOnly)
+        MixRackPanel(rack,rackSelected,{rackSelected=it},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1.2f).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(14.dp)).padding(4.dp),{updateRack(it)},{i->fx=MixRack.id(i);fxFrom="Estúdio";page="FX"},compact=true,masterPeak=peakFrame.master,metersLive=playing||recording||monitorOnly,rackPeaks=peakFrame.rack)
        }
 
       }
       "Projetos"->{ProjectLibraryPanel(projects.toList(),projectId,idle,playing,cursor,{projectTitle="";projectDialog=true},{id->switchProject(id);zoom=1f;page="Estúdio"},{id->listenProject(id)},{pauseTransport()},{organizeEntry=it},{id->projects.firstOrNull{it.id==id}?.let{updateLibraryEntry(it.copy(favorite=!it.favorite))}},Modifier.weight(1f))}
       "Mix"->{
-       MixRackPanel(rack,rackSelected,{rackSelected=it},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1f),{updateRack(it)},{i->fx=MixRack.id(i);fxFrom="Mix";page="FX"},masterPeak=peakFrame.master,metersLive=playing||recording||monitorOnly)
+       MixRackPanel(rack,rackSelected,{rackSelected=it},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1f),{updateRack(it)},{i->fx=MixRack.id(i);fxFrom="Mix";page="FX"},masterPeak=peakFrame.master,metersLive=playing||recording||monitorOnly,rackPeaks=peakFrame.rack)
       }
       "FX"->{
        val busIndex=MixRack.index(fx);val limit=if(busIndex!=null)MixRack.SLOTS else 12

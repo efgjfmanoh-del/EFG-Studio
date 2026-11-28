@@ -22,13 +22,13 @@ private val hot=Color(0xFFFF7043)
 private val alarm=Color(0xFFFF4058)
 private fun ink(v:Float):Color=when{PeakMeter.db(v)>=-1f->hot;PeakMeter.db(v)>=-6f->warm;else->safe}
 private fun peakLabel(r:PeakMeter.Reading?,live:Boolean)=if(r==null)"—" else PeakMeter.label(if(live)r.peak else r.held)
-@Composable fun TrackPeakStrip(reading:PeakMeter.Reading?,live:Boolean,modifier:Modifier=Modifier,floatStage:Boolean=true){
+@Composable fun TrackPeakStrip(reading:PeakMeter.Reading?,live:Boolean,modifier:Modifier=Modifier,floatStage:Boolean=true,expanded:Boolean=false){
  val c=MaterialTheme.colorScheme
  val current=if(live)reading?.peak?:0f else 0f
  val held=reading?.held?:0f
  val alerted=reading?.alarm==true
  Column(modifier.padding(horizontal=2.dp,vertical=2.dp).semantics{contentDescription="Pico de amostra dBFS";stateDescription=peakLabel(reading,live)+"; máximo "+PeakMeter.label(held)+(if(alerted)if(floatStage)" acima de zero interno" else " clipping" else "")},horizontalAlignment=Alignment.CenterHorizontally){
-  Text(if(alerted)if(floatStage)"OVER" else "CLIP" else "dBFS",fontSize=8.sp,color=if(alerted)alarm else c.onSurfaceVariant,maxLines=1)
+  Text(if(alerted)if(floatStage)"OVER" else "CLIP" else "dBFS",fontSize=if(expanded)9.sp else 8.sp,lineHeight=if(expanded)11.sp else 10.sp,color=if(alerted)alarm else c.onSurfaceVariant,maxLines=1)
   Row(Modifier.weight(1f).fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
    Canvas(Modifier.weight(1f).fillMaxHeight()){
     val gap=1.dp.toPx();val width=(size.width-gap)/2f
@@ -40,10 +40,10 @@ private fun peakLabel(r:PeakMeter.Reading?,live:Boolean)=if(r==null)"—" else P
      if(held>0f){val y=(size.height*(1f-PeakMeter.fraction(held))).coerceIn(0f,size.height);drawLine(if(alerted)alarm else Color.White,Offset(x,y),Offset(x+width,y),1.dp.toPx())}
     }
    }
-   BoxWithConstraints(Modifier.width(15.dp).fillMaxHeight()){val usable=(maxHeight-9.dp).coerceAtLeast(0.dp);for(v in listOf(0,18,36,60))Text(if(v==0)"0" else "−"+v,modifier=Modifier.align(Alignment.TopEnd).offset(y=usable*(v/60f)),fontSize=7.sp,lineHeight=8.sp,color=c.onSurfaceVariant,maxLines=1)}
+   BoxWithConstraints(Modifier.width(if(expanded)18.dp else 15.dp).fillMaxHeight()){val usable=(maxHeight-(if(expanded)10.dp else 9.dp)).coerceAtLeast(0.dp);for(v in listOf(0,18,36,60))Text(if(v==0)"0" else "−"+v,modifier=Modifier.align(Alignment.TopEnd).offset(y=usable*(v/60f)),fontSize=if(expanded)8.sp else 7.sp,lineHeight=if(expanded)10.sp else 8.sp,color=c.onSurfaceVariant,maxLines=1)}
   }
-  Text(peakLabel(reading,live),fontSize=9.sp,fontWeight=FontWeight.Bold,color=if(alerted)alarm else if(live)ink(current)else c.onSurfaceVariant,maxLines=1)
-  Text(if(reading==null)"PK —" else "PK "+PeakMeter.label(held),fontSize=6.5.sp,color=if(alerted)alarm else c.onSurfaceVariant,maxLines=1)
+  Text(peakLabel(reading,live),fontSize=if(expanded)10.sp else 9.sp,lineHeight=if(expanded)12.sp else 11.sp,fontWeight=FontWeight.Bold,color=if(alerted)alarm else if(live)ink(current)else c.onSurfaceVariant,maxLines=1)
+  Text(if(reading==null)"PK —" else "PK "+PeakMeter.label(held),fontSize=if(expanded)8.sp else 6.5.sp,lineHeight=if(expanded)10.sp else 8.sp,color=if(alerted)alarm else c.onSurfaceVariant,maxLines=1)
  }
 }
 @Composable fun HorizontalPeakReadout(label:String,reading:PeakMeter.Reading?,live:Boolean,modifier:Modifier=Modifier,floatStage:Boolean=false){

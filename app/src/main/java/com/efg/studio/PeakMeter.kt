@@ -6,7 +6,7 @@ object PeakMeter {
  data class Reading(val left:Float=0f,val right:Float=0f,val held:Float=0f,val alarm:Boolean=false){
   val peak get()=max(left,right)
  }
- data class Frame(val tracks:Map<String,Reading> = emptyMap(),val master:Reading?=null,val input:Reading?=null,val output:Reading?=null)
+ data class Frame(val tracks:Map<String,Reading> = emptyMap(),val master:Reading?=null,val input:Reading?=null,val output:Reading?=null,val rack:List<Reading> = emptyList())
  fun db(amplitude:Float):Float=if(amplitude<=0f)Float.NEGATIVE_INFINITY else 20f*log10(amplitude)
  fun label(amplitude:Float):String=if(amplitude<=0f)"−∞" else String.format(java.util.Locale.ROOT,"%+.1f",db(amplitude))
  fun fraction(amplitude:Float)=((db(amplitude)+60f)/60f).coerceIn(0f,1f)

@@ -37,4 +37,34 @@ class PeakMeterTest{
   assertEquals(-6.0206f,PeakMeter.db(frame.master!!.peak),.001f)
   assertFalse(frame.master!!.alarm)
  }
+
+ @Test fun allSixteenRackChannelsHaveIndependentStereoWindowsAndHold(){
+  val ids=(1..16).map{"track$it"}
+  val mixer=LiveDsp.Mixer(ids,4)
+  val state=LiveDsp.Snapshot(ids.associateWith{LiveDsp.Control(gain=1f)},rack=MixRack.State(assignments=ids.mapIndexed{i,id->id to i+1}.toMap()))
+  val left=Array(16){i->FloatArray(4){(i+1)*128f}}
+  val right=Array(16){i->FloatArray(4){(i+1)*64f}}
+  val zero=Array(16){FloatArray(4)}
+  mixer.render(left,right,4,state,-1,false,ShortArray(8))
+  mixer.render(zero,zero,4,state,-1,false,ShortArray(8))
+  val f=mixer.peakFrame()
+  assertEquals(17,f.rack.size);assertEquals(f.master,f.rack[0])
+  for(i in 1..16){
+   assertEquals(i*128f/32768f,f.rack[i].left,.000001f)
+   assertEquals(i*64f/32768f,f.rack[i].right,.000001f)
+   assertEquals(f.rack[i].left,f.rack[i].held,.000001f);assertFalse(f.rack[i].alarm)
+  }
+  val cleared=mixer.peakFrame()
+  for(i in 1..16){assertEquals(0f,cleared.rack[i].peak,0f);assertEquals(f.rack[i].held,cleared.rack[i].held,0f)}
+  assertTrue(LiveDsp.Mixer(ids,4).peakFrame().rack.all{it.held==0f&&!it.alarm})
+ }
+ @Test fun rackPostFaderRoutingMuteAndInternalOver(){
+  val state=MixRack.State().edit(1){it.copy(sends=mapOf(2 to .5f))}.edit(2){it.copy(gain=.5f)}.edit(3){it.copy(mute=true)}.edit(16){it.copy(sends=emptyMap())}
+  val e=MixRack.Engine(4);e.begin(state,4,"","")
+  e.add(1,0,16384f,8192f);e.add(3,0,30000f,30000f);e.add(16,0,65536f,32768f);e.process(state,4)
+  val values=e.readPeakWindow(PeakMeter.Reading())
+  assertEquals(.5f,values[1].left,0f);assertEquals(.125f,values[2].left,0f);assertEquals(.0625f,values[2].right,0f)
+  assertEquals(0f,values[3].peak,0f);assertEquals(2f,values[16].left,0f);assertTrue(values[16].alarm)
+  assertFalse(values[1].alarm);assertTrue(e.readPeakWindow(PeakMeter.Reading())[16].alarm)
+ }
 }

@@ -44,6 +44,8 @@ object MixRack {
  class Engine(private val block:Int){
   private val l=Array(COUNT){FloatArray(block)};private val r=Array(COUNT){FloatArray(block)}
   private val chains=Array(COUNT){Inserts.Chain()};private val peakL=FloatArray(COUNT);private val peakR=FloatArray(COUNT);private val gr=FloatArray(COUNT)
+  // Block maxima already measured post-insert, post-fader and post-pan. No extra sample loop.
+  private val peakWindows=Array(COUNT){PeakMeter.Accumulator(floatStage=true)}
   private val prevL=FloatArray(COUNT);private val prevR=FloatArray(COUNT);private var initialized=false
   private var prior:State?=null;private var order=IntArray(COUNT);private val allowed=BooleanArray(COUNT);private val direct=BooleanArray(COUNT);private var soloActive=false
   private var tapIndex:Int?=null;private var tapSlot="";private var tap:Inserts.Chain.Tap?=null;private var captured=false
@@ -80,6 +82,7 @@ object MixRack {
     val gl=g*min(1f,1-pan);val rr=g*min(1f,1+pan);val fromL=if(initialized)prevL[i]else gl;val fromR=if(initialized)prevR[i]else rr
     var pl=0f;var pr=0f
     for(j in 0 until n){val t=(j+1f)/n;l[i][j]*=fromL+(gl-fromL)*t;r[i][j]*=fromR+(rr-fromR)*t;pl=max(pl,abs(l[i][j])/32768f);pr=max(pr,abs(r[i][j])/32768f)}
+    if(i!=0)peakWindows[i].add(pl*32768f,pr*32768f)
     prevL[i]=gl;prevR[i]=rr;peakL[i]=pl;peakR[i]=pr;gr[i]=c.inserts.maxOfOrNull{chains[i].reductionDb(it.id)}?:0f
     if(allowed[i])for((to,level) in c.sends){if(!allowed[to]||(to==0&&!direct[i]))continue
      for(j in 0 until n){l[to][j]+=l[i][j]*level;r[to][j]+=r[i][j]*level}}
@@ -89,6 +92,8 @@ object MixRack {
   fun left(j:Int)=l[0][j];fun right(j:Int)=r[0][j]
   fun finalMasterMeter(a:Float,b:Float,legacyReduction:Float){peakL[0]=a;peakR[0]=b;gr[0]=max(gr[0],legacyReduction)}
   fun meters()=List(COUNT){Meter(peakL[it],peakR[it],gr[it])}
+  /** Read and reset publication-window peaks; retained maximum and OVER remain until mixer reset. */
+  fun readPeakWindow(master:PeakMeter.Reading)=List(COUNT){i->if(i==0)master else peakWindows[i].read()}
   fun reduction(i:Int,slot:String)=chains[i].reductionDb(slot)
   fun copyTap(id:String,a:FloatArray,b:FloatArray,c:FloatArray,d:FloatArray,offset:Int,n:Int):Boolean{
    if(index(id)!=tapIndex||!captured)return false
