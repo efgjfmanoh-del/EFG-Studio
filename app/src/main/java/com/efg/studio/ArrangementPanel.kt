@@ -9,18 +9,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-@Composable fun ArrangementPanel(markers:List<Arrangement.Marker>,cursor:Int,enabled:Boolean,onAdd:(String)->Unit,onRename:(String,String)->Unit,onJump:(Int)->Unit,onRemove:(String)->Unit,modifier:Modifier=Modifier){
+@Composable fun ArrangementPanel(markers:List<SongArrangement.Marker>,cursor:Int,enabled:Boolean,onAdd:(String)->Unit,onRename:(String,String)->Unit,onJump:(Int)->Unit,onRemove:(String)->Unit,modifier:Modifier=Modifier){
  val c=MaterialTheme.colorScheme
- var editing by remember{mutableStateOf<Arrangement.Marker?>(null)}
- var removing by remember{mutableStateOf<Arrangement.Marker?>(null)}
+ var editing by remember{mutableStateOf<SongArrangement.Marker?>(null)}
+ var removing by remember{mutableStateOf<SongArrangement.Marker?>(null)}
  var add by remember{mutableStateOf(false)}
  var name by remember{mutableStateOf("")}
  Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
   Text("Arranjo da música",fontWeight=FontWeight.Bold,fontSize=22.sp)
   Text("Marcadores salvos por projeto · "+TimelineMath.clock(cursor),fontSize=12.sp,color=c.onSurfaceVariant)
-  Button(onClick={name="";add=true},enabled=enabled&&markers.size<Arrangement.MAX,modifier=Modifier.fillMaxWidth()){Text("+ Marcar posição da agulha")}
+  Button(onClick={name="";add=true},enabled=enabled&&markers.size<SongArrangement.MAX,modifier=Modifier.fillMaxWidth()){Text("+ Marcar posição da agulha")}
   if(markers.isEmpty())Text("Adicione Introdução, Verso, Refrão, Ponte e outras seções na posição desejada.",color=c.onSurfaceVariant)
-  Arrangement.ordered(markers).forEach{mark->
+  SongArrangement.ordered(markers).forEach{mark->
    Column(Modifier.fillMaxWidth().background(c.surface,RoundedCornerShape(10.dp)).border(1.dp,c.outline,RoundedCornerShape(10.dp)).padding(10.dp)){
     Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(mark.name,fontWeight=FontWeight.Bold);Text(TimelineMath.clock(mark.ms),fontSize=12.sp,color=c.primary)};TextButton(onClick={onJump(mark.ms)},enabled=enabled){Text("Ir")}}
     Row{TextButton(onClick={editing=mark;name=mark.name},enabled=enabled){Text("Renomear")};TextButton(onClick={removing=mark},enabled=enabled){Text("Remover")}}

@@ -78,9 +78,9 @@ class MainActivity:ComponentActivity(){
 
  private val projects=mutableStateListOf<ProjectLibrary.Entry>()
  private var projectId by mutableStateOf("legacy")
- private var markers by mutableStateOf<List<Arrangement.Marker>>(emptyList())
+ private var markers by mutableStateOf<List<SongArrangement.Marker>>(emptyList())
  private fun saveMarkers(){val a=JSONArray();markers.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("ms",it.ms))};prefs.edit().putString(projectKey("markers"),a.toString()).apply()}
- private fun loadMarkers(){markers=emptyList();try{val a=JSONArray(prefs.getString(projectKey("markers"),"[]")?:"[]");markers=Arrangement.ordered((0 until minOf(a.length(),Arrangement.MAX)).mapNotNull{i->val o=a.optJSONObject(i)?:return@mapNotNull null;val id=o.optString("id");val name=o.optString("name");if(id.isBlank()||name.isBlank())null else Arrangement.Marker(id,name.take(48),o.optInt("ms").coerceIn(0,599999))}.distinctBy{it.id})}catch(_:Exception){status="Erro: marcadores não puderam ser lidos."}}
+ private fun loadMarkers(){markers=emptyList();try{val a=JSONArray(prefs.getString(projectKey("markers"),"[]")?:"[]");markers=SongArrangement.ordered((0 until minOf(a.length(),SongArrangement.MAX)).mapNotNull{i->val o=a.optJSONObject(i)?:return@mapNotNull null;val id=o.optString("id");val name=o.optString("name");if(id.isBlank()||name.isBlank())null else SongArrangement.Marker(id,name.take(48),o.optInt("ms").coerceIn(0,599999))}.distinctBy{it.id})}catch(_:Exception){status="Erro: marcadores não puderam ser lidos."}}
  private var lyrics by mutableStateOf("")
  private var bpm by mutableIntStateOf(120)
  private var songKey by mutableStateOf("Não definida")
@@ -574,7 +574,7 @@ class MainActivity:ComponentActivity(){
        Box(Modifier.weight(1f).fillMaxWidth().timelinePinch{factor->zoom=TimelineMath.pinchZoom(zoom,factor)}){
         Column(Modifier.fillMaxSize()){
          if(markers.isNotEmpty())Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-          Arrangement.ordered(markers).forEach{mark->FilterChip(selected=kotlin.math.abs(cursor-mark.ms)<100,onClick={seekTo(mark.ms)},enabled=seekEnabled,label={Text(mark.name,fontSize=10.sp)})}
+          SongArrangement.ordered(markers).forEach{mark->FilterChip(selected=kotlin.math.abs(cursor-mark.ms)<100,onClick={seekTo(mark.ms)},enabled=seekEnabled,label={Text(mark.name,fontSize=10.sp)})}
          }
          Row(Modifier.fillMaxWidth().height(36.dp),verticalAlignment=Alignment.CenterVertically){
           Text("Tempo",modifier=Modifier.width(104.dp).padding(start=4.dp),fontSize=11.sp)
@@ -720,7 +720,7 @@ class MainActivity:ComponentActivity(){
         }
        }
       }
-      "Arranjo"->{ArrangementPanel(markers,cursor,idle,{name->markers=Arrangement.add(markers,UUID.randomUUID().toString(),name,cursor);saveMarkers()},{id,name->markers=Arrangement.rename(markers,id,name);saveMarkers()},{ms->seekTo(ms);page="Estúdio"},{id->markers=markers.filterNot{it.id==id};saveMarkers()},Modifier.weight(1f))}
+      "Arranjo"->{ArrangementPanel(markers,cursor,idle,{name->markers=SongArrangement.add(markers,UUID.randomUUID().toString(),name,cursor);saveMarkers()},{id,name->markers=SongArrangement.rename(markers,id,name);saveMarkers()},{ms->seekTo(ms);page="Estúdio"},{id->markers=markers.filterNot{it.id==id};saveMarkers()},Modifier.weight(1f))}
       "Bateria"->{DrumPatternPanel(bpm,idle&&lanes.size<32,projectId,{pattern,bars->createDrums(pattern,bars);page="Estúdio"},Modifier.weight(1f))}
       "Master"->{Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){Disclosure("EFG Master · experimental",true){Text("Compressor estéreo e limitador de pico de amostra");Switch(masterOn,{masterOn=it;save()},enabled=canMix);Text("Ganho "+String.format(java.util.Locale.ROOT,"%.1f dB",masterGain));Slider(masterGain,{masterGain=it;save()},valueRange=-12f..12f,enabled=canMix&&masterOn);Text("Teto "+String.format(java.util.Locale.ROOT,"%.1f dBFS",masterCeiling));Slider(masterCeiling,{masterCeiling=it;save()},valueRange=-6f..-.1f,enabled=canMix&&masterOn);Text("Master estéreo ao vivo e no render. Não é medidor LUFS ou true peak.");OutlinedButton(onClick={preview()},enabled=idle&&audio().isNotEmpty()){Text("Ouvir master")};OutlinedButton(onClick={exporter.launch("EFG-master.wav")},enabled=idle&&audio().isNotEmpty()){Text("Exportar WAV")}}}}
       "Letra"->{
@@ -827,7 +827,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.16 OBOE · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.17 INTEGRATED · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      if(page!="Projetos"){

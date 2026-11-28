@@ -1,5 +1,5 @@
 package com.efg.studio
-object Arrangement {
+object SongArrangement {
  const val MAX=64
  data class Marker(val id:String,val name:String,val ms:Int)
  fun ordered(markers:List<Marker>)=markers.sortedWith(compareBy<Marker>{it.ms}.thenBy{it.name})
