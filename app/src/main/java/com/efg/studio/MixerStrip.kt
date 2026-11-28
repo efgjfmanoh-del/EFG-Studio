@@ -110,8 +110,12 @@ import android.view.HapticFeedbackConstants
      OutlinedButton(onClick={routeOpen=true},enabled=enabled,modifier=Modifier.width(76.dp).height(36.dp).semantics{contentDescription="Canal de mix da pista $name"},contentPadding=PaddingValues(horizontal=4.dp),shape=RoundedCornerShape(6.dp)){
       Text(if(route==0)"M ▾" else "%02d ▾".format(route),fontSize=12.sp,color=if(enabled)c.primary else c.onSurfaceVariant)
      }
-     DropdownMenu(routeOpen,{routeOpen=false},modifier=Modifier.heightIn(max=320.dp)){
-      channels.forEachIndexed{i,ch->DropdownMenuItem(text={Text((if(i==0)"M · " else "%02d · ".format(i))+ch.name, maxLines=1,overflow=TextOverflow.Ellipsis)},trailingIcon={if(i==route)Text("✓",color=c.primary)},onClick={onRoute(i);routeOpen=false})}
+     DropdownMenu(routeOpen,{routeOpen=false},modifier=Modifier.heightIn(max=320.dp).widthIn(min=210.dp),containerColor=c.surface,shape=RoundedCornerShape(12.dp),tonalElevation=0.dp,shadowElevation=6.dp){
+      Text("Canal de saída",fontSize=12.sp,color=c.primary,fontWeight=FontWeight.Bold,modifier=Modifier.padding(12.dp))
+      channels.forEachIndexed{i,ch->
+       val tint=if(ch.color==0L)c.primary else Color(ch.color)
+       DropdownMenuItem(modifier=Modifier.padding(horizontal=5.dp,vertical=1.dp).background(if(i==route)c.primaryContainer else c.surface,RoundedCornerShape(7.dp)),text={Text(ch.name,maxLines=1,overflow=TextOverflow.Ellipsis,color=c.onSurface)},leadingIcon={Box(Modifier.size(32.dp).background(tint.copy(alpha=.2f),RoundedCornerShape(6.dp)),contentAlignment=Alignment.Center){Text(if(i==0)"M" else "%02d".format(i),color=tint,fontSize=11.sp,fontWeight=FontWeight.Bold)}},trailingIcon={if(i==route)Text("✓",color=c.primary)},onClick={onRoute(i);routeOpen=false})
+      }
      }
     }
     Text(channels.getOrNull(route)?.name.orEmpty(),fontSize=10.sp,color=c.onSurface,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)

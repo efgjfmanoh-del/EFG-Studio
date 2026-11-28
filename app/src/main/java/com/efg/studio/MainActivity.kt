@@ -444,7 +444,12 @@ class MainActivity:ComponentActivity(){
     outline=Color(brand.line),outlineVariant=Color(brand.line),inverseSurface=Color(brand.text),inverseOnSurface=Color(brand.deep),inversePrimary=Color(brand.container))
     else if(paletteIndex==4) lightColorScheme(primary=Color(p.accent),onPrimary=Color(p.onAccent),background=Color(p.bg),surface=Color(p.card),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),onSurfaceVariant=Color(p.muted))
     else darkColorScheme(primary=Color(p.accent),onPrimary=Color(p.onAccent),background=Color(p.bg),surface=Color(p.card),onSurface=Color(p.fg),onBackground=Color(p.fg),outline=Color(p.line),onSurfaceVariant=Color(p.muted))
-   MaterialTheme(colorScheme=scheme){ CompositionLocalProvider(LocalContentColor provides scheme.onSurface,LocalKnobHaptics provides knobHaptics){ Studio() } }
+   val themed=if(brand!=null)scheme else scheme.copy(
+    primaryContainer=Color(p.line),onPrimaryContainer=Color(p.fg),secondary=Color(p.accent),onSecondary=Color(p.onAccent),secondaryContainer=Color(p.line),onSecondaryContainer=Color(p.fg),
+    tertiary=Color(p.accent),onTertiary=Color(p.onAccent),tertiaryContainer=Color(p.line),onTertiaryContainer=Color(p.fg),
+    surfaceVariant=Color(p.card),surfaceTint=Color(p.accent),surfaceContainer=Color(p.card),surfaceContainerHigh=Color(p.card),surfaceContainerHighest=Color(p.card),surfaceContainerLow=Color(p.bg),surfaceContainerLowest=Color(p.bg),
+    outlineVariant=Color(p.line),inverseSurface=Color(p.fg),inverseOnSurface=Color(p.bg),inversePrimary=Color(p.line))
+   MaterialTheme(colorScheme=themed){ CompositionLocalProvider(LocalContentColor provides themed.onSurface,LocalKnobHaptics provides knobHaptics){ Studio() } }
   }
  }
 
@@ -588,13 +593,13 @@ class MainActivity:ComponentActivity(){
         lanes.forEachIndexed{i,l->
          val wave=waveforms[l.file]
          val col=Color(laneColor(l));val fg=StudioTimelineInk.text
-         if(clipSelected==l.id&&l.frames>0){ClipActions(Modifier.fillMaxWidth(),idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,snapFrame(cursor*48))!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{normalizeClip(l)},{controlLane=l.id;clipControl="Ganho do clipe";editValue=l.clipGainDb},{controlLane=l.id;clipControl="Deslocamento";editValue=l.start/48f},{fadeLane=l.id;fadeInMs=l.envelope.inFrames/48f;fadeOutMs=l.envelope.outFrames/48f},{noiseLane=l.id;noiseStrength=.65f},{clipSelected=""})}
+         if(clipSelected==l.id&&l.frames>0){ClipActions(Modifier.fillMaxWidth(),l.name,col,idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,snapFrame(cursor*48))!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{normalizeClip(l)},{controlLane=l.id;clipControl="Ganho do clipe";editValue=l.clipGainDb},{controlLane=l.id;clipControl="Deslocamento";editValue=l.start/48f},{fadeLane=l.id;fadeInMs=l.envelope.inFrames/48f;fadeOutMs=l.envelope.outFrames/48f},{noiseLane=l.id;noiseStrength=.65f},{clipSelected=""})}
          Box(Modifier.fillMaxWidth().height(66.dp)){
          Row(Modifier.fillMaxWidth().fillMaxHeight().background(StudioTimelineInk.background,RoundedCornerShape(8.dp)),verticalAlignment=Alignment.CenterVertically){
           StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()},{fx=l.id;fxFrom="Estúdio";page="FX"},{selected=l.id;clipSelected=l.id;save()},l.frames>0)
           val liveLane by rememberUpdatedState(l)
           Canvas(Modifier.weight(1f).fillMaxHeight().padding(start=3.dp,end=2.dp,top=4.dp,bottom=4.dp).pointerInput(l.id,seekEnabled){
-           detectTapGestures{p->val cur=liveLane;val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);if(cur.frames>0&&TimelineMath.contains(cur.start,length(cur),at)){selected=cur.id;clipSelected=cur.id;save()}else{clipSelected="";if(seekEnabled)seekTo(at)}}
+           detectTapGestures(onLongPress={p->val cur=liveLane;val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);if(cur.frames>0&&TimelineMath.contains(cur.start,length(cur),at)){selected=cur.id;clipSelected=cur.id;save()}},onTap={p->val cur=liveLane;val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);if(cur.frames>0&&TimelineMath.contains(cur.start,length(cur),at)){selected=cur.id;clipSelected=cur.id;save()}else{clipSelected="";if(seekEnabled)seekTo(at)}})
           }.pointerInput(l.id,idle,seekEnabled){
            if(!seekEnabled)return@pointerInput
            var original:Lane?=null;var delta=0f;var mode=0;var span=1;var origin=0
@@ -707,14 +712,7 @@ class MainActivity:ComponentActivity(){
          }}}
          StudioSectionLabel("Biblioteca de plugins","${Inserts.Kind.values().size} efeitos")
          OutlinedButton(onClick={addFx=!addFx},enabled=canMix&&slots(lane).size<limit,modifier=Modifier.fillMaxWidth()){Text(if(addFx)"− Fechar biblioteca" else "+ Adicionar efeito")}
-         if(addFx){
-          Inserts.Kind.values().groupBy{it.category}.forEach{(category,kinds)->
-           Card(Modifier.fillMaxWidth()){Column(Modifier.padding(4.dp)){
-            TextButton(onClick={fxCategory=if(fxCategory==category)"" else category},modifier=Modifier.fillMaxWidth()){Text(category+" · "+kinds.size+if(fxCategory==category)"  ▾" else "  ›")}
-            if(fxCategory==category)kinds.forEach{k->TextButton(onClick={editSlots(lane.id){it+Inserts.newSlot(UUID.randomUUID().toString(),k)};addFx=false},enabled=canMix&&slots(lane).size<limit,modifier=Modifier.fillMaxWidth()){Text(k.label)}}
-           }}
-          }
-         }
+         if(addFx)ThemedPluginLibrary(fxCategory,{fxCategory=it},canMix&&slots(lane).size<limit){k->editSlots(lane.id){it+Inserts.newSlot(UUID.randomUUID().toString(),k)};addFx=false}
          if(busIndex==null)Disclosure("Sidechain · roteamento individual",false){
           TextButton(onClick={change(lane.id){it.copy(sidechain="")}},enabled=canMix){Text(if(lane.sidechain.isEmpty())"✓ Desligado" else "Desligar")}
           lanes.filter{it.id!=lane.id}.forEach{source->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(lane.sidechain==source.id,{change(lane.id){it.copy(sidechain=source.id)}},enabled=canMix);Text(source.name)}}
@@ -837,7 +835,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.20 STUDIO DOCK · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.21 VISUAL COHESION · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      if(page!="Projetos"){
@@ -879,14 +877,11 @@ class MainActivity:ComponentActivity(){
    }},confirmButton={TextButton(onClick={if(lane!=null&&idle)change(lane.id){it.copy(envelope=it.envelope.withIn(it.trimIn,length(it),fadeInMs.roundToInt()).withOut(it.frames-it.trimOut,length(it),fadeOutMs.roundToInt()))};fadeLane=""},enabled=idle&&lane!=null){Text("Aplicar")}},dismissButton={TextButton(onClick={fadeLane=""}){Text("Cancelar")}})
   }
   if(clipControl.isNotEmpty()){
-   val lane=lanes.firstOrNull{it.id==controlLane};val isGain=clipControl=="Ganho do clipe"
-   val limit=(Wav.MAX_FRAMES-(lane?.let{length(it)}?:1))/48f
-   AlertDialog(onDismissRequest={clipControl=""},title={Text(clipControl)},text={Column{
-    Text(if(isGain)String.format(java.util.Locale.ROOT,"%.1f dB",editValue) else TimelineMath.clock(editValue.roundToInt()))
-    Slider(editValue.coerceIn(if(isGain)ClipGain.MIN_DB else 0f,if(isGain)ClipGain.MAX_DB else limit.coerceAtLeast(1f)),{editValue=it},valueRange=if(isGain)ClipGain.MIN_DB..ClipGain.MAX_DB else 0f..limit.coerceAtLeast(1f))
-    Row{TextButton(onClick={editValue=if(isGain)0f else (editValue-10f).coerceAtLeast(0f)}){Text(if(isGain)"0 dB" else "−10 ms")};if(!isGain)TextButton(onClick={editValue=(editValue+10f).coerceAtMost(limit)}){Text("+10 ms")}}
-    Text(if(isGain)"Antes dos FX e do mixer. WAV original preservado." else "Move apenas este clipe na timeline.",fontSize=11.sp)
-   }},confirmButton={TextButton(onClick={if(lane!=null&&idle)change(lane.id){if(isGain)it.copy(clipGainDb=ClipGain.safe(editValue))else it.copy(start=snapFrame(editValue.roundToInt()*48).coerceIn(0,Wav.MAX_FRAMES-length(it)))};clipControl=""},enabled=lane!=null&&idle){Text("Aplicar")}},dismissButton={TextButton(onClick={clipControl=""}){Text("Cancelar")}})
+   val lane=lanes.firstOrNull{it.id==controlLane}
+   if(lane!=null)ClipParameterDialog(lane.name,lane.clipGainDb,lane.start/48f,(Wav.MAX_FRAMES-length(lane))/48f,idle,{db,ms->
+    if(idle)change(lane.id){it.copy(clipGainDb=ClipGain.safe(db),start=(ms.roundToInt()*48).coerceIn(0,Wav.MAX_FRAMES-length(it)))}
+    clipControl=""
+   },{clipControl=""})
   }
   if(projectDialog)AlertDialog(onDismissRequest={projectDialog=false},title={Text("Novo projeto")},text={OutlinedTextField(projectTitle,{projectTitle=it},singleLine=true)},confirmButton={TextButton(onClick={if(projectTitle.isNotBlank()){newProject(projectTitle);zoom=1f;page="Estúdio";projectDialog=false}}){Text("Criar")}},dismissButton={TextButton(onClick={projectDialog=false}){Text("Cancelar")}})
   if(calibrationConfirm)AlertDialog(onDismissRequest={calibrationConfirm=false},title={Text("Confirmar loopback físico")},text={Text("Confirme que a saída de linha USB está conectada à entrada de linha compatível, ganho baixo, phantom power e monitoramento direto desligados, sem fones ou alto-falantes. O teste usa um sinal baixo por 4 segundos; não grava no projeto.")},confirmButton={TextButton(onClick={calibrationConfirm=false;startCalibration()}){Text("Iniciar teste")}},dismissButton={TextButton(onClick={calibrationConfirm=false}){Text("Cancelar")}})

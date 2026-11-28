@@ -64,10 +64,8 @@ import androidx.compose.ui.unit.sp
   ScrubLayer(cursor,window,span,enabled,Modifier.matchParentSize(),onSeek)
  }
 }
-@Composable fun StudioIconButton(kind:String,label:String,enabled:Boolean=true,action:()->Unit){
- val c=MaterialTheme.colorScheme;val ink=if(enabled)c.primary else c.onSurfaceVariant.copy(alpha=.45f)
- Box(Modifier.size(38.dp,40.dp).clickable(enabled=enabled,onClick=action).semantics{contentDescription=label;role=Role.Button},contentAlignment=Alignment.Center){
-  Canvas(Modifier.size(23.dp)){
+@Composable fun StudioGlyph(kind:String,ink:Color,modifier:Modifier=Modifier){
+ Canvas(modifier.size(23.dp)){
    val w=size.width;val h=size.height;val stroke=1.8.dp.toPx()
    fun line(x:Float,y:Float,X:Float,Y:Float)=drawLine(ink,Offset(x*w,y*h),Offset(X*w,Y*h),stroke,androidx.compose.ui.graphics.StrokeCap.Round)
    fun rect(x:Float,y:Float,X:Float,Y:Float)=drawRoundRect(ink,Offset(x*w,y*h),androidx.compose.ui.geometry.Size((X-x)*w,(Y-y)*h),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),style=androidx.compose.ui.graphics.drawscope.Stroke(stroke))
@@ -76,6 +74,11 @@ import androidx.compose.ui.unit.sp
     "cut"->{circle(.22f,.74f,.14f);circle(.72f,.74f,.14f);line(.31f,.63f,.82f,.13f);line(.63f,.63f,.12f,.13f)}
     "copy"->{rect(.12f,.12f,.65f,.65f);rect(.37f,.37f,.88f,.88f)}
     "trash"->{line(.17f,.25f,.83f,.25f);line(.35f,.12f,.65f,.12f);rect(.26f,.29f,.74f,.9f);line(.42f,.4f,.42f,.77f);line(.58f,.4f,.58f,.77f)}
+    "eq"->{line(.1f,.75f,.9f,.75f);drawPath(Path().apply{moveTo(.08f*w,.7f*h);cubicTo(.35f*w,.7f*h,.36f*w,.15f*h,.55f*w,.23f*h);quadraticTo(.7f*w,.35f*h,.92f*w,.63f*h)},ink,style=androidx.compose.ui.graphics.drawscope.Stroke(stroke))}
+    "compress"->{line(.12f,.85f,.5f,.36f);line(.5f,.36f,.9f,.25f);line(.12f,.85f,.12f,.1f);line(.12f,.85f,.9f,.85f)}
+    "wave"->{for(i in 1..7){val x=i/8f;val a=if(i%2==0).36f else .14f;line(x,.5f-a,x,.5f+a)}}
+    "echo"->{circle(.25f,.5f,.16f);circle(.55f,.5f,.11f);circle(.82f,.5f,.06f)}
+    "noise"->{line(.12f,.78f,.88f,.78f);for(i in 1..6){val x=i/7f;line(x,.68f,x,if(i%2==0).2f else .43f)}}
     "normalize"->{line(.1f,.15f,.9f,.15f);line(.1f,.85f,.9f,.85f);for(i in 1..5){val x=i/6f;val a=if(i==3).28f else .12f;line(x,.5f-a,x,.5f+a)}}
     "gain"->{line(.12f,.5f,.88f,.5f);circle(.53f,.5f,.12f);line(.5f,.15f,.5f,.3f)}
     "fade"->{line(.12f,.85f,.43f,.2f);line(.43f,.2f,.6f,.2f);line(.6f,.2f,.88f,.85f)}
@@ -94,20 +97,34 @@ import androidx.compose.ui.unit.sp
     else->{line(.2f,.2f,.8f,.8f);line(.8f,.2f,.2f,.8f)}
    }
   }
+}
+@Composable fun StudioIconButton(kind:String,label:String,enabled:Boolean=true,action:()->Unit){
+ val c=MaterialTheme.colorScheme
+ Box(Modifier.size(38.dp,40.dp).clickable(enabled=enabled,onClick=action).semantics{contentDescription=label;role=Role.Button},contentAlignment=Alignment.Center){
+  StudioGlyph(kind,if(enabled)c.primary else c.onSurfaceVariant.copy(alpha=.45f))
  }
 }
-@Composable fun ClipActions(modifier:Modifier=Modifier,canEdit:Boolean,canCut:Boolean,canCopy:Boolean,onCut:()->Unit,onCopy:()->Unit,onRemove:()->Unit,onNormalize:()->Unit,onGain:()->Unit,onMove:()->Unit,onFade:()->Unit,onNoise:()->Unit,onClose:()->Unit){
+@Composable private fun ClipActionKey(kind:String,label:String,enabled:Boolean,action:()->Unit){
  val c=MaterialTheme.colorScheme
- Row(modifier.background(c.surface,RoundedCornerShape(10.dp)).border(1.dp,c.outline,RoundedCornerShape(10.dp)).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(1.dp)){
-  StudioIconButton("cut","Cortar na agulha",canCut,onCut)
-  StudioIconButton("copy","Duplicar clipe",canCopy,onCopy)
-  StudioIconButton("trash","Remover clipe",canEdit,onRemove)
-  StudioIconButton("normalize","Normalizar pico",canEdit,onNormalize)
-  StudioIconButton("gain","Ganho do clipe",canEdit,onGain)
-  StudioIconButton("move","Deslocamento",canEdit,onMove)
-  StudioIconButton("fade","Fade In / Out",canEdit,onFade)
-  StudioIconButton("normalize","Redução de ruído",canEdit,onNoise)
-  StudioIconButton("close","Fechar edição",true,onClose)
+ Column(Modifier.widthIn(min=54.dp).heightIn(min=55.dp).background(c.surface,RoundedCornerShape(8.dp)).border(1.dp,c.outline,RoundedCornerShape(8.dp)).clickable(enabled=enabled,role=Role.Button,onClick=action).padding(horizontal=5.dp,vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+  StudioGlyph(kind,if(enabled)c.primary else c.onSurfaceVariant.copy(alpha=.45f))
+  Text(label,fontSize=10.sp,maxLines=1,color=if(enabled)c.onSurface else c.onSurfaceVariant)
+ }
+}
+@Composable fun ClipActions(modifier:Modifier=Modifier,name:String,tint:Color,canEdit:Boolean,canCut:Boolean,canCopy:Boolean,onCut:()->Unit,onCopy:()->Unit,onRemove:()->Unit,onNormalize:()->Unit,onGain:()->Unit,onMove:()->Unit,onFade:()->Unit,onNoise:()->Unit,onClose:()->Unit){
+ val c=MaterialTheme.colorScheme
+ Column(modifier.background(c.background,RoundedCornerShape(12.dp)).border(1.dp,c.outline,RoundedCornerShape(12.dp)).padding(5.dp)){
+  Row(verticalAlignment=Alignment.CenterVertically){StudioGlyph("wave",tint);Spacer(Modifier.width(5.dp));Text(name,fontWeight=FontWeight.Bold,fontSize=12.sp,color=tint,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f));Text("Clipe selecionado",fontSize=10.sp,color=c.onSurfaceVariant);StudioIconButton("close","Fechar edição",true,onClose)}
+  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+   ClipActionKey("cut","Cortar",canCut,onCut)
+   ClipActionKey("copy","Copiar",canCopy,onCopy)
+   ClipActionKey("trash","Excluir",canEdit,onRemove)
+   ClipActionKey("normalize","Normalizar",canEdit,onNormalize)
+   ClipActionKey("gain","Ganho",canEdit,onGain)
+   ClipActionKey("move","Mover",canEdit,onMove)
+   ClipActionKey("fade","Fades",canEdit,onFade)
+   ClipActionKey("noise","Ruído",canEdit,onNoise)
+  }
  }
 }
 

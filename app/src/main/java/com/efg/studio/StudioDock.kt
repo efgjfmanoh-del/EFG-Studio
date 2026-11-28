@@ -38,13 +38,13 @@ import androidx.compose.ui.unit.sp
 }
 @Composable private fun DockKey(kind:String,label:String,enabled:Boolean,active:Boolean=false,modifier:Modifier=Modifier,onClick:()->Unit){
  val c=MaterialTheme.colorScheme
- val shape=RoundedCornerShape(10.dp)
+ val shape=RoundedCornerShape(if(kind=="record"||kind=="play")24.dp else 8.dp)
  val accent=when(kind){"record"->Color(0xFFB83A49);"play"->c.primary;else->c.primaryContainer}
  val fill=when{!enabled->c.surface;kind=="record"||kind=="play"||active->accent;else->c.surface}
  val ink=when{!enabled->c.onSurfaceVariant.copy(alpha=.5f);kind=="record"->Color.White;kind=="play"->c.onPrimary;active->c.onPrimaryContainer;else->c.primary}
- Column(modifier.heightIn(min=48.dp).clipDock(shape,fill,if(active)c.primary else c.outline,enabled,label,onClick).padding(vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+ Column(modifier.heightIn(min=48.dp).clipDock(shape,fill,if(active)c.primary else Color.Transparent,enabled,label,onClick).padding(vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
   DockGlyph(kind,ink)
-  Text(label,fontSize=9.sp,maxLines=1,color=ink,fontWeight=if(kind=="record"||kind=="play")FontWeight.Bold else FontWeight.Normal)
+  if(kind=="record")Text(label,fontSize=10.sp,maxLines=1,color=ink,fontWeight=FontWeight.Bold)
  }
 }
 private fun Modifier.clipDock(shape:RoundedCornerShape,fill:Color,border:Color,enabled:Boolean,label:String,onClick:()->Unit)=this.background(fill,shape).border(1.dp,border,shape).clickable(enabled=enabled,role=Role.Button,onClick=onClick).semantics{contentDescription=label}

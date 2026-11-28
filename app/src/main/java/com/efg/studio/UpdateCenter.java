@@ -98,7 +98,7 @@ final class UpdateCenter {
             Info result=tag==null?null:new Info(new JSONObject(fetch(BASE+tag+"/update.json",65536)),tag);
             if(result!=null){int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES; if(!matches(signatures(a.getPackageManager().getPackageInfo(a.getPackageName(),flags)),result.cert))throw new SecurityException("Certificado incompatível com a instalação atual");}
             ui(()->{checking=false;checkedAt=System.currentTimeMillis();info=result;status=result==null?"Você já está atualizado":"Nova versão "+result.name+" disponível";refresh();});
-        }catch(Exception e){ui(()->{checking=false;checkedAt=System.currentTimeMillis();status=e instanceof SecurityException?"Atualização incompatível com esta assinatura.":"Sem conexão com o canal. Tente novamente.";refresh();});}});
+        }catch(Exception e){ui(()->{checking=false;checkedAt=System.currentTimeMillis();status=e instanceof SecurityException?"Atualização incompatível com esta assinatura.":e.getMessage()!=null&&e.getMessage().matches("HTTP [0-9]{3}")?"Canal indisponível ("+e.getMessage()+"). Tente novamente.":"Sem conexão com o canal. Tente novamente.";refresh();});}});
     }
     static String relativePath(Info v){return "studio-updates/studio-"+v.code+".apk";}
     File file(Info v){File dir=a.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);if(dir==null)throw new IllegalStateException("Armazenamento indisponível");return new File(dir,relativePath(v));}
@@ -159,22 +159,36 @@ final class UpdateCenter {
     }
     private int themeBg=0xff0b2530, themeSurface=0xff103343, themeAccent=0xff4fb0d8, themeText=0xfff2f5f7;
     void setPalette(int bg,int surface,int accent,int text){themeBg=bg;themeSurface=surface;themeAccent=accent;themeText=text;}
+    private GradientDrawable panel(int fill,int stroke,int radius){GradientDrawable bg=new GradientDrawable();bg.setColor(fill);bg.setCornerRadius(dp(radius));if(stroke!=0)bg.setStroke(dp(1),stroke);return bg;}
+    private Button action(String title,boolean accent,Runnable run){
+        Button b=new Button(a);b.setAllCaps(false);b.setText(title);b.setTextSize(14);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setPadding(dp(10),dp(8),dp(10),dp(8));
+        android.content.res.ColorStateList colors=new android.content.res.ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{themeText&0x66ffffff,accent?themeBg:themeText});
+        b.setTextColor(colors);b.setBackground(panel(accent?themeAccent:themeSurface,accent?0:themeAccent,12));b.setBackgroundTintList(null);b.setStateListAnimator(null);b.setOnClickListener(v->run.run());return b;
+    }
+    private void addAction(LinearLayout content,Button b){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);content.addView(b,lp);}
+    private void confirmCancel(){
+        if(id<0||verifying||verified)return;
+        AlertDialog c=new AlertDialog.Builder(a).setTitle("Cancelar transferência?").setMessage("O arquivo parcial será removido. Você poderá baixar novamente.").setNegativeButton("Continuar baixando",null).setPositiveButton("Cancelar download",(dd,ww)->{if(id>=0&&!verifying&&!verified)clearDownload("Download cancelado.");}).create();
+        c.show();if(c.getWindow()!=null)c.getWindow().setBackgroundDrawable(panel(themeBg,themeAccent,16));c.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(themeAccent);c.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(themeAccent);
+        int messageId=android.R.id.message;TextView message=c.findViewById(messageId);if(message!=null)message.setTextColor(themeText);
+    }
     void show(){
         if(dialog!=null&&dialog.isShowing())return;
         boolean report=showReport;
         if(report){showReport=false;history.edit().putLong("seenVersion",installed).apply();}
-        LinearLayout content=new LinearLayout(a);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(20),dp(8),dp(20),dp(10));content.setBackgroundColor(themeBg);
-        if(report){TextView reportText=new TextView(a);reportText.setText("Versão "+installedName+" instalada! Consulte as novidades da versão.");reportText.setTextSize(14);reportText.setTextColor(themeText);reportText.setPadding(0,0,0,dp(12));content.addView(reportText);}
-        detail=new TextView(a);detail.setTextSize(15);detail.setTextColor(themeText);content.addView(detail);bar=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(100);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(themeAccent));content.addView(bar,new LinearLayout.LayoutParams(-1,dp(24)));
-        checkButton=new Button(a);checkButton.setText("Verificar atualizações");checkButton.setOnClickListener(v->check());content.addView(checkButton);
-        downloadButton=new Button(a);downloadButton.setText("Baixar em segundo plano");downloadButton.setOnClickListener(v->start());content.addView(downloadButton);
-        installButton=new Button(a);installButton.setText("Instalar atualização");installButton.setOnClickListener(v->install());content.addView(installButton);
-        cancelButton=new Button(a);cancelButton.setText("Cancelar download");cancelButton.setOnClickListener(v->{if(id>=0&&!verifying&&!verified)new AlertDialog.Builder(a).setTitle("Cancelar transferência?").setMessage("O arquivo parcial será removido. Você poderá baixar novamente.").setNegativeButton("Continuar baixando",null).setPositiveButton("Cancelar download",(dd,ww)->{if(id>=0&&!verifying&&!verified)clearDownload("Download cancelado.");}).show();});content.addView(cancelButton);
-        ScrollView scroll=new ScrollView(a);scroll.addView(content);
-        TextView heading=new TextView(a);heading.setText("Central de atualizações · Teste");heading.setTextSize(20);heading.setTextColor(themeAccent);heading.setPadding(dp(20),dp(16),dp(20),dp(8));heading.setBackgroundColor(themeBg);
-        for(Button b:new Button[]{checkButton,downloadButton,installButton,cancelButton}){b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(themeSurface));b.setTextColor(themeText);}
-        dialog=new AlertDialog.Builder(a).setCustomTitle(heading).setView(scroll).setNegativeButton("Continuar usando o estúdio",null).create();
-        dialog.setOnDismissListener(v->{dialog=null;detail=null;bar=null;checkButton=null;downloadButton=null;installButton=null;cancelButton=null;});dialog.show();if(dialog.getWindow()!=null){android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(themeBg);bg.setCornerRadius(dp(16));dialog.getWindow().setBackgroundDrawable(bg);}dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(themeAccent);refresh();
+        LinearLayout content=new LinearLayout(a);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(18),dp(18),dp(18),dp(16));content.setBackground(panel(themeBg,0,18));
+        TextView heading=new TextView(a);heading.setText("↓  Central de atualizações");heading.setTextSize(20);heading.setTypeface(null,android.graphics.Typeface.BOLD);heading.setTextColor(themeAccent);content.addView(heading);
+        TextView channel=new TextView(a);channel.setText("EFG Studio  •  Canal de testes");channel.setTextSize(12);channel.setTextColor(themeText);channel.setPadding(0,dp(4),0,dp(14));content.addView(channel);
+        if(report){TextView reportText=new TextView(a);reportText.setText("Versão "+installedName+" instalada!");reportText.setTextSize(14);reportText.setTextColor(themeAccent);reportText.setPadding(0,0,0,dp(12));content.addView(reportText);}
+        LinearLayout state=new LinearLayout(a);state.setOrientation(LinearLayout.VERTICAL);state.setPadding(dp(12),dp(12),dp(12),dp(8));state.setBackground(panel(themeSurface,themeAccent,12));content.addView(state);
+        detail=new TextView(a);detail.setTextSize(14);detail.setTextColor(themeText);state.addView(detail);bar=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(100);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(themeAccent));bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(themeBg));state.addView(bar,new LinearLayout.LayoutParams(-1,dp(18)));
+        checkButton=action("↻  Verificar atualizações",false,()->check());addAction(content,checkButton);
+        downloadButton=action("↓  Baixar em segundo plano",true,()->start());addAction(content,downloadButton);
+        installButton=action("✓  Instalar atualização",true,()->install());addAction(content,installButton);
+        cancelButton=action("×  Cancelar download",false,()->confirmCancel());addAction(content,cancelButton);
+        Button close=action("Continuar usando o estúdio",false,()->{if(dialog!=null)dialog.dismiss();});addAction(content,close);
+        ScrollView scroll=new ScrollView(a);scroll.addView(content);dialog=new AlertDialog.Builder(a).setView(scroll).create();
+        dialog.setOnDismissListener(v->{dialog=null;detail=null;bar=null;checkButton=null;downloadButton=null;installButton=null;cancelButton=null;});dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().setBackgroundDrawable(panel(themeBg,themeAccent,18));refresh();
     }
     void refresh(){
         String label=verified?"Atualização pronta":id>=0?"Baixando "+progress+"%":info!=null?"Nova versão • "+info.name:showReport?"Atualizado • "+installedName:"Versão "+installedName;
