@@ -189,7 +189,7 @@ class MainActivity:ComponentActivity(){
  private var outputLevel by mutableFloatStateOf(0f)
  private var dropouts by mutableIntStateOf(0)
  private val canMix get()=!busy
- private fun liveSnapshot()=LiveDsp.Snapshot(lanes.associate{l->l.id to LiveDsp.Control(l.gain,l.pan,l.muted,l.solo,l.hp,l.drive,l.sidechain,l.duck,slots(l))},master(),monitor,rack,monitorDry)
+ private fun liveSnapshot()=LiveDsp.Snapshot(lanes.associate{l->l.id to LiveDsp.Control(l.gain,l.pan,l.muted,l.solo,l.hp,l.drive,l.sidechain,l.duck,DelaySync.slots(slots(l),bpm))},master(),monitor,DelaySync.rack(rack,bpm),monitorDry)
  private var target=""
  private val idle get()=!busy&&!recording&&!playing&&!monitorOnly
  private fun path(l:Lane)=File(filesDir,l.file)
@@ -302,7 +302,7 @@ class MainActivity:ComponentActivity(){
  private fun audio(exclude:String=""):List<Wav.Track>{
   val hasSolo=lanes.any{it.solo&&!it.muted&&it.frames>0&&it.id!=exclude}
   val tracks=lanes.filter{it.id!=exclude&&it.frames>0&&!it.muted&&(!hasSolo||it.solo)}
-  return tracks.map{Wav.Track(path(it),it.gain,it.pan,it.start,it.hp,it.drive,it.trimIn,it.trimOut,tracks.indexOfFirst{t->t.id==it.sidechain},it.duck,slots(it),it.id,it.clipGainDb,it.envelope)}
+  return tracks.map{Wav.Track(path(it),it.gain,it.pan,it.start,it.hp,it.drive,it.trimIn,it.trimOut,tracks.indexOfFirst{t->t.id==it.sidechain},it.duck,DelaySync.slots(slots(it),bpm),it.id,it.clipGainDb,it.envelope)}
  }
  private fun split(l:Lane){
   if(!idle||lanes.size>=32)return
@@ -381,7 +381,7 @@ class MainActivity:ComponentActivity(){
   }
  }
  private val exporter=registerForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")){uri->
-  if(uri!=null&&idle){val tracks=audio();val mastering=master();val routing=rack;busy=true;status="Exportando…";thread{try{Wav.mix(tracks,mix,mastering,routing);contentResolver.openOutputStream(uri,"w")!!.use{out->mix.inputStream().use{it.copyTo(out)}};runOnUiThread{if(!closed){busy=false;status="Mix exportado."}}}catch(e:Exception){runOnUiThread{if(!closed){busy=false;status="Erro: "+e.message}}}}}
+  if(uri!=null&&idle){val tracks=audio();val mastering=master();val routing=DelaySync.rack(rack,bpm);busy=true;status="Exportando…";thread{try{Wav.mix(tracks,mix,mastering,routing);contentResolver.openOutputStream(uri,"w")!!.use{out->mix.inputStream().use{it.copyTo(out)}};runOnUiThread{if(!closed){busy=false;status="Mix exportado."}}}catch(e:Exception){runOnUiThread{if(!closed){busy=false;status="Erro: "+e.message}}}}}
  }
  private val perm=registerForActivityResult(ActivityResultContracts.RequestPermission()){if(it)prepareRecord()else status="Microfone não autorizado."}
  private val calibrationPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){if(it&&idle)calibrationConfirm=true else calibrationMessage="Microfone não autorizado."}
@@ -706,7 +706,7 @@ class MainActivity:ComponentActivity(){
             }
            }
            Inserts.Kind.GATE->NoiseGatePanel(s,canMix,if(analyzing)reductions[s.id] else null,if(analyzing)preLevel else null,if(analyzing)postLevel else null){f->editSlot(lane.id,s.id,f)}
-           Inserts.Kind.DYNAMIC_EQ,Inserts.Kind.MULTIBAND,Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS,Inserts.Kind.DEESSER,Inserts.Kind.SATURATOR,Inserts.Kind.LIMITER,Inserts.Kind.WIDTH->SuitePanel(s,canMix,if(analyzing)reductions[s.id] else null){f->editSlot(lane.id,s.id,f)}
+           Inserts.Kind.DYNAMIC_EQ,Inserts.Kind.MULTIBAND,Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS,Inserts.Kind.DEESSER,Inserts.Kind.SATURATOR,Inserts.Kind.LIMITER,Inserts.Kind.WIDTH->SuitePanel(s,canMix,if(analyzing)reductions[s.id] else null,bpm){f->editSlot(lane.id,s.id,f)}
            Inserts.Kind.DRIVE->FxSlider("Drive",s.a,0f..1f,"",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
           }
          }}}
@@ -740,7 +740,7 @@ class MainActivity:ComponentActivity(){
         Disclosure("Identidade musical",true){
          OutlinedTextField(name,{name=it.take(64)},label={Text("Nome do projeto")},singleLine=true,modifier=Modifier.fillMaxWidth())
          TextButton(onClick={renameProject(name)},enabled=name.isNotBlank()){Text("Salvar nome")}
-         OutlinedTextField(tempo,{v->tempo=v.filter{it.isDigit()}.take(3);tempo.toIntOrNull()?.takeIf{it in 20..300}?.let{bpm=it;saveProjectInfo()}},label={Text("BPM (20–300)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+         OutlinedTextField(tempo,{v->tempo=v.filter{it.isDigit()}.take(3);tempo.toIntOrNull()?.takeIf{it in 20..300}?.let{bpm=it;saveProjectInfo()}},label={Text("BPM (20–300)")},singleLine=true,enabled=idle,modifier=Modifier.fillMaxWidth())
          OutlinedButton(onClick={analyzeBeat()},enabled=idle&&lanes.any{it.id==selected&&it.frames>0}){Text("Analisar pista selecionada")}
          beatAnalysis?.let{result->
           Text("Estimativa BPM: "+(result.bpm?.toString()?:"inconclusiva")+" · Tom: "+(result.key?:"inconclusivo"),fontWeight=FontWeight.Bold,fontSize=12.sp)

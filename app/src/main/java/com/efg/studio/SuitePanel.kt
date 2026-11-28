@@ -1,12 +1,14 @@
 package com.efg.studio
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-@Composable fun SuitePanel(s:Inserts.Slot,enabled:Boolean,gr:Float?,change:((Inserts.Slot)->Inserts.Slot)->Unit){
+@Composable fun SuitePanel(s:Inserts.Slot,enabled:Boolean,gr:Float?,bpm:Int,change:((Inserts.Slot)->Inserts.Slot)->Unit){
  val on=enabled&&s.enabled
  data class K(val label:String,val value:Float,val range:ClosedFloatingPointRange<Float>,val unit:String,val edit:(Float)->Inserts.Slot)
  fun a(n:String,r:ClosedFloatingPointRange<Float>,u:String)=K(n,s.a,r,u){s.copy(a=it)}
@@ -23,14 +25,18 @@ import androidx.compose.ui.unit.sp
   Inserts.Kind.GATE->emptyList()
   Inserts.Kind.LIMITER->listOf(a("Ceiling",-12f..-.1f,"dBFS"),b("Input",0f..18f,"dB"),release)
   Inserts.Kind.REVERB->listOf(a("Room",.1f..1f,""),b("Decay",.1f..5f,"s"),c("Damping",0f.. .95f,""),mix)
-  Inserts.Kind.DELAY->listOf(a("Time",10f..2000f,"ms"),b("Feedback",0f.. .8f,""),extra("Damping",0f.. .95f,""),mix)
+  Inserts.Kind.DELAY->(if(DelaySync.mode(s)==0)listOf(a("Time",10f..2000f,"ms"))else emptyList())+listOf(b("Feedback",0f.. .8f,""),extra("Damping",0f.. .95f,""),mix)
   Inserts.Kind.CHORUS->listOf(a("Rate",.1f..5f,"Hz"),b("Depth",1f..12f,"ms"),mix)
   Inserts.Kind.SATURATOR->listOf(a("Drive",0f..24f,"dB"),b("Output",-18f..6f,"dB"),mix)
   Inserts.Kind.WIDTH->listOf(K("Width",s.a*100,0f..200f,"%"){s.copy(a=it/100)},mix)
   else->emptyList()
  }
  if(s.kind in listOf(Inserts.Kind.DYNAMIC_EQ,Inserts.Kind.DEESSER,Inserts.Kind.MULTIBAND,Inserts.Kind.GATE,Inserts.Kind.LIMITER))GainReductionMeter(gr)
- if(s.kind==Inserts.Kind.DELAY){Row{Switch(s.c>=.5f,{v->change{it.copy(c=if(v)1f else 0f)}},enabled=on);Text("Ping-pong")}}
+ if(s.kind==Inserts.Kind.DELAY){
+  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){DelaySync.labels.forEachIndexed{i,label->FilterChip(selected=DelaySync.mode(s)==i,onClick={change{it.copy(extra2=i.toFloat())}},label={Text(label)},enabled=on&&(i==0||DelaySync.millis(i,bpm)!=null))}}
+  if(DelaySync.mode(s)!=0)Text("Sync · "+DelaySync.resolve(s,bpm).a.toInt()+" ms · "+bpm+" BPM"+(if(DelaySync.millis(DelaySync.mode(s),bpm)==null)" · limitado a 2 s" else ""),fontSize=11.sp)
+  Row{Switch(s.c>=.5f,{v->change{it.copy(c=if(v)1f else 0f)}},enabled=on);Text("Ping-pong")}
+ }
  if(s.kind==Inserts.Kind.SATURATOR){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){listOf("Soft","Round","Clip").forEachIndexed{i,n->FilterChip(selected=s.c.toInt()==i,onClick={change{it.copy(c=i.toFloat())}},label={Text(n)},enabled=on)}}}
  if(s.kind==Inserts.Kind.MULTIBAND)Text("Três envelopes independentes · controles compartilhados",fontSize=11.sp)
  if(s.kind==Inserts.Kind.LIMITER)Text("Limitador de pico de amostra · não True Peak",fontSize=11.sp)
