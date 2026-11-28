@@ -24,7 +24,17 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: bash automation/prepare-android-sdk.sh
-      - run: sdkmanager 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - name: Provision pinned NDK and CMake
+        run: |
+          set -euo pipefail
+          manager="$(command -v sdkmanager || true)"
+          if [[ -z "$manager" ]]; then
+            manager="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -1)"
+          fi
+          test -x "$manager"
+          "$manager" --sdk_root="$ANDROID_HOME" 'ndk;27.2.12479018' 'cmake;3.22.1'
+          test -f "$ANDROID_HOME/ndk/27.2.12479018/source.properties"
+          test -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake"
       - run: gradle :oboe-lab:assembleDebug :oboe-lab:lintDebug --no-daemon
       - name: Check independent APK
         run: |
