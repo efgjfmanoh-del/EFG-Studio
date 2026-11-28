@@ -8,4 +8,13 @@ class TakeTimingTest {
   assertEquals(0,TakeTiming.correctedStart(0,1000,100))
   assertEquals(Wav.MAX_FRAMES-1000,TakeTiming.correctedStart(Wav.MAX_FRAMES-1000,1000,-100))
  }
+
+ @Test fun clockAlignmentAndZeroBoundary(){
+  val offset=TakeTiming.timestampOffset(4800,1_100_000_000L,2400,1_100_000_000L,0)
+  assertEquals(-2400,offset!!)
+  assertEquals(-2400,TakeTiming.stableOffset(listOf(-2410,-2400,-2390))!!)
+  assertNull(TakeTiming.stableOffset(listOf(-2000,0,2000)))
+  assertEquals(TakeTiming.Placement(0,2400),TakeTiming.placement(0,48000,0,offset))
+  assertEquals(TakeTiming.Placement(43200,0),TakeTiming.placement(48000,48000,100,offset))
+ }
 }

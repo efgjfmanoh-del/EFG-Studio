@@ -5,7 +5,7 @@ import kotlin.math.*
 /** Per-channel insert chain. Each instance owns its filter and envelope history. */
 object Inserts {
  enum class Kind(val label:String,val category:String){FILTER("EFG Filter","Equalizadores"),EQ("EFG EQ · 3 bandas","Equalizadores"),PARAMETRIC("EFG EQ · Paramétrico","Equalizadores"),MULTI_EQ("EFG EQ Professional","Equalizadores"),COMP("EFG Compressor","Compressores"),DRIVE("EFG Drive","Saturação"),DYNAMIC_EQ("EFG EQ Dynamic","Equalizadores"),MULTIBAND("EFG Multiband Compressor","Compressores"),REVERB("EFG Reverb","Ambiência"),DELAY("EFG Delay","Ambiência"),CHORUS("EFG Chorus","Modulação"),DEESSER("EFG De-Esser","Limpeza de áudio"),GATE("EFG Noise Gate","Limpeza de áudio"),SATURATOR("EFG Saturator","Saturação"),LIMITER("EFG Limiter","Limitação e estéreo"),WIDTH("EFG Stereo Width","Limitação e estéreo")}
- data class Slot(val id:String,val kind:Kind,val enabled:Boolean=true,val a:Float=0f,val b:Float=0f,val c:Float=0f,val attack:Float=5f,val release:Float=100f,val mix:Float=1f,val bands:List<MultiEq.Band> = emptyList(),val extra:Float=0f,val extra2:Float=0f)
+ data class Slot(val id:String,val kind:Kind,val enabled:Boolean=true,val a:Float=0f,val b:Float=0f,val c:Float=0f,val attack:Float=5f,val release:Float=100f,val mix:Float=1f,val bands:List<MultiEq.Band> = emptyList(),val extra:Float=0f,val extra2:Float=0f,val model:String="")
  fun legacy(hp:Boolean,drive:Float):List<Slot> = buildList{
   if(hp)add(Slot("legacy-filter",Kind.FILTER,a=80f))
   if(drive>0f)add(Slot("legacy-drive",Kind.DRIVE,a=drive))
@@ -29,11 +29,11 @@ object Inserts {
   Kind.WIDTH->Slot(id,kind,a=1f)
  }
  class Chain {
-  private class State(val kind:Kind){
+  private class State(val kind:Kind,val model:String){
    val low=FloatArray(2);val high=FloatArray(2);val prior=FloatArray(2);val hp=FloatArray(2)
    var gain=1f
    val multi=if(kind==Kind.MULTI_EQ)MultiEq.Processor() else null
-   val suite=if(kind in listOf(Kind.FILTER,Kind.EQ,Kind.PARAMETRIC,Kind.MULTI_EQ,Kind.COMP,Kind.DRIVE))null else FxSuite.Processor(kind)
+   val suite=if(kind in listOf(Kind.FILTER,Kind.EQ,Kind.PARAMETRIC,Kind.MULTI_EQ,Kind.COMP,Kind.DRIVE))null else FxSuite.Processor(kind,model)
    val z1=DoubleArray(2);val z2=DoubleArray(2)
   }
   private val states=HashMap<String,State>()
@@ -49,21 +49,21 @@ object Inserts {
     val capture=tap?.takeIf{it.id==s.id}
     if(capture!=null){left.copyInto(capture.preL,0,0,n);right.copyInto(capture.preR,0,0,n)}
     if(!s.enabled){states.remove(s.id);if(capture!=null){left.copyInto(capture.postL,0,0,n);right.copyInto(capture.postR,0,0,n);capture.found=true};continue}
-    val old=states[s.id];val state=if(old?.kind==s.kind)old else State(s.kind).also{states[s.id]=it}
+    val old=states[s.id];val state=if(old?.kind==s.kind&&old.model==s.model)old else State(s.kind,s.model).also{states[s.id]=it}
     when(s.kind){
      Kind.FILTER->{val alpha=coefficient(s.a.coerceIn(20f,500f))
       for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i];val y=alpha*(state.hp[k]+x-state.prior[k]);state.prior[k]=x;state.hp[k]=y;buf[i]=y}
      }
      Kind.EQ->{val lo=coefficient(250f);val hi=coefficient(3000f);val gl=db(s.a.coerceIn(-12f,12f));val gm=db(s.b.coerceIn(-12f,12f));val gh=db(s.c.coerceIn(-12f,12f))
       for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i];state.low[k]=lo*state.low[k]+(1-lo)*x;state.high[k]=hi*state.high[k]+(1-hi)*x
-       buf[i]=state.low[k]*gl+(state.high[k]-state.low[k])*gm+(x-state.high[k])*gh}
+       val y=state.low[k]*gl+(state.high[k]-state.low[k])*gm+(x-state.high[k])*gh;buf[i]=if(s.model=="console")AnalogColor.sample(y/32768f,1.15f,4)*32768f else y}
      }
      Kind.MULTI_EQ->state.multi!!.process(s.bands,left,right,n)
      Kind.PARAMETRIC->{val b=FxAnalysis.bell(s.a,s.b,s.c)
       for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i].toDouble();val y=b.b0*x+state.z1[k];state.z1[k]=b.b1*x-b.a1*y+state.z2[k];state.z2[k]=b.b2*x-b.a2*y;buf[i]=y.toFloat()}
      }
      Kind.COMP->{val threshold=db(s.a.coerceIn(-48f,0f))*32768f;val ratio=s.b.coerceIn(1f,20f);val makeup=db(s.c.coerceIn(-6f,12f));val attack=exp(-1f/(48f*s.attack.coerceIn(.1f,100f)));val release=exp(-1f/(48f*s.release.coerceIn(10f,1000f)));val wet=s.mix.coerceIn(0f,1f)
-      for(i in 0 until n){val peak=max(abs(detectorL?.get(i)?:left[i]),abs(detectorR?.get(i)?:right[i]));val target=if(peak>threshold)(threshold/peak).pow(1-1/ratio)else 1f
+      for(i in 0 until n){val peak=max(abs(detectorL?.get(i)?:left[i]),abs(detectorR?.get(i)?:right[i]));val target=if(s.model=="opto"){val above=20f*log10((peak/threshold).coerceAtLeast(.000001f));val knee=6f;val gr=when{above<=-knee/2->0f;above>=knee/2->above*(1-1/ratio);else->(1-1/ratio)*(above+knee/2).pow(2)/(2*knee)};db(-gr)}else if(peak>threshold)(threshold/peak).pow(1-1/ratio)else 1f
        val coeff=if(target<state.gain)attack else release;state.gain=coeff*state.gain+(1-coeff)*target
        val g=1f-wet+wet*state.gain*makeup;left[i]*=g;right[i]*=g}
      }

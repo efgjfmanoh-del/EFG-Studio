@@ -55,9 +55,9 @@ class StudioLayoutTest {
   assertTrue(TimelineMath.timeTicks(0,0).isEmpty())
  }
  @Test fun trackHeightReservesSpaceForControlsAndLargerText(){
-  assertEquals(96f,StudioLayoutPolicy.trackHeight(1f),.001f)
-  assertTrue(StudioLayoutPolicy.trackHeight(1.5f)>96f)
-  assertEquals(96f,StudioLayoutPolicy.trackHeight(Float.NaN),.001f)
+  assertEquals(112f,StudioLayoutPolicy.trackHeight(1f),.001f)
+  assertTrue(StudioLayoutPolicy.trackHeight(1.5f)>112f)
+  assertEquals(112f,StudioLayoutPolicy.trackHeight(Float.NaN),.001f)
  }
  @Test fun onlyUnsavedLegacyAudioGetsMigrated(){
   assertTrue(StudioLayoutPolicy.restoreLegacyAudio(true,false,true))
@@ -81,12 +81,17 @@ class StudioLayoutTest {
 
  @Test fun rotationAndMixerSizing(){
   assertFalse(StudioLayoutPolicy.wideChrome(393,false));assertTrue(StudioLayoutPolicy.wideChrome(780,true))
-  assertFalse(StudioLayoutPolicy.inlineMixer(780,false));assertFalse(StudioLayoutPolicy.inlineMixer(393,true));assertTrue(StudioLayoutPolicy.inlineMixer(1000,false))
+  assertTrue(StudioLayoutPolicy.inlineMixer(780,false));assertFalse(StudioLayoutPolicy.inlineMixer(393,true));assertTrue(StudioLayoutPolicy.inlineMixer(1000,false))
   assertTrue(StudioLayoutPolicy.denseMixer(240f));assertEquals(62f,StudioLayoutPolicy.mixerFaderHeight(240f,false),.001f)
   assertEquals(34f,StudioLayoutPolicy.mixerFaderHeight(160f,false),.001f);assertEquals(122f,StudioLayoutPolicy.mixerFaderHeight(500f,false),.001f)
   assertEquals(76f,StudioLayoutPolicy.mixerFaderHeight(500f,true),.001f)
  }
  @Test fun monitorRequestIsNotActiveWithoutSafeOutput(){
   assertEquals(0,StudioLayoutPolicy.monitorState(false,false));assertEquals(1,StudioLayoutPolicy.monitorState(true,false));assertEquals(2,StudioLayoutPolicy.monitorState(true,true))
+ }
+ @Test fun movingCursorKeepsViewportUntilBoundary(){
+  assertEquals(0,TimelineMath.followWindow(0,1000,10000))
+  assertEquals(10000,TimelineMath.followWindow(0,10000,10000))
+  assertEquals(.25f,TimelineMath.playheadFraction(12500,10000,10000),.0001f)
  }
 }

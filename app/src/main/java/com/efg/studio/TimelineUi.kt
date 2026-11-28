@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 @Composable fun GlobalPlayhead(modifier:Modifier=Modifier,header:Dp=76.dp,anchor:Float=TimelineMath.ANCHOR){
  val tint=Color(0xFFF2F5F7)
  Canvas(modifier){
+  if(anchor !in 0f..1f)return@Canvas
   val x=TimelineMath.surfaceAnchorX(size.width,header.toPx(),anchor);val tip=5.dp.toPx()
   drawLine(tint,Offset(x,tip),Offset(x,(size.height-tip).coerceAtLeast(tip)),1.5.dp.toPx())
   drawPath(Path().apply{moveTo(x-tip,0f);lineTo(x+tip,0f);lineTo(x,tip*1.6f);close()},tint)
@@ -81,6 +82,7 @@ import androidx.compose.ui.unit.sp
     "trash"->{line(.17f,.25f,.83f,.25f);line(.35f,.12f,.65f,.12f);rect(.26f,.29f,.74f,.9f);line(.42f,.4f,.42f,.77f);line(.58f,.4f,.58f,.77f)}
     "eq"->{line(.1f,.75f,.9f,.75f);drawPath(Path().apply{moveTo(.08f*w,.7f*h);cubicTo(.35f*w,.7f*h,.36f*w,.15f*h,.55f*w,.23f*h);quadraticTo(.7f*w,.35f*h,.92f*w,.63f*h)},ink,style=androidx.compose.ui.graphics.drawscope.Stroke(stroke))}
     "compress"->{line(.12f,.85f,.5f,.36f);line(.5f,.36f,.9f,.25f);line(.12f,.85f,.12f,.1f);line(.12f,.85f,.9f,.85f)}
+    "mic"->{rect(.36f,.08f,.64f,.55f);line(.2f,.45f,.2f,.65f);line(.8f,.45f,.8f,.65f);drawArc(ink,0f,180f,false,Offset(.2f*w,.38f*h),androidx.compose.ui.geometry.Size(.6f*w,.5f*h),style=androidx.compose.ui.graphics.drawscope.Stroke(stroke));line(.5f,.86f,.5f,.97f)}
     "wave"->{for(i in 1..7){val x=i/8f;val a=if(i%2==0).36f else .14f;line(x,.5f-a,x,.5f+a)}}
     "echo"->{circle(.25f,.5f,.16f);circle(.55f,.5f,.11f);circle(.82f,.5f,.06f)}
     "noise"->{line(.12f,.78f,.88f,.78f);for(i in 1..6){val x=i/7f;line(x,.68f,x,if(i%2==0).2f else .43f)}}
@@ -116,7 +118,7 @@ import androidx.compose.ui.unit.sp
   Text(label,fontSize=10.sp,maxLines=1,color=if(enabled)c.onSurface else c.onSurfaceVariant)
  }
 }
-@Composable fun ClipActions(modifier:Modifier=Modifier,name:String,tint:Color,canEdit:Boolean,canCut:Boolean,canCopy:Boolean,onCut:()->Unit,onCopy:()->Unit,onRemove:()->Unit,onNormalize:()->Unit,onGain:()->Unit,onMove:()->Unit,onFade:()->Unit,onNoise:()->Unit,onClose:()->Unit){
+@Composable fun ClipActions(modifier:Modifier=Modifier,name:String,tint:Color,canEdit:Boolean,canCut:Boolean,canCopy:Boolean,onCut:()->Unit,onCopy:()->Unit,onRemove:()->Unit,onNormalize:()->Unit,onGain:()->Unit,onMove:()->Unit,onFade:()->Unit,onNoise:()->Unit,onClose:()->Unit,canGain:Boolean=canEdit){
  val c=MaterialTheme.colorScheme
  Column(modifier.background(c.background,RoundedCornerShape(12.dp)).border(1.dp,c.outline,RoundedCornerShape(12.dp)).padding(5.dp)){
   Row(verticalAlignment=Alignment.CenterVertically){StudioGlyph("wave",tint);Spacer(Modifier.width(5.dp));Text(name,fontWeight=FontWeight.Bold,fontSize=12.sp,color=tint,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f));Text("Clipe selecionado",fontSize=10.sp,color=c.onSurfaceVariant);StudioIconButton("close","Fechar edição",true,onClose)}
@@ -125,7 +127,7 @@ import androidx.compose.ui.unit.sp
    ClipActionKey("copy","Copiar",canCopy,onCopy)
    ClipActionKey("trash","Excluir",canEdit,onRemove)
    ClipActionKey("normalize","Normalizar",canEdit,onNormalize)
-   ClipActionKey("gain","Ganho",canEdit,onGain)
+   ClipActionKey("gain","Ganho",canGain,onGain)
    ClipActionKey("move","Mover",canEdit,onMove)
    ClipActionKey("fade","Fades",canEdit,onFade)
    ClipActionKey("noise","Ruído",canEdit,onNoise)
@@ -178,14 +180,14 @@ object StudioTimelineInk {
  }
 }
 
-@Composable fun StudioMetaBar(clock:String,bpm:Int,key:String,zoom:Float,project:String,onMusic:()->Unit,onZoom:(Float)->Unit,canUndo:Boolean,canRedo:Boolean,onUndo:()->Unit,onRedo:()->Unit,rhythmEnabled:Boolean,metronome:Boolean,snapMode:MusicalGrid.Snap,musicalRuler:Boolean,onMetronome:()->Unit,onSnap:(MusicalGrid.Snap)->Unit,onRuler:()->Unit,meter:Int=4,wide:Boolean=false){
+@Composable fun StudioMetaBar(clock:String,bpm:Int,key:String,zoom:Float,project:String,onMusic:()->Unit,onZoom:(Float)->Unit,canUndo:Boolean,canRedo:Boolean,onUndo:()->Unit,onRedo:()->Unit,rhythmEnabled:Boolean,metronome:Boolean,snapMode:MusicalGrid.Snap,musicalRuler:Boolean,onMetronome:()->Unit,onSnap:(MusicalGrid.Snap)->Unit,onRuler:()->Unit,meter:Int=4,wide:Boolean=false,onKey:()->Unit=onMusic){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(12.dp)
  @Composable fun MusicBar(modifier:Modifier){
   Row(modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
    Text(clock,fontWeight=FontWeight.Bold,fontSize=15.sp,maxLines=1,modifier=Modifier.weight(1f))
-   listOf("BPM $bpm","Tom "+TimelineMath.keyLabel(key)).forEach{label->
-    Box(Modifier.border(1.dp,c.outline,shape).background(c.surface,shape).clickable(onClick=onMusic).padding(horizontal=8.dp,vertical=8.dp),contentAlignment=Alignment.Center){Text(label,fontSize=11.sp,maxLines=1,color=c.onSurface)}
+   listOf("BPM $bpm","Tom "+TimelineMath.keyLabel(key)).forEachIndexed{i,label->
+    Box(Modifier.border(1.dp,c.outline,shape).background(c.surface,shape).clickable(onClick=if(i==0)onMusic else onKey).padding(horizontal=8.dp,vertical=8.dp),contentAlignment=Alignment.Center){Text(label,fontSize=11.sp,maxLines=1,color=c.onSurface)}
    }
    Row(Modifier.border(1.dp,c.outline,shape).background(c.surface,shape),verticalAlignment=Alignment.CenterVertically){
     Box(Modifier.size(30.dp,36.dp).clickable{onZoom(1f/1.5f)}.semantics{contentDescription="Diminuir zoom"},contentAlignment=Alignment.Center){Text("−",color=c.primary,fontSize=18.sp)}
@@ -226,7 +228,7 @@ object StudioTimelineInk {
   }
  }
 }
-@Composable fun StudioTrackHeader(index:Int,name:String,kind:String,tint:Color,selected:Boolean,muted:Boolean,solo:Boolean,enabled:Boolean,onSelect:()->Unit,onMute:()->Unit,onSolo:()->Unit,canImport:Boolean,onImport:()->Unit,onRename:()->Unit,onMix:()->Unit,onFx:()->Unit,onEdit:()->Unit,canEdit:Boolean,panelWidth:Dp=104.dp,peak:PeakMeter.Reading?=null,metersLive:Boolean=false){
+@Composable fun StudioTrackHeader(index:Int,name:String,kind:String,tint:Color,selected:Boolean,muted:Boolean,solo:Boolean,enabled:Boolean,onSelect:()->Unit,onMute:()->Unit,onSolo:()->Unit,canImport:Boolean,onImport:()->Unit,onRename:()->Unit,onMix:()->Unit,onFx:()->Unit,onEdit:()->Unit,canEdit:Boolean,panelWidth:Dp=104.dp,peak:PeakMeter.Reading?=null,metersLive:Boolean=false,onDelete:()->Unit={},canDelete:Boolean=false,pan:Float=0f,onPan:(Float)->Unit={}){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(7.dp)
  Row(Modifier.width(panelWidth).clipToBounds().fillMaxHeight().background(c.surface,shape).border(1.dp,if(selected)tint else c.outline,shape).padding(3.dp),verticalAlignment=Alignment.CenterVertically){
@@ -254,10 +256,14 @@ object StudioTimelineInk {
       DropdownMenuItem(text={Text("Mix da pista")},onClick={open=false;onMix()})
       DropdownMenuItem(text={Text("Plugins da pista")},onClick={open=false;onFx()})
       DropdownMenuItem(text={Text("Editar clipe")},enabled=canEdit,onClick={open=false;onEdit()})
+      DropdownMenuItem(text={Text("Excluir pista")},enabled=canDelete,onClick={open=false;onDelete()})
      }
     }
    }
-   Spacer(Modifier.height(4.dp))
+   var panOpen by remember{mutableStateOf(false)}
+   Text("PAN "+(pan*100).toInt()+"%",fontSize=9.sp,color=c.primary,maxLines=1,modifier=Modifier.clickable(enabled=enabled){panOpen=true})
+   if(panOpen)AlertDialog(onDismissRequest={panOpen=false},title={Text("Pan · "+name)},text={FxKnob("Pan",pan*100f,-100f..100f,"%",enabled){onPan(it/100f)}},confirmButton={TextButton(onClick={panOpen=false}){Text("Fechar")}})
+   Spacer(Modifier.height(2.dp))
    Row(horizontalArrangement=Arrangement.spacedBy(3.dp)){
     listOf(Triple("M",muted,onMute),Triple("S",solo,onSolo)).forEach{(label,on,action)->
      Box(Modifier.weight(1f).height(32.dp).background(if(on)tint.copy(alpha=.45f)else c.background, RoundedCornerShape(5.dp)).border(1.dp,c.outline,RoundedCornerShape(5.dp)).clickable(enabled=enabled,onClick=action).semantics{contentDescription=if(label=="M")"Mute $name" else "Solo $name";stateDescription=if(on)"Ativo" else "Desligado"},contentAlignment=Alignment.Center){Text(label,fontSize=11.sp,color=c.onSurface)}

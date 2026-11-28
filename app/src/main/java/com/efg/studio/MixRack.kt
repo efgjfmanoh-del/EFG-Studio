@@ -8,7 +8,7 @@ object MixRack {
  fun id(i:Int)="mix:$i"
  fun index(id:String)=id.takeIf{it.startsWith("mix:")}?.substringAfter(":")?.toIntOrNull()?.takeIf{it in 0 until COUNT}
  data class Channel(val name:String,val color:Long=0L,val gain:Float=1f,val pan:Float=0f,val mute:Boolean=false,val solo:Boolean=false,
-  val sends:Map<Int,Float> = mapOf(0 to 1f),val sidechain:Int?=null,val inserts:List<Inserts.Slot> = emptyList())
+  val sends:Map<Int,Float> = mapOf(0 to 1f),val sidechain:Int?=null,val inserts:List<Inserts.Slot> = emptyList(),val fxBypass:Boolean=false,val sidechainLevel:Float=1f)
  data class State(val channels:List<Channel> = List(COUNT){i->Channel(if(i==0)"Master" else "Canal %02d".format(java.util.Locale.ROOT,i),sends=if(i==0)emptyMap()else mapOf(0 to 1f))},val assignments:Map<String,Int> = emptyMap()){
   fun channel(i:Int)=channels[i]
   fun edit(i:Int,f:(Channel)->Channel)=copy(channels=channels.mapIndexed{j,c->if(j==i)f(c)else c})
@@ -29,7 +29,7 @@ object MixRack {
    val edges=Array(COUNT){linkedSetOf<Int>()};val degree=IntArray(COUNT)
    fun edge(a:Int,b:Int){require(a in 1 until COUNT&&b in 0 until COUNT&&a!=b){"Rota inválida"};if(edges[a].add(b))degree[b]++}
    channels.forEachIndexed{i,c->
-    require(c.inserts.size<=SLOTS&&c.gain.isFinite()&&c.pan.isFinite())
+    require(c.inserts.size<=SLOTS&&c.gain.isFinite()&&c.pan.isFinite()&&c.sidechainLevel.isFinite()&&c.sidechainLevel in 0f..1f)
     c.sends.forEach{(dest,level)->require(level.isFinite()&&level in 0f..1f);edge(i,dest)}
     c.sidechain?.let{edge(it,i)}
    }
@@ -49,6 +49,7 @@ object MixRack {
   private val prevL=FloatArray(COUNT);private val prevR=FloatArray(COUNT);private var initialized=false
   private var prior:State?=null;private var order=IntArray(COUNT);private val allowed=BooleanArray(COUNT);private val direct=BooleanArray(COUNT);private var soloActive=false
   private var tapIndex:Int?=null;private var tapSlot="";private var tap:Inserts.Chain.Tap?=null;private var captured=false
+  private val detectorL=FloatArray(block);private val detectorR=FloatArray(block)
   private val preL=FloatArray(block);private val preR=FloatArray(block);private val postL=FloatArray(block);private val postR=FloatArray(block)
   fun begin(state:State,n:Int,requested:String,slot:String){
    if(prior!==state){
@@ -76,7 +77,8 @@ object MixRack {
     val c=state.channels[i];val tapHere=tapIndex==i
     if(tapHere&&tapSlot.isEmpty()){l[i].copyInto(preL,0,0,n);r[i].copyInto(preR,0,0,n)}
     val sc=c.sidechain
-    chains[i].process(c.inserts,l[i],r[i],n,if(tapHere)tap else null,sc?.let{l[it]},sc?.let{r[it]})
+    if(sc!=null)for(j in 0 until n){detectorL[j]=l[sc][j]*c.sidechainLevel;detectorR[j]=r[sc][j]*c.sidechainLevel}
+    chains[i].process(if(c.fxBypass)emptyList()else c.inserts,l[i],r[i],n,if(tapHere)tap else null,if(sc!=null)detectorL else null,if(sc!=null)detectorR else null)
     if(tapHere){if(tapSlot.isEmpty()){l[i].copyInto(postL,0,0,n);r[i].copyInto(postR,0,0,n);captured=true}else captured=tap?.found==true}
     val pan=c.pan.coerceIn(-1f,1f);val g=if(c.mute||!allowed[i])0f else c.gain.coerceIn(0f,2f)
     val gl=g*min(1f,1-pan);val rr=g*min(1f,1+pan);val fromL=if(initialized)prevL[i]else gl;val fromR=if(initialized)prevR[i]else rr

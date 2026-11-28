@@ -37,7 +37,7 @@ object Wav {
   val frames=bytes/(channels*(bits/8)); require(frames<=MAX_FRAMES) {"Limite: 10 minutos"}
   Info(channels,offset,frames.toInt(),bits)
  }
- data class Track(val file:File,val gain:Float,val pan:Float,val start:Int=0,val highPass:Boolean=false,val drive:Float=0f,val trimIn:Int=0,val trimOut:Int=0,val sidechain:Int=-1,val duck:Float=0f,val inserts:List<Inserts.Slot>?=null,val id:String="",val clipGainDb:Float=0f,val envelope:ClipEnvelope=ClipEnvelope())
+ data class Track(val file:File,val gain:Float,val pan:Float,val start:Int=0,val highPass:Boolean=false,val drive:Float=0f,val trimIn:Int=0,val trimOut:Int=0,val sidechain:Int=-1,val duck:Float=0f,val inserts:List<Inserts.Slot>?=null,val id:String="",val clipGainDb:Float=0f,val envelope:ClipEnvelope=ClipEnvelope(),val trackId:String="")
  fun peaks(file:File,bins:Int=96):List<Float> {
   val meta=info(file)
   return RandomAccessFile(file,"r").use { f ->
@@ -71,7 +71,7 @@ object Wav {
    val frames=(baseFrames+max(tracks.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0,rack.tailFrames())).coerceAtMost(MAX_FRAMES)
    val ids=tracks.indices.map{tracks[it].id.ifBlank{it.toString()}};val block=256
    val engine=LiveDsp.Mixer(ids,block)
-   val state=LiveDsp.Snapshot(tracks.mapIndexed{i,t->ids[i] to LiveDsp.Control(t.gain,t.pan,hp=t.highPass,drive=t.drive,source=ids.getOrNull(t.sidechain)?:"",duck=t.duck,inserts=t.inserts)}.toMap(),master,rack=rack)
+   val state=LiveDsp.Snapshot(tracks.mapIndexed{i,t->ids[i] to LiveDsp.Control(t.gain,t.pan,hp=t.highPass,drive=t.drive,source=ids.getOrNull(t.sidechain)?:"",duck=t.duck,inserts=t.inserts,trackId=t.trackId)}.toMap(),master,rack=rack)
    val left=Array(tracks.size){FloatArray(block)};val right=Array(tracks.size){FloatArray(block)}
    val raw=ByteArray(block*6);val output=ShortArray(block*2);val bytes=ByteArray(block*4)
    RandomAccessFile(out,"rw").use{dest->

@@ -44,4 +44,10 @@ class MixRackTest{
   e.render(inL,inL,256,LiveDsp.Snapshot(mapOf("v" to LiveDsp.Control(gain=1f)),rack=s),-1,false,out)
   assertTrue(out.all{it.toInt() in 0..16424})
  }
+ @Test fun rackBypassPreservesIndividualEffectStates(){
+  val eq=Inserts.newSlot("eq",Inserts.Kind.EQ).copy(a=-6f,b=-6f,c=-6f)
+  val state=MixRack.State().edit(1){it.copy(inserts=listOf(eq))}
+  val e=MixRack.Engine(4);e.begin(state,4,"","");e.add(1,0,10000f,10000f);e.process(state,4);assertEquals(5011.87f,e.left(0),.1f)
+  val dry=state.edit(1){it.copy(fxBypass=true)};e.begin(dry,4,"","");e.add(1,0,10000f,10000f);e.process(dry,4);assertEquals(10000f,e.left(0),.01f);assertTrue(dry.channel(1).inserts.single().enabled)
+ }
 }

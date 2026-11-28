@@ -5,7 +5,7 @@ import kotlin.math.*
 /** Block DSP. Input and output samples use signed PCM16 units, intermediate float. */
 object LiveDsp {
  data class Control(val gain:Float=.7f,val pan:Float=0f,val muted:Boolean=false,val solo:Boolean=false,
-  val hp:Boolean=false,val drive:Float=0f,val source:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null)
+  val hp:Boolean=false,val drive:Float=0f,val source:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null,val clipGainDb:Float?=null,val clipEnvelope:ClipEnvelope?=null,val trackId:String="")
  data class Snapshot(val channels:Map<String,Control>,val master:Wav.Master=Wav.Master(),val monitor:Boolean=false,val rack:MixRack.State=MixRack.State(),val monitorDry:Boolean=false)
  class Mixer(private val ids:List<String>,private val block:Int){
   private val rackEngine=MixRack.Engine(block)
@@ -14,7 +14,8 @@ object LiveDsp {
   private val outputPeak=PeakMeter.Accumulator()
   fun peakFrame(input:PeakMeter.Reading?=null):PeakMeter.Frame{
    val master=masterPeak.read()
-   return PeakMeter.Frame(ids.indices.associate{ids[it] to trackPeaks[it].read()},master,input,outputPeak.read(),rackEngine.readPeakWindow(master))
+   val readings=trackPeaks.map{it.read()}
+   return PeakMeter.Frame(ids.indices.associate{ids[it] to readings[leaders[it]]}+trackLeaders.mapValues{readings[it.value]},master,input,outputPeak.read(),rackEngine.readPeakWindow(master))
   }
   fun rackMeters()=rackEngine.meters()
   private val left=Array(ids.size){FloatArray(block)}
@@ -25,6 +26,9 @@ object LiveDsp {
   private val previousR=FloatArray(ids.size)
   private val controls=Array(ids.size){Control()}
   private val sources=IntArray(ids.size)
+  private val leaders=IntArray(ids.size){it}
+  private var trackLeaders=emptyMap<String,Int>()
+  private fun leaderFor(id:String):Int=ids.indexOf(id).takeIf{it>=0}?.let{leaders[it]}?:trackLeaders[id]?:-1
   private val destinations=IntArray(ids.size)
   private val slotLists=Array<List<Inserts.Slot>>(ids.size){emptyList()}
   private val missingControl=Control(muted=true)
@@ -34,7 +38,7 @@ object LiveDsp {
   private var ceiling=32767f
   private val audible=BooleanArray(ids.size)
   private var initialized=false
-  fun gainReduction(lane:String,slot:String):Float{MixRack.index(lane)?.let{return rackEngine.reduction(it,slot)};val i=ids.indexOf(lane);return if(i<0)0f else chains[i].reductionDb(slot)}
+  fun gainReduction(lane:String,slot:String):Float{MixRack.index(lane)?.let{return rackEngine.reduction(it,slot)};val i=leaderFor(lane);return if(i<0)0f else chains[i].reductionDb(slot)}
   private var tapId=""
   var requestedTap=""
   var requestedSlot=""
@@ -43,11 +47,11 @@ object LiveDsp {
   private val tapInL=FloatArray(block);private val tapInR=FloatArray(block);private val tapOutL=FloatArray(block);private val tapOutR=FloatArray(block)
   fun copyStereoTap(id:String,preL:FloatArray,preR:FloatArray,postL:FloatArray,postR:FloatArray,offset:Int,n:Int):Boolean{
    if(MixRack.index(id)!=null)return rackEngine.copyTap(id,preL,preR,postL,postR,offset,n)
-   if(id!=tapId||id.isEmpty()||(tapSlot.isNotEmpty()&&slotTap?.found!=true))return false
+   if(leaderFor(id)!=leaderFor(tapId)||id.isEmpty()||leaderFor(id)<0||(tapSlot.isNotEmpty()&&slotTap?.found!=true))return false
    tapInL.copyInto(preL,offset,0,n);tapInR.copyInto(preR,offset,0,n);tapOutL.copyInto(postL,offset,0,n);tapOutR.copyInto(postR,offset,0,n);return true
   }
   fun copyTap(id:String,dest:FloatArray,offset:Int,n:Int):Boolean{
-   val i=ids.indexOf(id);if(i<0)return false
+   val i=leaderFor(id);if(i<0)return false
    for(j in 0 until n)dest[offset+j]=(left[i][j]+right[i][j])*.5f
    return true
   }
@@ -56,24 +60,30 @@ object LiveDsp {
    if(priorSnapshot!==snapshot){
     for(i in ids.indices){
      val control=snapshot.channels[ids[i]]?:missingControl
-     controls[i]=control;sources[i]=ids.indexOf(control.source)
+     controls[i]=control
      destinations[i]=snapshot.rack.assigned(ids[i])
      slotLists[i]=control.inserts?:Inserts.legacy(control.hp,control.drive)
     }
-    hasSolo=controls.any{it.solo&&!it.muted}
+    val groups=linkedMapOf<String,Int>()
+    for(i in ids.indices){val group=if(i==micIndex)ids[i] else controls[i].trackId.ifBlank{ids[i]};leaders[i]=groups.getOrPut(group){i}}
+    trackLeaders=groups+snapshot.channels.mapNotNull{(id,c)->groups[c.trackId.ifBlank{id}]?.let{id to it}}.toMap()
+    for(i in ids.indices)sources[i]=leaderFor(controls[i].source)
+    hasSolo=controls.indices.any{leaders[it]==it&&controls[it].solo&&!controls[it].muted}
     masterGain=10f.pow(snapshot.master.gainDb.coerceIn(-12f,12f)/20f)
     ceiling=32767f*10f.pow(snapshot.master.ceilingDb.coerceIn(-6f,-.1f)/20f)
     priorSnapshot=snapshot
    }
-   tapId=requestedTap.takeIf{it in ids}.orEmpty()
+   tapId=ids.getOrNull(leaderFor(requestedTap)).orEmpty()
    if(tapSlot!=requestedSlot){tapSlot=requestedSlot;slotTap=if(tapSlot.isEmpty())null else Inserts.Chain.Tap(tapSlot,tapInL,tapInR,tapOutL,tapOutR)}
+   for(i in ids.indices)if(leaders[i]==i){inputL[i].copyInto(left[i],0,0,frames);inputR[i].copyInto(right[i],0,0,frames)}
+   for(i in ids.indices)if(leaders[i]!=i){val leader=leaders[i];for(j in 0 until frames){left[leader][j]+=inputL[i][j];right[leader][j]+=inputR[i][j]}}
    for(i in ids.indices){
+    if(leaders[i]!=i)continue
     val c=controls[i];audible[i]=!c.muted&&(!hasSolo||c.solo)
     val pan=c.pan.coerceIn(-1f,1f);val gain=c.gain.coerceIn(0f,1f)
     val gl=if(audible[i])gain*min(1f,1-pan)else 0f
     val gr=if(audible[i])gain*min(1f,1+pan)else 0f
     val fromL=if(initialized)previousL[i]else gl;val fromR=if(initialized)previousR[i]else gr
-    inputL[i].copyInto(left[i],0,0,frames);inputR[i].copyInto(right[i],0,0,frames)
     val tap=ids[i]==tapId
     if(tap&&tapSlot.isEmpty()){left[i].copyInto(tapInL,0,0,frames);right[i].copyInto(tapInR,0,0,frames)}
     chains[i].process(slotLists[i],left[i],right[i],frames,if(tap)slotTap else null)
@@ -87,6 +97,7 @@ object LiveDsp {
    rackEngine.begin(snapshot.rack,frames,requestedTap,requestedSlot)
    for(j in 0 until frames){
     for(i in ids.indices){
+     if(leaders[i]!=i)continue
      var g=1f;val s=sources[i];val c=controls[i]
      if(s in ids.indices && s!=i && c.duck>0f){
       val detector=max(abs(left[s][j]),abs(right[s][j]))/32768f

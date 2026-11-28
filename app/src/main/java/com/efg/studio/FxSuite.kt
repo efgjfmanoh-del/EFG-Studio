@@ -6,13 +6,36 @@ object FxSuite {
  fun db(v:Float)=10f.pow(v/20f)
  fun smoothing(ms:Float)=exp(-1f/(48f*ms.coerceAtLeast(.1f)))
  fun tailFrames(slots:List<Inserts.Slot>?):Int=if(slots.orEmpty().any{it.enabled&&it.mix>0f&&it.kind in listOf(Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS)})48000*8 else 0
- class Processor(private val kind:Inserts.Kind){
+ private class StereoRoom(model:String) {
+  private class Line(val length:Int){
+   val data=FloatArray(length);var pos=0;var filtered=0f
+   fun comb(input:Float,feedback:Float,damping:Float):Float{val y=data[pos];filtered+=(1-damping)*(y-filtered);data[pos]=input+feedback*filtered;if(++pos==length)pos=0;return y}
+   fun diffuse(input:Float):Float{val y=data[pos];val out=y-input*.5f;data[pos]=input+y*.5f;if(++pos==length)pos=0;return out}
+  }
+  private val combs=Array(2){ch->(if(model=="plate")intArrayOf(853,1091,1297,1559,1867,2089,2477,2903)else intArrayOf(1493,1601,1747,1867,1999,2131,2281,2473)).map{Line(it+ch*23)}.toTypedArray()}
+  private val allpass=Array(2){ch->intArrayOf(347,113,53).map{Line(it+ch*11)}.toTypedArray()}
+  private val feedback=Array(2){FloatArray(8)}
+  fun process(s:Inserts.Slot,l:FloatArray,r:FloatArray,n:Int){
+   val room=s.a.coerceIn(.1f,1f);val decay=s.b.coerceIn(.1f,5f);val damping=s.c.coerceIn(0f,.95f);val wet=s.mix.coerceIn(0f,1f)
+   for(ch in 0..1)for(k in 0..7)feedback[ch][k]=10f.pow(-3f*combs[ch][k].length/(48000f*decay)).coerceAtMost(.96f)
+   for(i in 0 until n){val x=l[i];val y=r[i];val cross=.35f*room
+    for(ch in 0..1){val dry=if(ch==0)x else y;val other=if(ch==0)y else x;val input=(dry*(1-cross)+other*cross)*.25f
+     var sum=0f;for(k in 0..7)sum+=combs[ch][k].comb(input,feedback[ch][k],damping)
+     var value=sum*.5f;for(line in allpass[ch])value=line.diffuse(value)
+     val out=dry*(1-wet)+value*wet;if(ch==0)l[i]=out else r[i]=out
+    }
+   }
+  }
+ }
+ class Processor(private val kind:Inserts.Kind,private val model:String=""){
   private val size=when(kind){Inserts.Kind.DELAY->96002;Inserts.Kind.REVERB->16384;Inserts.Kind.CHORUS->2402;else->1}
   private val dl=FloatArray(size);private val dr=FloatArray(size)
   private var pos=0;private var phase=0.0
   private val lo=FloatArray(2);private val hi=FloatArray(2)
   private val z1=DoubleArray(2);private val z2=DoubleArray(2)
   private val damp=FloatArray(2)
+  private val roomNetwork=if(kind==Inserts.Kind.REVERB)StereoRoom(model)else null
+  private var delaySmoothed=0f
   private val gains=FloatArray(3){1f}
   private var env=1f;private var hold=0;private var gateOpen=false
   var reduction=0f;private set
@@ -47,14 +70,14 @@ object FxSuite {
       val peak=max(abs(l[i]),abs(r[i]))
       if(peak>=threshold||(gateOpen&&peak>=closeThreshold)){gateOpen=true;hold=holdFrames}
       else if(hold>0)hold-- else gateOpen=false
-      val t=if(gateOpen)1f else floor
+      val t=if(model=="expander")(peak/threshold).coerceIn(floor,1f)else if(gateOpen)1f else floor
       val coef=if(t>env)attack else release;env=coef*env+(1-coef)*t
       val g=1-wet+wet*env;l[i]*=g;r[i]*=g
      }
     }
     Inserts.Kind.LIMITER->{
      val ceil=db(s.a.coerceIn(-12f,-.1f))*32767f;val input=db(s.b.coerceIn(0f,18f))
-     for(i in 0 until n){val x=l[i]*input;val y=r[i]*input;val peak=max(abs(x),abs(y));val t=if(peak>ceil)ceil/peak else 1f
+     for(i in 0 until n){val x=if(model=="soft")32768f*tanh(l[i]*input/32768f)else l[i]*input;val y=if(model=="soft")32768f*tanh(r[i]*input/32768f)else r[i]*input;val peak=max(abs(x),abs(y));val t=if(peak>ceil)ceil/peak else 1f
       env=if(t<env)t else release*env+(1-release)*t
       l[i]=x*env;r[i]=y*env}
     }
@@ -73,26 +96,17 @@ object FxSuite {
     Inserts.Kind.DELAY->{
      val delay=(s.a.coerceIn(10f,2000f)*48);val feedback=s.b.coerceIn(0f,.8f);val ping=s.c>=.5f
      val damping=s.extra.coerceIn(0f,.95f)
-     for(i in 0 until n){val x=l[i];val y=r[i];val a=read(dl,delay);val b=read(dr,delay)
+     if(delaySmoothed==0f)delaySmoothed=delay
+     for(i in 0 until n){delaySmoothed+=.001f*(delay-delaySmoothed);val x=l[i];val y=r[i];val a=read(dl,delaySmoothed);val b=read(dr,delaySmoothed)
       damp[0]=damping*damp[0]+(1-damping)*a;damp[1]=damping*damp[1]+(1-damping)*b
-      dl[pos]=x+feedback*(if(ping)damp[1]else damp[0]);dr[pos]=y+feedback*(if(ping)damp[0]else damp[1])
+      dl[pos]=x+feedback*(if(ping)damp[1]else damp[0]);dr[pos]=y+feedback*(if(ping)damp[0]else damp[1]);if(model=="tape"){dl[pos]=32768f*tanh(dl[pos]/32768f);dr[pos]=32768f*tanh(dr[pos]/32768f)}
       l[i]=x*(1-wet)+a*wet;r[i]=y*(1-wet)+b*wet;step()}
     }
-    Inserts.Kind.REVERB->{
-     // Four decorrelated feedback taps per channel, bounded loop gain.
-     val room=s.a.coerceIn(.1f,1f);val decay=s.b.coerceIn(.1f,5f);val damping=s.c.coerceIn(0f,.95f)
-     val d1=(1103*room).toInt().coerceAtLeast(1);val d2=(1789*room).toInt().coerceAtLeast(1);val d3=(2939*room).toInt().coerceAtLeast(1);val d4=(4211*room).toInt().coerceAtLeast(1)
-     val fb=10f.pow(-3f*(d1+d2+d3+d4)/4f/(48000f*decay)).coerceIn(0f,.88f)
-     for(i in 0 until n){val x=l[i];val y=r[i]
-      val a=(dl[idx(d1)]+dl[idx(d3)]+dr[idx(d2)]-dr[idx(d4)])*.25f
-      val b=(dr[idx(d1)]+dr[idx(d3)]+dl[idx(d4)]-dl[idx(d2)])*.25f
-      damp[0]=damping*damp[0]+(1-damping)*a;damp[1]=damping*damp[1]+(1-damping)*b
-      dl[pos]=x+fb*damp[0];dr[pos]=y+fb*damp[1];l[i]=x*(1-wet)+a*wet;r[i]=y*(1-wet)+b*wet;step()}
-    }
+    Inserts.Kind.REVERB->roomNetwork!!.process(s,l,r,n)
     Inserts.Kind.CHORUS->{
      val rate=s.a.coerceIn(.1f,5f);val depth=s.b.coerceIn(1f,12f)*48
      for(i in 0 until n){val x=l[i];val y=r[i];val a=read(dl,720f+depth*sin(phase).toFloat());val b=read(dr,720f+depth*sin(phase+PI/2).toFloat())
-      dl[pos]=x;dr[pos]=y;l[i]=x*(1-wet)+a*wet;r[i]=y*(1-wet)+b*wet;phase+=2*PI*rate/48000;if(phase>2*PI)phase-=2*PI;step()}
+      dl[pos]=x;dr[pos]=y;val ca=if(model=="bbd"){damp[0]+=.35f*(a-damp[0]);damp[0]}else a;val cb=if(model=="bbd"){damp[1]+=.35f*(b-damp[1]);damp[1]}else b;l[i]=x*(1-wet)+ca*wet;r[i]=y*(1-wet)+cb*wet;phase+=2*PI*rate/48000;if(phase>2*PI)phase-=2*PI;step()}
     }
     Inserts.Kind.SATURATOR->{
      val drive=db(s.a.coerceIn(0f,24f));val output=db(s.b.coerceIn(-18f,6f));val mode=s.c.roundToInt().coerceIn(0,5)

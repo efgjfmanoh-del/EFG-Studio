@@ -13,6 +13,8 @@ object TimelineMath {
   else->key
  }
  fun window(cursor:Int,span:Int,anchor:Float=ANCHOR)=cursor-(span*anchor).roundToInt()
+ fun followWindow(current:Int,cursor:Int,span:Int):Int{val width=span.coerceAtLeast(1);return if(cursor<current||cursor>=current+width)(cursor/width*width).coerceAtLeast(0)else current.coerceAtLeast(0)}
+ fun playheadFraction(cursor:Int,window:Int,span:Int)=(cursor-window).toFloat()/span.coerceAtLeast(1)
  fun atX(x:Float,width:Float,window:Int,span:Int)=(window+x/width.coerceAtLeast(1f)*span).roundToInt().coerceIn(0,599999)
  fun surfaceAnchorX(width:Float,header:Float,anchor:Float=ANCHOR):Float{
   val w=width.coerceAtLeast(0f);val left=header.coerceIn(0f,w)

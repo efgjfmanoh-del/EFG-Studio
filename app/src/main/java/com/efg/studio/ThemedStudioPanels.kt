@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlin.math.roundToInt
 
-@Composable fun ClipParameterDialog(name:String,gain:Float,position:Float,limit:Float,enabled:Boolean,onApply:(Float,Float)->Unit,onClose:()->Unit){
+@Composable fun ClipParameterDialog(name:String,gain:Float,position:Float,limit:Float,enabled:Boolean,onApply:(Float,Float)->Unit,onClose:()->Unit,positionEnabled:Boolean=enabled,onGainChange:((Float)->Unit)?=null){
  val c=MaterialTheme.colorScheme
  var db by remember(name,gain){mutableFloatStateOf(gain)}
  var ms by remember(name,position){mutableFloatStateOf(position)}
@@ -24,21 +24,21 @@ import kotlin.math.roundToInt
    Row(verticalAlignment=Alignment.CenterVertically){StudioGlyph("gain",c.primary);Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text("Editar clipe",fontWeight=FontWeight.Bold,fontSize=19.sp);Text(name,color=c.onSurfaceVariant,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)};StudioIconButton("close","Fechar"){onClose()}}
    Column(Modifier.fillMaxWidth().background(c.surface,RoundedCornerShape(12.dp)).border(1.dp,c.outline,RoundedCornerShape(12.dp)).padding(12.dp)){
     Row(verticalAlignment=Alignment.CenterVertically){Text("Ganho do clipe",fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(String.format(java.util.Locale.ROOT,"%.1f dB",db),color=c.primary,fontWeight=FontWeight.SemiBold)}
-    Slider(db.coerceIn(ClipGain.MIN_DB,ClipGain.MAX_DB),{db=it},enabled=enabled,valueRange=ClipGain.MIN_DB..ClipGain.MAX_DB,colors=SliderDefaults.colors(thumbColor=c.primary,activeTrackColor=c.primary,inactiveTrackColor=c.outline))
-    OutlinedButton(onClick={db=0f},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text("Restaurar ganho")}
+    Slider(db.coerceIn(ClipGain.MIN_DB,ClipGain.MAX_DB),{db=it;onGainChange?.invoke(it)},enabled=enabled,valueRange=ClipGain.MIN_DB..ClipGain.MAX_DB,colors=SliderDefaults.colors(thumbColor=c.primary,activeTrackColor=c.primary,inactiveTrackColor=c.outline))
+    OutlinedButton(onClick={db=0f;onGainChange?.invoke(0f)},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text("Restaurar ganho")}
     HorizontalDivider(Modifier.padding(vertical=10.dp),color=c.outline)
     Row(verticalAlignment=Alignment.CenterVertically){Text("Deslocamento",fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(TimelineMath.clock(ms.roundToInt()),color=c.primary)}
-    Slider(ms.coerceIn(0f,range),{ms=it.coerceAtMost(limit)},enabled=enabled,valueRange=0f..range,colors=SliderDefaults.colors(thumbColor=c.primary,activeTrackColor=c.primary,inactiveTrackColor=c.outline))
-    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onClick={ms=(ms-10f).coerceAtLeast(0f)},enabled=enabled,modifier=Modifier.weight(1f)){Text("−10 ms")};OutlinedButton(onClick={ms=(ms+10f).coerceAtMost(limit)},enabled=enabled,modifier=Modifier.weight(1f)){Text("+10 ms")}}
+    Slider(ms.coerceIn(0f,range),{ms=it.coerceAtMost(limit)},enabled=positionEnabled,valueRange=0f..range,colors=SliderDefaults.colors(thumbColor=c.primary,activeTrackColor=c.primary,inactiveTrackColor=c.outline))
+    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onClick={ms=(ms-10f).coerceAtLeast(0f)},enabled=positionEnabled,modifier=Modifier.weight(1f)){Text("−10 ms")};OutlinedButton(onClick={ms=(ms+10f).coerceAtMost(limit)},enabled=positionEnabled,modifier=Modifier.weight(1f)){Text("+10 ms")}}
     Text("Ganho antes do mixer. Ajuste fino de posição independente do Snap. WAV original preservado.",fontSize=11.sp,color=c.onSurfaceVariant)
    }
-   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onClick=onClose,modifier=Modifier.weight(1f)){Text("Cancelar")};Button(onClick={onApply(db,ms)},enabled=enabled,modifier=Modifier.weight(1f)){Text("Aplicar")}}
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onClick=onClose,modifier=Modifier.weight(1f)){Text(if(onGainChange!=null)"Fechar" else "Cancelar")};Button(onClick={onApply(db,ms)},enabled=enabled,modifier=Modifier.weight(1f)){Text("Aplicar")}}
   }
  }
 }
 
 private fun pluginGlyph(category:String)=when(category){"Equalizadores"->"eq";"Compressores"->"compress";"Saturação"->"wave";"Ambiência"->"echo";"Modulação"->"wave";"Limpeza de áudio"->"noise";else->"gain"}
-@Composable fun ThemedPluginLibrary(expanded:String,onExpand:(String)->Unit,enabled:Boolean,onAdd:(Inserts.Kind)->Unit){
+@Composable fun ThemedPluginLibrary(expanded:String,onExpand:(String)->Unit,enabled:Boolean,onAddModel:(Inserts.Slot)->Unit={},onAdd:(Inserts.Kind)->Unit){
  val c=MaterialTheme.colorScheme
  Inserts.Kind.entries.groupBy{it.category}.forEach{(category,kinds)->
   val open=expanded==category
@@ -57,6 +57,7 @@ private fun pluginGlyph(category:String)=when(category){"Equalizadores"->"eq";"C
      Column(Modifier.weight(1f)){Text(k.label,fontSize=12.sp,color=c.onSurface);Text(category,fontSize=10.sp,color=c.onSurfaceVariant)}
      Text("+",fontSize=22.sp,color=if(enabled)c.primary else c.onSurfaceVariant)
     }
+    FxPresets.models(k).forEach{model->Row(Modifier.fillMaxWidth().clickable(enabled=enabled){onAddModel(model.slot)}.padding(10.dp),verticalAlignment=Alignment.CenterVertically){StudioGlyph(pluginGlyph(category),c.primary);Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text("EFG "+model.name,fontSize=12.sp);Text("Modelo inspirado em analógico",fontSize=10.sp,color=c.onSurfaceVariant)};Text("+",color=c.primary)}}
    }
   }
  }

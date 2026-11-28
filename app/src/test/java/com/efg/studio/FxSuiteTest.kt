@@ -28,4 +28,12 @@ class FxSuiteTest{
   repeat(60){val x=FloatArray(256){i->(16000*sin(2*PI*1000*(it*256+i)/48000)).toFloat()};chain.process(listOf(s),x,x.copyOf(),256)}
   assertTrue(chain.reductionDb("dyn")>3f)
  }
+ @Test fun reverbHasStereoDiffusedTailAndDryMix(){
+  val n=16384;val source=FloatArray(n);source[0]=10000f
+  val s=Inserts.newSlot("room",Inserts.Kind.REVERB).copy(mix=1f)
+  val l=source.copyOf();val r=FloatArray(n);Inserts.Chain().process(listOf(s),l,r,n)
+  assertTrue(l.drop(1).any{abs(it)>1f});assertTrue(r.any{abs(it)>1f});assertFalse(l.contentEquals(r))
+  assertTrue(l.all{it.isFinite()}&&r.all{it.isFinite()})
+  val dry=source.copyOf();Inserts.Chain().process(listOf(s.copy(mix=0f)),dry,FloatArray(n),n);assertArrayEquals(source,dry,0f)
+ }
 }

@@ -24,4 +24,16 @@ class LiveDspTest {
   mixer.render(a,a,n,master,1,true,out)
   assertTrue(out.all{abs(it.toInt())<=23200})
  }
+
+ @Test fun clipsOnSameTrackSumBeforeOneNonlinearChain(){
+  val ids=listOf("a","b");val mixer=LiveDsp.Mixer(ids,4)
+  val slot=Inserts.newSlot("drive",Inserts.Kind.DRIVE)
+  val s=LiveDsp.Snapshot(ids.associateWith{LiveDsp.Control(gain=1f,inserts=listOf(slot),trackId="shared")})
+  val data=arrayOf(FloatArray(4){5000f},FloatArray(4){5000f});val out=ShortArray(8)
+  mixer.render(data,data,4,s,-1,false,out)
+  val ref=LiveDsp.Mixer(listOf("one"),4);val sum=arrayOf(FloatArray(4){10000f});val expected=ShortArray(8)
+  ref.render(sum,sum,4,LiveDsp.Snapshot(mapOf("one" to LiveDsp.Control(gain=1f,inserts=listOf(slot)))),-1,false,expected)
+  assertArrayEquals(expected,out)
+  val peaks=mixer.peakFrame().tracks;assertEquals(peaks["a"],peaks["b"])
+ }
 }
