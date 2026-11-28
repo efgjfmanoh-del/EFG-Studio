@@ -53,14 +53,14 @@ jobs:
       - name: Verify APK and checkpoint
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/EFG-Studio-0.5.35-dev.apk
-          unzip -l dist/EFG-Studio-0.5.35-dev.apk | grep "lib/arm64-v8a/libefgstudiooboe.so"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/EFG-Studio-0.5.35-dev.apk > dist/signature.txt
+          cp app/build/outputs/apk/debug/app-debug.apk dist/EFG-Studio-0.5.36-dev.apk
+          unzip -l dist/EFG-Studio-0.5.36-dev.apk | grep "lib/arm64-v8a/libefgstudiooboe.so"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/EFG-Studio-0.5.36-dev.apk > dist/signature.txt
           echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT" > dist/provenance.txt
-          (cd dist && sha256sum EFG-Studio-0.5.35-dev.apk > SHA256SUMS)
+          (cd dist && sha256sum EFG-Studio-0.5.36-dev.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: EFG-Studio-0.5.35-dev
+          name: EFG-Studio-0.5.36-dev
           path: dist/
           if-no-files-found: error
           retention-days: 30

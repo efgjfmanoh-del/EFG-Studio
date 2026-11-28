@@ -8,8 +8,8 @@ object VocalAlign {
  data class Match(val lagFrames:Int,val score:Double)
  fun envelope(file:File,trimIn:Int,trimOut:Int):DoubleArray{
   val info=Wav.info(file);val n=min(Wav.clipLength(info.frames,trimIn,trimOut)/HOP,1600)
-  return RandomAccessFile(file,"r").use{f->f.seek(info.offset+trimIn.toLong()*info.channels*2);val raw=ByteArray(HOP*info.channels*2)
-   DoubleArray(n){f.readFully(raw);var sum=0.0;for(k in raw.indices step 2){val x=((raw[k].toInt() and 255) or (raw[k+1].toInt() shl 8)).toShort()/32768.0;sum+=x*x};sqrt(sum/(raw.size/2))}
+  return RandomAccessFile(file,"r").use{f->f.seek(info.offset+trimIn.toLong()*info.frameBytes);val raw=ByteArray(HOP*info.frameBytes)
+   DoubleArray(n){f.readFully(raw);var sum=0.0;for(k in raw.indices step info.sampleBytes){val x=PcmSamples.read(raw,k,info.bits)/32768.0;sum+=x*x};sqrt(sum/(raw.size/info.sampleBytes))}
   }
  }
  fun match(reference:DoubleArray,candidate:DoubleArray):Match?{

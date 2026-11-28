@@ -22,16 +22,16 @@ object Waveform {
   val low=ShortArray(bins);val high=ShortArray(bins)
   RandomAccessFile(file,"r").use{f->
    f.seek(meta.offset)
-   val bytes=ByteArray(32768*meta.channels*2)
+   val bytes=ByteArray(32768*meta.frameBytes)
    var offset=0
    while(offset<meta.frames){
     if(Thread.currentThread().isInterrupted)throw java.io.InterruptedIOException()
     val frames=min(32768,meta.frames-offset)
-    f.readFully(bytes,0,frames*meta.channels*2)
+    f.readFully(bytes,0,frames*meta.frameBytes)
     var pos=0
     for(j in 0 until frames step BIN_FRAMES){
      val count=min(BIN_FRAMES,frames-j);var lo=32767;var hi=-32768
-     repeat(count*meta.channels){val v=((bytes[pos].toInt() and 255) or (bytes[pos+1].toInt() shl 8)).toShort().toInt();pos+=2;lo=min(lo,v);hi=max(hi,v)}
+     repeat(count*meta.channels){val v=PcmSamples.read(bytes,pos,meta.bits).roundToInt().coerceIn(-32768,32767);pos+=meta.sampleBytes;lo=min(lo,v);hi=max(hi,v)}
      val bin=(offset+j)/BIN_FRAMES;low[bin]=lo.toShort();high[bin]=hi.toShort()
     }
     offset+=frames

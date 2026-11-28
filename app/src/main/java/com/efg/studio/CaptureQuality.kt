@@ -14,12 +14,13 @@ object CaptureQuality {
   // 0.1 ms bins, last bin represents >= 100 ms; no per-block allocation.
   private val bins=LongArray(1001)
   private var blocks=0L;private var maxNs=0L;private var over=0L
-  private var samples=0L;private var clipped=0L;private var peak=0
+  private var samples=0L;private var clipped=0L;private var peak=0f
   fun capture(data:ShortArray,n:Int){
    require(n in 0..data.size)
-   for(i in 0 until n){val v=data[i].toInt();val a=kotlin.math.abs(v);if(a>peak)peak=a;if(v==32767||v== -32768)clipped++}
+   for(i in 0 until n){val v=data[i].toInt();val a=kotlin.math.abs(v);if(a>peak)peak=a.toFloat();if(v==32767||v== -32768)clipped++}
    samples+=n
   }
+  fun captureFloat(data:FloatArray,n:Int){require(n in 0..data.size);for(i in 0 until n){val v=data[i];val a=kotlin.math.abs(v);if(a>peak)peak=a;if(v>=32767.996f||v<=-32768f)clipped++};samples+=n}
   fun work(ns:Long,frames:Int){
    require(ns>=0&&frames>0)
    bins[(ns/100_000L).coerceAtMost(1000).toInt()]++

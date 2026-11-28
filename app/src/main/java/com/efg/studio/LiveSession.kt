@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Streaming prototype. Transport owns one worker; never reads Compose state from it. */
 class LiveSession(private val clips:List<Clip>,private val startFrame:Int,private val micId:String?,
- private val take:File?,initial:LiveDsp.Snapshot,private val preferredIn:AudioDeviceInfo?,private val preferredOut:AudioDeviceInfo?,private val requestedBuffer:Int=0,private val captureMode:CaptureQuality.Mode=CaptureQuality.Mode.MIC,private val rawSupported:Boolean=false,private val sessionLimit:Int?=null,private val backend:AudioBackend=AudioBackend.STANDARD,private val clickBpm:Int=0,private val clickExactBpm:Double=clickBpm.toDouble(),private val clickMeter:Int=4,private val clickOffset:Double=0.0,private val done:(Result)->Unit){
+ private val take:File?,initial:LiveDsp.Snapshot,private val preferredIn:AudioDeviceInfo?,private val preferredOut:AudioDeviceInfo?,private val requestedBuffer:Int=0,private val captureMode:CaptureQuality.Mode=CaptureQuality.Mode.MIC,private val rawSupported:Boolean=false,private val sessionLimit:Int?=null,private val backend:AudioBackend=AudioBackend.STANDARD,private val clickBpm:Int=0,private val clickExactBpm:Double=clickBpm.toDouble(),private val clickMeter:Int=4,private val clickOffset:Double=0.0,private val capture24:Boolean=false,private val done:(Result)->Unit){
  data class Clip(val id:String,val file:File,val start:Int,val trimIn:Int,val trimOut:Int,val clipGainDb:Float=0f,val envelope:ClipEnvelope=ClipEnvelope())
  data class Result(val frames:Int,val error:String?,val quality:CaptureQuality.Stats=CaptureQuality.Stats(),val source:CaptureQuality.Mode?=null,val xruns:Int=0)
  data class AnalysisFrame(val lane:String,val slot:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray,val reduction:Map<String,Float>)
@@ -20,6 +20,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var peakFrame=PeakMeter.Frame();private set
  @Volatile var actualBuffer:AudioBufferConfig.Actual?=null;private set
  @Volatile var actualCapture:CaptureQuality.Mode?=null;private set
+ @Volatile var actualBits:Int?=null;private set
  @Volatile var quality=CaptureQuality.Stats();private set
  @Volatile var actualInput:String?=null;private set
  @Volatile var actualOutput:String?=null;private set
@@ -49,6 +50,8 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   val files=ArrayList<RandomAccessFile>()
   var output:AudioTrack?=null;var input:AudioRecord?=null;var native:OboeIo?=null;var dry:RandomAccessFile?=null
   var captured=0;var error:String?=null
+  val bits=if(capture24&&micId!=null)24 else 16
+  val inputEncoding=if(bits==24)AudioFormat.ENCODING_PCM_FLOAT else AudioFormat.ENCODING_PCM_16BIT
   val diagnostic=CaptureQuality.Meter()
   try{
    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
@@ -56,13 +59,14 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val lengths=clips.indices.map{Wav.clipLength(infos[it].frames,clips[it].trimIn,clips[it].trimOut)}
    clips.forEach{files.add(RandomAccessFile(it.file,"r"))}
    val clipGains=clips.map{ClipGain.linear(it.clipGainDb)}
-   val readers=infos.mapIndexed{i,info->PcmReadWindow(files[i],info.offset,info.offset+info.frames.toLong()*info.channels*2)}
+   val readers=infos.mapIndexed{i,info->PcmReadWindow(files[i],info.offset,info.offset+info.frames.toLong()*info.frameBytes)}
    val end=sessionLimit?.coerceIn(1,Wav.MAX_FRAMES)?:if(micId!=null)Wav.MAX_FRAMES else ((clips.indices.maxOfOrNull{clips[it].start+lengths[it]}?:startFrame)+max(snapshot.channels.values.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0,snapshot.rack.tailFrames())).coerceAtMost(Wav.MAX_FRAMES)
    require(startFrame in 0..Wav.MAX_FRAMES)
    if(backend==AudioBackend.OBOE){
+    require(bits==16){"Captura 24 bits disponível no Android Standard experimental; Oboe continua PCM16."}
     native=OboeIo(preferredIn,preferredOut,micId!=null,requestedBuffer,captureMode,rawSupported)
     actualOutput=preferredOut?.let{AudioRoutes.label(it)};actualInput=preferredIn?.let{AudioRoutes.label(it)}
-    if(micId!=null){actualCapture=captureMode;if(take!=null){val file=RandomAccessFile(take,"rw");dry=file;file.setLength(0);Wav.header(file,1,0)}}
+    if(micId!=null){actualCapture=captureMode;actualBits=16;if(take!=null){val file=RandomAccessFile(take,"rw");dry=file;file.setLength(0);Wav.header(file,1,0,bits)}}
    }else{
    val outMin=AudioTrack.getMinBufferSize(Wav.RATE,AudioFormat.CHANNEL_OUT_STEREO,AudioFormat.ENCODING_PCM_16BIT)
    require(outMin>0){"Saída de áudio indisponível"}
@@ -75,21 +79,21 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    if(preferredOut!=null)check(track.setPreferredDevice(preferredOut)){"Android recusou a saída solicitada"}
    if(requestedBuffer!=0)track.setBufferSizeInFrames(AudioBufferConfig.requested(requestedBuffer))
    if(micId!=null){
-    val min=AudioRecord.getMinBufferSize(Wav.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
+    val min=AudioRecord.getMinBufferSize(Wav.RATE,AudioFormat.CHANNEL_IN_MONO,inputEncoding)
     require(min>0){"Microfone indisponível"}
     var failure:Exception?=null
     for(mode in CaptureQuality.candidates(captureMode,rawSupported)){
      val source=when(mode){CaptureQuality.Mode.MIC->MediaRecorder.AudioSource.MIC;CaptureQuality.Mode.RAW->MediaRecorder.AudioSource.UNPROCESSED;CaptureQuality.Mode.VOICE->MediaRecorder.AudioSource.VOICE_RECOGNITION}
      var candidate:AudioRecord?=null
      try{
-      val rec=AudioRecord(source,Wav.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,AudioBufferConfig.allocationBytes(requestedBuffer,min,1))
-      candidate=rec;check(rec.state==AudioRecord.STATE_INITIALIZED){"Microfone não inicializou"}
-      input=rec;actualCapture=mode;break
+      val rec=AudioRecord(source,Wav.RATE,AudioFormat.CHANNEL_IN_MONO,inputEncoding,maxOf(min,AudioBufferConfig.requested(requestedBuffer)*(if(bits==24)4 else 2)))
+      candidate=rec;check(rec.state==AudioRecord.STATE_INITIALIZED&&rec.audioFormat==inputEncoding){"Formato de captura não inicializou"}
+      input=rec;actualCapture=mode;actualBits=bits;break
      }catch(e:Exception){failure=e;candidate?.release()}
     }
     val rec=input?:throw IllegalStateException("Nenhuma fonte de captura disponível",failure)
     if(preferredIn!=null)check(rec.setPreferredDevice(preferredIn)){"Android recusou a entrada solicitada"}
-    if(take!=null){val file=RandomAccessFile(take,"rw");dry=file;file.setLength(0);Wav.header(file,1,0)}
+    if(take!=null){val file=RandomAccessFile(take,"rw");dry=file;file.setLength(0);Wav.header(file,1,0,bits)}
     rec.startRecording();check(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING){"Microfone não iniciou"}
    }
    }
@@ -99,7 +103,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    var dsp=LiveDsp.Mixer(ids,block)
    val micPeaks=PeakMeter.Accumulator(rawInput=true)
    val left=Array(ids.size){FloatArray(block)};val right=Array(ids.size){FloatArray(block)}
-   val raw=ByteArray(block*4);val rawMic=ByteArray(block*2);val mic=ShortArray(block);val mixed=ShortArray(block*2)
+   val raw=ByteArray(block*6);val rawMic=ByteArray(block*(bits/8));val mic=ShortArray(block);val floatMic=FloatArray(block);val mixed=ShortArray(block*2)
    val tap=FloatArray(FxAnalysis.N);val preL=FloatArray(tap.size);val preR=FloatArray(tap.size);val postL=FloatArray(tap.size);val postR=FloatArray(tap.size);var tapOffset=0;var tapLane="";var tapSlot=""
    var position=startFrame;var origin=startFrame;var writtenFrames=0L;var headBase=0L
    track?.play()
@@ -119,26 +123,26 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     val rec=input
     var workStart=System.nanoTime()
     if(rec!=null||oboe!=null&&micId!=null){
-     val read=if(oboe!=null)oboe.read(mic,n)else rec!!.read(mic,0,n,AudioRecord.READ_BLOCKING)
+     val read=if(oboe!=null)oboe.read(mic,n)else if(bits==24)rec!!.read(floatMic,0,n,AudioRecord.READ_BLOCKING)else rec!!.read(mic,0,n,AudioRecord.READ_BLOCKING)
      check(read>=0){"Captura interrompida: $read"};if(read==0){if(oboe!=null)check(++readTimeouts<20){"Oboe: entrada sem resposta"};continue};readTimeouts=0;n=read;workStart=System.nanoTime()
      val routed=if(oboe!=null)preferredIn else rec?.routedDevice;actualInput=routed?.let{AudioRoutes.label(it)}
      if(preferredIn!=null){check(routed?.id==preferredIn.id || (routed==null&&inputChecks<40)){"Entrada solicitada não é a rota real; captura interrompida"}}
-     var peak=0
-     for(j in 0 until n){val v=mic[j].toInt();rawMic[j*2]=v.toByte();rawMic[j*2+1]=(v shr 8).toByte();peak=max(peak,abs(v))}
+     var peak=0f
+     for(j in 0 until n){val v=if(bits==24)floatMic[j].takeIf{it.isFinite()}?.coerceIn(-1f,1f)?.times(32768f)?:0f else mic[j].toFloat();floatMic[j]=v;PcmSamples.write(rawMic,j*(bits/8),v,bits);peak=max(peak,abs(v))}
      if(preferredIn!=null&&routed==null){inputChecks++;check(inputChecks<40){"Entrada não confirmada"};continue}
-     for(j in 0 until n){val v=mic[j].toFloat();micPeaks.add(v,v)}
-     diagnostic.capture(mic,n)
-     if(dry!=null){dry.write(rawMic,0,n*2);captured+=n};inputPeak=peak/32768f
+     for(j in 0 until n){val v=floatMic[j];micPeaks.add(v,v)}
+     if(bits==24)diagnostic.captureFloat(floatMic,n)else diagnostic.capture(mic,n)
+     if(dry!=null){dry.write(rawMic,0,n*(bits/8));captured+=n};inputPeak=peak/32768f
     }
     for(i in ids.indices){left[i].fill(0f,0,n);right[i].fill(0f,0,n)}
     for(i in clips.indices){
      val c=clips[i];val info=infos[i];val begin=max(position,c.start);val finish=min(position+n,c.start+lengths[i]);val count=finish-begin
      if(count<=0)continue
-     readers[i].read(info.offset+(begin-c.start+c.trimIn).toLong()*info.channels*2,raw,count*info.channels*2)
-     fun sample(k:Int)=((raw[k].toInt() and 255) or (raw[k+1].toInt() shl 8)).toShort().toFloat()
-     for(j in 0 until count){val k=begin-position+j;val p=j*info.channels*2;val g=clipGains[i]*c.envelope.gainAt(begin-c.start+c.trimIn+j);left[i][k]=sample(p)*g;right[i][k]=if(info.channels==2)sample(p+2)*g else left[i][k]}
+     readers[i].read(info.offset+(begin-c.start+c.trimIn).toLong()*info.frameBytes,raw,count*info.frameBytes)
+     fun sample(k:Int)=PcmSamples.read(raw,k,info.bits)
+     for(j in 0 until count){val k=begin-position+j;val p=j*info.frameBytes;val g=clipGains[i]*c.envelope.gainAt(begin-c.start+c.trimIn+j);left[i][k]=sample(p)*g;right[i][k]=if(info.channels==2)sample(p+info.sampleBytes)*g else left[i][k]}
     }
-    if(micIndex>=0)for(j in 0 until n){left[micIndex][j]=mic[j].toFloat();right[micIndex][j]=mic[j].toFloat()}
+    if(micIndex>=0)for(j in 0 until n){left[micIndex][j]=floatMic[j];right[micIndex][j]=floatMic[j]}
     val routedOut=if(oboe!=null)preferredOut else track?.routedDevice;actualOutput=routedOut?.let{AudioRoutes.label(it)}
     if(preferredOut!=null){check(routedOut?.id==preferredOut.id || (routedOut==null&&routeChecks<40)){"Saída solicitada não é a rota real; sessão interrompida"}}
     routeChecks++
@@ -185,7 +189,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    try{native?.let{underruns=it.info()[5]}}catch(_:Exception){};try{native?.close()}catch(_:Exception){}
    try{input?.stop()}catch(_:Exception){};try{input?.release()}catch(_:Exception){}
    try{output?.pause();output?.flush()}catch(_:Exception){};try{output?.release()}catch(_:Exception){}
-   try{dry?.let{Wav.header(it,1,captured);it.fd.sync()}}catch(e:Exception){error="Falha ao finalizar take: "+e.message;captured=0}
+   try{dry?.let{Wav.header(it,1,captured,bits);PcmSamples.pad(it,captured,bits/8);it.fd.sync()}}catch(e:Exception){error="Falha ao finalizar take: "+e.message;captured=0}
    try{dry?.close()}catch(_:Exception){}
    files.forEach{try{it.close()}catch(_:Exception){}}
    if(take!=null&&captured==0)take.delete()

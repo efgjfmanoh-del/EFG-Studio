@@ -13,19 +13,19 @@ object StemExport{
   val total=tracks.indices.maxOf{tracks[it].start.toLong()+lengths[it]}.also{require(it in 1..Wav.MAX_FRAMES.toLong())}.toInt()
   require(out.canonicalFile!=work.canonicalFile&&tracks.none{it.file.canonicalFile==out.canonicalFile||it.file.canonicalFile==work.canonicalFile})
   try{ZipOutputStream(BufferedOutputStream(out.outputStream())).use{zip->
-   zip.putNextEntry(ZipEntry("LEIA-ME.txt"));zip.write("EFG Studio: stems WAV PCM16 48 kHz, alinhados ao tempo zero, mesma duração, ganho e fades do clipe; sem fader, pan, mute/solo, inserts ou efeitos de bus. Não equivalem ao master processado.\n".toByteArray());zip.closeEntry()
+   zip.putNextEntry(ZipEntry("LEIA-ME.txt"));zip.write("EFG Studio: stems WAV PCM16/24 48 kHz (resolução da fonte), alinhados ao tempo zero, mesma duração, ganho e fades do clipe; sem fader, pan, mute/solo, inserts ou efeitos de bus. Não equivalem ao master processado.\n".toByteArray());zip.closeEntry()
    tracks.forEachIndexed{i,t->
-    val info=infos[i];val gain=ClipGain.linear(t.clipGainDb);val size=info.channels*2;val data=ByteArray(16384*size)
+    val info=infos[i];val gain=ClipGain.linear(t.clipGainDb);val size=info.frameBytes;val data=ByteArray(16384*size)
     RandomAccessFile(work,"rw").use{dst->
-     dst.setLength(0);Wav.header(dst,info.channels,total)
+     dst.setLength(0);Wav.header(dst,info.channels,total,info.bits)
      // Extend with zeros before/after clip; fill only active region.
-     dst.setLength(44L+total.toLong()*size);dst.seek(44L+t.start.toLong()*size)
+     dst.setLength(44L+total.toLong()*size+((total.toLong()*size) and 1L));dst.seek(44L+t.start.toLong()*size)
      RandomAccessFile(t.file,"r").use{src->
       src.seek(info.offset+t.trimIn.toLong()*size);var pos=0
       while(pos<lengths[i]){
        val n=min(16384,lengths[i]-pos);src.readFully(data,0,n*size)
        for(j in 0 until n){val g=gain*t.envelope.gainAt(t.trimIn+pos+j)
-        for(ch in 0 until info.channels){val p=j*size+ch*2;val v=((data[p].toInt() and 255) or (data[p+1].toInt() shl 8)).toShort().toInt();val x=(v*g).roundToInt().coerceIn(-32768,32767);data[p]=x.toByte();data[p+1]=(x shr 8).toByte()}
+        for(ch in 0 until info.channels){val p=j*size+ch*info.sampleBytes;PcmSamples.write(data,p,PcmSamples.read(data,p,info.bits)*g,info.bits)}
        };dst.write(data,0,n*size);pos+=n
       }
      }

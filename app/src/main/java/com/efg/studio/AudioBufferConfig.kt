@@ -11,6 +11,7 @@ object AudioBufferConfig {
   require(minBytes>0&&channels in 1..2)
   return maxOf(minBytes,requested(frames)*channels*2)
  }
+ fun nextStable(frames:Int,xruns:Int):Int{val current=if(frames==0)256 else normalize(frames).takeIf{it>0}?:256;return if(xruns>0)choices.firstOrNull{it>current}?:current else current}
  fun milliseconds(frames:Int,rate:Int=RATE):Double{
   require(frames>=0&&rate>0);return frames*1000.0/rate
  }

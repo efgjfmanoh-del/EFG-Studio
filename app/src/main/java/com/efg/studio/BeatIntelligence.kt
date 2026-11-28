@@ -43,17 +43,17 @@ object BeatIntelligence{
  }
  fun analyze(file:File,trimIn:Int=0,trimOut:Int=0):Result{
   val info=Wav.info(file);val frames=Wav.clipLength(info.frames,trimIn,trimOut).coerceAtMost(Wav.RATE*60)
-  val hop=480;val raw=ByteArray(hop*info.channels*2);val onset=FloatArray(frames/hop)
+  val hop=480;val raw=ByteArray(hop*info.frameBytes);val onset=FloatArray(frames/hop)
   val chroma=DoubleArray(12);val n=4096;val window=DoubleArray(n){.5-.5*cos(2*PI*it/(n-1))}
   val block=DoubleArray(n);var fill=0;var chunks=0;var previous=0.0;var prior=0.0
   val coeff=DoubleArray(60){2*cos(2*PI*(440*2.0.pow((it+36-69)/12.0))/12000)}
   RandomAccessFile(file,"r").use{f->
-   f.seek(info.offset+trimIn.toLong()*info.channels*2)
+   f.seek(info.offset+trimIn.toLong()*info.frameBytes)
    for(i in onset.indices){
     f.readFully(raw);var energy=0.0
     for(j in 0 until hop){
      var v=0.0
-     for(ch in 0 until info.channels){val p=(j*info.channels+ch)*2;v+=((raw[p].toInt() and 255) or (raw[p+1].toInt() shl 8)).toShort().toDouble()/32768}
+     for(ch in 0 until info.channels){val p=(j*info.channels+ch)*info.sampleBytes;v+=PcmSamples.read(raw,p,info.bits).toDouble()/32768}
      v/=info.channels;val high=v-prior;prior=v;energy+=high*high
      if(j%4==0){
       block[fill++]=v

@@ -81,7 +81,7 @@ private fun Modifier.clipDock(shape:RoundedCornerShape,fill:Color,border:Color,e
      DropdownMenuItem(text={Text(if(!dry)"✓ FX · pista / Mix / Master" else "FX · pista / Mix / Master")},onClick={modeOpen=false;onDry(false)})
     }
    }
-   Column(horizontalAlignment=Alignment.End){Text("48 kHz",fontSize=10.sp,color=c.onSurfaceVariant);Text("16 bit",fontSize=9.sp,color=c.onSurfaceVariant)}
+   Column(horizontalAlignment=Alignment.End){Text("48 kHz",fontSize=10.sp,color=c.onSurfaceVariant);Text("PCM",fontSize=9.sp,color=c.onSurfaceVariant)}
   }
   Row(Modifier.fillMaxWidth().height(27.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
    HorizontalPeakReadout("MIC IN",peaks.input,showMeters&&showInput,Modifier.weight(1f),false)

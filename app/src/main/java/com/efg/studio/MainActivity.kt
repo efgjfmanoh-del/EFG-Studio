@@ -101,13 +101,16 @@ class MainActivity:ComponentActivity(){
  private var audioBackend by mutableStateOf(AudioBackend.STANDARD)
  private var actualBuffer by mutableStateOf<AudioBufferConfig.Actual?>(null)
  private var captureMode by mutableStateOf(CaptureQuality.Mode.MIC)
+ private var capture24 by mutableStateOf(false)
+ private var autoStableBuffer by mutableStateOf(false)
+ private var actualBits by mutableStateOf<Int?>(null)
  private var actualCapture by mutableStateOf<CaptureQuality.Mode?>(null)
  private var captureStats by mutableStateOf(CaptureQuality.Stats())
  private var calibrationResult by mutableStateOf<LoopbackCalibration.Measurement?>(null)
  private var calibrating by mutableStateOf(false)
  private var calibrationConfirm by mutableStateOf(false)
  private var calibrationMessage by mutableStateOf("")
- private fun calibrationKey()="calibration:"+JSONArray(listOf(inputChoice,outputChoice,captureMode.name,bufferFrames.toString())+(if(audioBackend==AudioBackend.OBOE)listOf("OBOE")else emptyList())).toString()
+ private fun calibrationKey()="calibration:"+JSONArray(listOf(inputChoice,outputChoice,captureMode.name,bufferFrames.toString())+(if(audioBackend==AudioBackend.OBOE)listOf("OBOE")else emptyList())+(if(capture24)listOf("PCM24")else emptyList())).toString()
  private fun restoreCalibration(){calibrationResult=null;calibrationMessage="";latencyMs=if(inputChoice.isNotEmpty()&&outputChoice.isNotEmpty())prefs.getInt(calibrationKey(),0).coerceIn(-500,500)else 0}
  private fun applyCalibration(){val result=calibrationResult?:return;if(!idle)return;latencyMs=result.compensationMs;prefs.edit().putInt(calibrationKey(),latencyMs).apply();saveProjectInfo();calibrationMessage="Compensação aplicada ao perfil atual."}
  private fun supportsRaw()=audioManager.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED).equals("true",ignoreCase=true)
@@ -132,6 +135,8 @@ class MainActivity:ComponentActivity(){
   val hasOut=UsbAudioProfile.match(usbHardware,UsbAudioHardware.routes(audioManager,false).size)==UsbAudioProfile.Match.UNIQUE
   if(!hasIn||!hasOut){status="Fast Track: aguarde as duas rotas USB ou selecione manualmente.";return}
   inputChoice=AudioRoutes.AUTO;outputChoice=AudioRoutes.AUTO
+  if(supportsRaw())captureMode=CaptureQuality.Mode.RAW
+  else if(audioBackend==AudioBackend.STANDARD)captureMode=CaptureQuality.Mode.VOICE
   restoreCalibration();actualIn=null;actualOut=null;actualBuffer=null;saveProjectInfo()
   status="Fast Track: preferência automática USB ativa. Confirme a rota ao iniciar REC."
  }
@@ -139,7 +144,7 @@ class MainActivity:ComponentActivity(){
   override fun onAudioDevicesAdded(addedDevices:Array<out AudioDeviceInfo>){refreshDevices()}
   override fun onAudioDevicesRemoved(removedDevices:Array<out AudioDeviceInfo>){refreshDevices()}
  }
- private fun saveProjectInfo(){prefs.edit().putString(projectKey("lyrics"),lyrics).putInt(projectKey("bpm"),bpm).putString(projectKey("exactBpm"),exactBpm.toString()).putInt(projectKey("meter"),projectMeter).putString(projectKey("firstBarOffset"),firstBarOffset.toString()).putBoolean(projectKey("musicalRuler"),musicalRuler).putString(projectKey("snapMode"),snapMode.name).putBoolean(projectKey("metronome"),metronome).putString(projectKey("songKey"),songKey).putString(projectKey("beatImportNote"),beatImportNote).putString(projectKey("inputChoice"),inputChoice).putString(projectKey("outputChoice"),outputChoice).putInt(projectKey("latencyMs"),latencyMs).putInt(projectKey("bufferFrames"),bufferFrames).putString(projectKey("captureMode"),captureMode.name).putString(projectKey("audioBackend"),audioBackend.name).apply()}
+ private fun saveProjectInfo(){prefs.edit().putString(projectKey("lyrics"),lyrics).putInt(projectKey("bpm"),bpm).putString(projectKey("exactBpm"),exactBpm.toString()).putInt(projectKey("meter"),projectMeter).putString(projectKey("firstBarOffset"),firstBarOffset.toString()).putBoolean(projectKey("musicalRuler"),musicalRuler).putString(projectKey("snapMode"),snapMode.name).putBoolean(projectKey("metronome"),metronome).putString(projectKey("songKey"),songKey).putString(projectKey("beatImportNote"),beatImportNote).putString(projectKey("inputChoice"),inputChoice).putString(projectKey("outputChoice"),outputChoice).putInt(projectKey("latencyMs"),latencyMs).putInt(projectKey("bufferFrames"),bufferFrames).putString(projectKey("captureMode"),captureMode.name).putString(projectKey("audioBackend"),audioBackend.name).putBoolean(projectKey("capture24"),capture24).putBoolean(projectKey("autoStableBuffer"),autoStableBuffer).apply()}
 
  private var masterOn by mutableStateOf(false)
  private var masterGain by mutableFloatStateOf(0f)
@@ -482,7 +487,7 @@ class MainActivity:ComponentActivity(){
   returnTransfer=prefs.getString(projectKey("returnTransfer"),"")?:"";returnRevision=prefs.getString(projectKey("returnRevision"),"")?:"";returnConfirmed=false
   loadMarkers()
   rack=MixRack.State();prefs.getString(projectKey("rack"),null)?.let{raw->try{val o=JSONObject(raw);val a=o.getJSONArray("channels");require(a.length()==MixRack.COUNT);val channels=List(MixRack.COUNT){i->val c=a.getJSONObject(i);val sends=c.getJSONObject("sends");MixRack.Channel(c.getString("name"),c.optLong("color"),c.optDouble("gain",1.0).toFloat().coerceIn(0f,2f),c.optDouble("pan").takeIf{it.isFinite()}?.toFloat()?.coerceIn(-1f,1f)?:0f,c.optBoolean("mute"),c.optBoolean("solo"),sends.keys().asSequence().associate{it.toInt() to sends.getDouble(it).toFloat()},c.optInt("sidechain",-1).takeIf{it in 1 until MixRack.COUNT},decodeSlots(c).orEmpty().take(MixRack.SLOTS))};val routes=o.getJSONObject("assign");val next=MixRack.State(channels,routes.keys().asSequence().associate{it to routes.getInt(it)});next.order();rack=next}catch(_:Exception){status="Roteamento inválido; usando Master direto."}}
-  lyrics=prefs.getString(projectKey("lyrics"),"")?:"";bpm=prefs.getInt(projectKey("bpm"),120).coerceIn(20,300);musicalRuler=prefs.getBoolean(projectKey("musicalRuler"),false);snapMode=MusicalGrid.Snap.parse(prefs.getString(projectKey("snapMode"),"OFF")?:"OFF");metronome=prefs.getBoolean(projectKey("metronome"),false);songKey=prefs.getString(projectKey("songKey"),"Não definida")?:"Não definida";inputChoice=prefs.getString(projectKey("inputChoice"),"")?:"";outputChoice=prefs.getString(projectKey("outputChoice"),"")?:"";latencyMs=prefs.getInt(projectKey("latencyMs"),0).coerceIn(-500,500);bufferFrames=AudioBufferConfig.normalize(prefs.getInt(projectKey("bufferFrames"),0));captureMode=CaptureQuality.mode(prefs.getString(projectKey("captureMode"),"MIC")?:"MIC");audioBackend=AudioBackend.parse(prefs.getString(projectKey("audioBackend"),"STANDARD")?:"STANDARD");actualCapture=null;captureStats=CaptureQuality.Stats();actualBuffer=null;actualIn=null;actualOut=null
+  lyrics=prefs.getString(projectKey("lyrics"),"")?:"";bpm=prefs.getInt(projectKey("bpm"),120).coerceIn(20,300);musicalRuler=prefs.getBoolean(projectKey("musicalRuler"),false);snapMode=MusicalGrid.Snap.parse(prefs.getString(projectKey("snapMode"),"OFF")?:"OFF");metronome=prefs.getBoolean(projectKey("metronome"),false);songKey=prefs.getString(projectKey("songKey"),"Não definida")?:"Não definida";inputChoice=prefs.getString(projectKey("inputChoice"),"")?:"";outputChoice=prefs.getString(projectKey("outputChoice"),"")?:"";latencyMs=prefs.getInt(projectKey("latencyMs"),0).coerceIn(-500,500);bufferFrames=AudioBufferConfig.normalize(prefs.getInt(projectKey("bufferFrames"),0));captureMode=CaptureQuality.mode(prefs.getString(projectKey("captureMode"),"MIC")?:"MIC");audioBackend=AudioBackend.parse(prefs.getString(projectKey("audioBackend"),"STANDARD")?:"STANDARD");capture24=prefs.getBoolean(projectKey("capture24"),false);autoStableBuffer=prefs.getBoolean(projectKey("autoStableBuffer"),false);actualBits=null;actualCapture=null;captureStats=CaptureQuality.Stats();actualBuffer=null;actualIn=null;actualOut=null
   beatImportNote=prefs.getString(projectKey("beatImportNote"),"")?:""
   exactBpm=prefs.getString(projectKey("exactBpm"),null)?.toDoubleOrNull()?.takeIf{it.isFinite()&&it in 20.0..300.0}?:bpm.toDouble();projectMeter=prefs.getInt(projectKey("meter"),4).coerceIn(1,16);firstBarOffset=prefs.getString(projectKey("firstBarOffset"),null)?.toDoubleOrNull()?.takeIf{it.isFinite()&&it in 0.0..600.0}?:0.0
   masterOn=prefs.getBoolean(projectKey("masterOn"),false);masterGain=prefs.getFloat(projectKey("masterGain"),0f);masterCeiling=prefs.getFloat(projectKey("masterCeiling"),-1f)
@@ -545,25 +550,29 @@ class MainActivity:ComponentActivity(){
   val offset=latencyMs
   refreshDevices()
   val routing=try{(if(micId!=null)sessionRoute(true,inputChoice)else null) to sessionRoute(false,outputChoice)}catch(e:Exception){status=e.message?:"Rota indisponível";return}
-  actualIn=null;actualOut=null;actualBuffer=null;actualCapture=null;captureStats=CaptureQuality.Stats()
+  actualIn=null;actualOut=null;actualBuffer=null;actualBits=null;actualCapture=null;captureStats=CaptureQuality.Stats()
   if(listenOnly)monitor=true
   monitorLane=micId.orEmpty()
   val initial=liveSnapshot()
   monitorOnly=listenOnly;recording=micId!=null&&!listenOnly;playing=micId==null;inputLevel=0f;outputLevel=0f;dropouts=0;peakFrame=PeakMeter.Frame()
   status=if(listenOnly)"Teste de monitoramento · sem gravar" else if(recording)"Gravando take original · FX ao vivo" else "Reprodução em tempo real"
-  val session=LiveSession(clips,at*48,micId,file,initial,routing.first,routing.second,bufferFrames,captureMode,supportsRaw(),backend=audioBackend,clickBpm=if(metronome&&!listenOnly)bpm else 0,clickExactBpm=exactBpm,clickMeter=projectMeter,clickOffset=firstBarOffset){result->
+  val stableKey="usb-stable:"+JSONArray(listOf(routing.first?.let{AudioRoutes.key(it)}.orEmpty(),routing.second?.let{AudioRoutes.key(it)}.orEmpty(),audioBackend.name,captureMode.name,capture24.toString())).toString()
+  val stable=autoStableBuffer&&bufferFrames==0&&routing.second?.let{UsbAudioHardware.usb(it)}==true&&offset==0
+  val sessionBuffer=if(stable)AudioBufferConfig.nextStable(prefs.getInt(stableKey,256),0)else bufferFrames
+  val session=LiveSession(clips,at*48,micId,file,initial,routing.first,routing.second,sessionBuffer,captureMode,supportsRaw(),backend=audioBackend,capture24=capture24,clickBpm=if(metronome&&!listenOnly)bpm else 0,clickExactBpm=exactBpm,clickMeter=projectMeter,clickOffset=firstBarOffset){result->
    runOnUiThread{
     val finalCursor=live?.positionMs?:cursor
     if(!listenOnly)cursor=libraryPreviewCursor?:if(rewindAfterStop)0 else finalCursor
     libraryPreviewCursor=null
     rewindAfterStop=false
     captureStats=result.quality;actualCapture=result.source;dropouts=result.xruns
-    live?.let{finished->peakFrame=finished.peakFrame;actualIn=finished.actualInput;actualOut=finished.actualOutput;actualBuffer=finished.actualBuffer}
+    live?.let{finished->peakFrame=finished.peakFrame;actualIn=finished.actualInput;actualOut=finished.actualOutput;actualBuffer=finished.actualBuffer;actualBits=finished.actualBits}
     live=null;playing=false;recording=false;monitorOnly=false;monitorLane="";monitoring=false;inputLevel=0f;outputLevel=0f
     if(!listenOnly&&micId!=null&&result.frames>0&&projectId==activeProject)change(micId){it.copy(file=filename,frames=result.frames,start=TakeTiming.correctedStart(at*48,result.frames,offset))}
     val pending=recordAfterStop;recordAfterStop=null
     if(listenOnly&&pending==null)monitor=false
     if(!closed)status=if(result.error!=null)"Áudio: "+result.error+(if(result.frames>0)" · take parcial salvo" else "")else if(listenOnly)"Monitoramento encerrado · nenhum take criado." else if(micId!=null)"Take salvo." else "Reprodução encerrada."
+    if(stable&&result.xruns>0&&projectId==activeProject){val next=AudioBufferConfig.nextStable(sessionBuffer,result.xruns);prefs.edit().putInt(stableKey,next).apply();if(next>sessionBuffer)status+=" · próximo buffer $next frames"}
     if(!closed&&projectId==activeProject)saveProgress()
     if(!closed&&pending!=null&&result.error==null&&projectId==activeProject){cursor=pending;requestRecord()}
    }
@@ -814,7 +823,7 @@ class MainActivity:ComponentActivity(){
   var reveal by remember{mutableStateOf(false)}
   val progress by animateFloatAsState(if(reveal)1f else 0f,tween(1400),label="intro")
   LaunchedEffect(Unit){if(intro){delay(200);reveal=true;delay(2400);intro=false}}
-  LaunchedEffect(playing,recording,monitorOnly){while(playing||recording||monitorOnly){live?.let{if(!monitorOnly)cursor=it.positionMs;inputLevel=it.inputPeak;outputLevel=it.outputPeak;peakFrame=it.peakFrame;monitoring=it.monitorActive;dropouts=it.underruns;actualIn=it.actualInput;actualOut=it.actualOutput;actualBuffer=it.actualBuffer;actualCapture=it.actualCapture;captureStats=it.quality};delay(60)}}
+  LaunchedEffect(playing,recording,monitorOnly){while(playing||recording||monitorOnly){live?.let{if(!monitorOnly)cursor=it.positionMs;inputLevel=it.inputPeak;outputLevel=it.outputPeak;peakFrame=it.peakFrame;monitoring=it.monitorActive;dropouts=it.underruns;actualIn=it.actualInput;actualOut=it.actualOutput;actualBuffer=it.actualBuffer;actualCapture=it.actualCapture;actualBits=it.actualBits;captureStats=it.quality};delay(60)}}
   LaunchedEffect(page,fx,meterSlot,playing,recording,monitorOnly){
    spectrum=null;inputSpectrum=null;preLevel=null;postLevel=null;reductions=emptyMap()
    val session=live
@@ -1093,7 +1102,7 @@ class MainActivity:ComponentActivity(){
           Text("Entrada: "+matchLabel(inMatch),fontSize=12.sp)
           Text("Saída: "+matchLabel(outMatch),fontSize=12.sp)
           OutlinedButton(onClick={useFastTrack()},enabled=idle&&inMatch==UsbAudioProfile.Match.UNIQUE&&outMatch==UsbAudioProfile.Match.UNIQUE){Text("Usar Fast Track automaticamente")}
-          Text("Ganho e Direct Monitor são físicos. A sessão continua PCM16 / 48 kHz / mono na entrada. Nenhum ganho digital é aplicado ao arquivo original.",fontSize=11.sp)
+          Text("Ganho e Direct Monitor são físicos. A sessão mantém 48 kHz / mono; resolução conforme configuração e abertura efetiva. Nenhum ganho digital é aplicado ao arquivo original.",fontSize=11.sp)
          }
          usbInputs.forEach{d->Text("IN · "+AudioRoutes.label(d),fontSize=12.sp);Text(UsbAudioHardware.capabilities(d),fontSize=10.sp)}
          usbOutputs.forEach{d->Text("OUT · "+AudioRoutes.label(d),fontSize=12.sp);Text(UsbAudioHardware.capabilities(d),fontSize=10.sp)}
@@ -1109,6 +1118,9 @@ class MainActivity:ComponentActivity(){
          Text("Seleção aplicada ao iniciar a sessão. Android pode recusar combinações. Monitoramento por fone com fio/USB.",fontSize=11.sp)
         }
         Disclosure("Qualidade da captura",true){
+         Row(verticalAlignment=Alignment.CenterVertically){Text("Captura WAV 24 bits · experimental",modifier=Modifier.weight(1f));Switch(capture24,{capture24=it;restoreCalibration();actualBits=null;saveProjectInfo()},enabled=idle&&audioBackend==AudioBackend.STANDARD)}
+         Text("Android Standard: solicita PCM Float e grava WAV PCM24 sem passar por PCM16. Não comprova resolução do conversor/driver. Oboe permanece PCM16; mix final WAV permanece PCM16.",fontSize=11.sp)
+         Text("Formato aberto: "+(actualBits?.let{"WAV $it bits"}?:"aguardando REC"),fontSize=12.sp)
          ProjectChoice("Fonte solicitada",captureMode.name,CaptureQuality.Mode.entries.map{it.name to it.label},idle){v->captureMode=CaptureQuality.mode(v);restoreCalibration();actualCapture=null;captureStats=CaptureQuality.Stats();saveProjectInfo()}
          Text("UNPROCESSED anunciado pelo Android: "+if(supportsRaw())"sim" else "não",fontSize=12.sp)
          Text("Fonte aberta: "+(actualCapture?.label?:"inicie o monitor ou REC"),fontSize=12.sp)
@@ -1129,10 +1141,12 @@ class MainActivity:ComponentActivity(){
         }
         Disclosure("Motor de áudio · Buffer Size",true){
          Row(verticalAlignment=Alignment.CenterVertically){Text(audioBackend.label,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));HelpDot("Buffer Size","Buffer menor pode reduzir atraso de monitoramento, mas exige processamento mais rápido. Se houver estalos ou XRuns, aumente o tamanho. O Android pode aplicar um tamanho diferente.")}
-         ProjectChoice("Motor selecionado",audioBackend.name,AudioBackend.entries.map{it.name to it.label},idle){v->audioBackend=AudioBackend.parse(v);restoreCalibration();actualBuffer=null;actualIn=null;actualOut=null;dropouts=0;saveProjectInfo()}
+         ProjectChoice("Motor selecionado",audioBackend.name,AudioBackend.entries.map{it.name to it.label},idle){v->audioBackend=AudioBackend.parse(v);if(audioBackend==AudioBackend.OBOE)capture24=false;restoreCalibration();actualBuffer=null;actualIn=null;actualOut=null;dropouts=0;saveProjectInfo()}
          if(audioBackend==AudioBackend.OBOE)Text("Experimental: selecione saída USB explícita e entrada USB para REC/monitor. Mantém o DSP atual. Se falhar, selecione Android Standard; não troca rotas automaticamente. A redução de latência ainda não foi comprovada.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
          ProjectChoice("Buffer solicitado",bufferFrames.toString(),AudioBufferConfig.choices.map{v->v.toString() to if(v==0)"Automático" else "$v frames · "+String.format(java.util.Locale.ROOT,"%.2f ms",AudioBufferConfig.milliseconds(v))},idle){v->bufferFrames=AudioBufferConfig.normalize(v.toIntOrNull()?:0);restoreCalibration();actualBuffer=null;saveProjectInfo()}
-         Text("Taxa da sessão: 48 kHz · PCM 16-bit",fontSize=12.sp)
+         Row(verticalAlignment=Alignment.CenterVertically){Text("Buffer adaptativo USB",modifier=Modifier.weight(1f));Switch(autoStableBuffer,{autoStableBuffer=it;saveProjectInfo()},enabled=idle)}
+         Text("Com buffer Automático e compensação zero, inicia em 256 frames e aumenta na próxima sessão após XRuns de saída. Não altera durante o take. Buffer manual prevalece.",fontSize=11.sp)
+         Text("Taxa da sessão: 48 kHz · captura "+(if(capture24)"24 bits (experimental)" else "16 bits"),fontSize=12.sp)
          Text("Bloco DSP solicitado: "+AudioBufferConfig.block(bufferFrames)+" frames",fontSize=12.sp)
          val measured=actualBuffer
          if(measured!=null){
