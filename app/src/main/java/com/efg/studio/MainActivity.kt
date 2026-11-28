@@ -621,7 +621,7 @@ class MainActivity:ComponentActivity(){
             }}
            }
           }){
-           if(musicalRuler){MusicalGrid.ticks(window,visible,bpm).forEach{tick->val x=((tick.ms-window)/visible*size.width).toFloat();drawLine(StudioTimelineInk.grid.copy(alpha=if(tick.bar)1f else .45f),Offset(x,0f),Offset(x,size.height))}}else for(k in 0..4){val x=size.width*k/4;drawLine(StudioTimelineInk.grid,Offset(x,0f),Offset(x,size.height))}
+           if(musicalRuler){MusicalGrid.ticks(window,visible,bpm).forEach{tick->val x=((tick.ms-window)/visible*size.width).toFloat();drawLine(StudioTimelineInk.grid.copy(alpha=if(tick.bar)1f else .45f),Offset(x,0f),Offset(x,size.height))}}else TimelineMath.timeTicks(window,visible).filter{it.major}.forEach{tick->val x=(tick.ms-window).toFloat()/visible*size.width;drawLine(StudioTimelineInk.grid,Offset(x,0f),Offset(x,size.height))}
            if(l.frames>0){val x0=size.width*(l.start/48f-window)/visible;val width=size.width*length(l)/48f/visible
             clipRect{
              val top=3.dp.toPx().coerceAtMost(size.height/4);val h=(size.height-2*top).coerceAtLeast(0f)

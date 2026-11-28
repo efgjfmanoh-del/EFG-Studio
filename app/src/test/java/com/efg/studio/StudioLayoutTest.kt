@@ -2,6 +2,19 @@ package com.efg.studio
 import org.junit.Assert.*
 import org.junit.Test
 class StudioLayoutTest {
+ @Test fun absoluteTimeTicksShareZeroAndStayAlignedWhenPanning(){
+  val span=30000
+  val window=TimelineMath.window(0,span)
+  val ticks=TimelineMath.timeTicks(window,span)
+  assertEquals(0,ticks.first().ms)
+  assertTrue(ticks.first().major)
+  assertTrue(ticks.all{it.ms>=0&&it.ms<=window+span})
+  assertEquals(0,TimelineMath.atX((-window).toFloat()/span*500f,500f,window,span))
+  val shifted=TimelineMath.timeTicks(1500,span).filter{it.major}.map{it.ms}
+  assertTrue(shifted.isNotEmpty())
+  assertTrue(shifted.all{it%10000==0})
+  assertTrue(TimelineMath.timeTicks(0,0).isEmpty())
+ }
  @Test fun trackHeightReservesSpaceForControlsAndLargerText(){
   assertEquals(88f,StudioLayoutPolicy.trackHeight(1f),.001f)
   assertTrue(StudioLayoutPolicy.trackHeight(1.5f)>88f)
