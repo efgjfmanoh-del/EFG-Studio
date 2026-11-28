@@ -1,6 +1,8 @@
 package com.efg.studio
 /** Signed manual placement offset; does not modify the dry recording. */
 object TakeTiming {
+ /** A zero-valued calibration is valid; an explicit project override always wins. */
+ fun fixedCalibration(savedMs:Int?,currentMs:Int,manualOverride:Boolean)=!manualOverride&&savedMs!=null&&savedMs==currentMs
  /** First captured frame relative to playback origin. Timestamp clocks must share MONOTONIC. */
  fun timestampOffset(inputFrame:Long,inputNs:Long,outputFrame:Long,outputNs:Long,firstSavedInputFrame:Long):Int?{
   if(inputFrame<0||outputFrame<0||firstSavedInputFrame<0||inputNs<=0||outputNs<=0)return null

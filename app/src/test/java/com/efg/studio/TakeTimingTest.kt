@@ -19,4 +19,5 @@ class TakeTimingTest {
  }
 
  @Test fun manualAtZeroUsesNonDestructiveTrim(){assertEquals(TakeTiming.Placement(0,4800),TakeTiming.placement(0,48000,100,null));assertEquals(TakeTiming.Placement(0,0),TakeTiming.placement(0,1000,100,null));assertEquals(TakeTiming.Placement(0,2400),TakeTiming.placement(2400,48000,100,null))}
+ @Test fun fixedCalibrationHonorsManualZeroAndPreservesProfile(){assertTrue(TakeTiming.fixedCalibration(0,0,false));assertTrue(TakeTiming.fixedCalibration(35,35,false));assertFalse(TakeTiming.fixedCalibration(35,0,false));assertFalse(TakeTiming.fixedCalibration(0,0,true));assertFalse(TakeTiming.fixedCalibration(35,35,true));assertFalse(TakeTiming.fixedCalibration(null,0,false));assertTrue(AudioBufferConfig.adaptiveAllowed(true,0,true,0,TakeTiming.fixedCalibration(35,0,true)))}
 }
