@@ -1,7 +1,7 @@
 package com.efg.studio
 import kotlin.math.*
 object TimelineMath {
- const val ANCHOR=.38f
+ const val ANCHOR=0f // The fixed playhead sits at the independent timeline viewport's left edge.
  fun pinchZoom(current:Float,factor:Float):Float {
   if(!current.isFinite()||!factor.isFinite()||factor<=0f)return current.takeIf{it.isFinite()}?.coerceIn(1f,12f)?:1f
   return (current*factor).coerceIn(1f,12f)

@@ -28,6 +28,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -777,25 +778,24 @@ class MainActivity:ComponentActivity(){
        val gestureCursor by rememberUpdatedState(cursor);val gestureSelection by rememberUpdatedState(clipSelected)
        val seekEnabled=!busy&&!recording&&!monitorOnly
        StudioMetaBar(TimelineMath.clock(cursor),bpm,songKey,zoom,projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",{page="Projeto"},{factor->zoom=TimelineMath.pinchZoom(zoom,factor)},idle&&undoHistory.isNotEmpty(),idle&&redoHistory.isNotEmpty(),{editHistory(false);clipSelected=""},{editHistory(true);clipSelected=""},rhythmEnabled=idle,metronome=metronome,snapMode=snapMode,musicalRuler=musicalRuler,onMetronome={if(idle){metronome=!metronome;saveProjectInfo()}},onSnap={mode->if(idle){snapMode=mode;saveProjectInfo()}},onRuler={if(idle){musicalRuler=!musicalRuler;saveProjectInfo()}},meter=projectMeter)
+       val panelWidth=StudioLayoutPolicy.trackPanelWidth(rackDock||(mixOpen&&active!=null)).dp
        val playlistLeft=MaterialTheme.colorScheme.background
        Box(Modifier.weight(1f).fillMaxWidth().background(playlistLeft).drawBehind{
-        val x=TimelineMath.surfaceAnchorX(size.width,104.dp.toPx(),anchor)
+        val x=TimelineMath.surfaceAnchorX(size.width,panelWidth.toPx(),anchor)
         drawRect(StudioTimelineInk.background,topLeft=Offset(x,0f),size=androidx.compose.ui.geometry.Size((size.width-x).coerceAtLeast(0f),size.height))
-       }.timelinePinch(seekEnabled){factor->zoom=TimelineMath.pinchZoom(zoom,factor)}){
+       }.clipToBounds().timelinePinch(seekEnabled,panelWidth){factor->zoom=TimelineMath.pinchZoom(zoom,factor)}){
         Column(Modifier.fillMaxSize()){
          if(markers.isNotEmpty())Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
           SongArrangement.ordered(markers).forEach{mark->FilterChip(selected=kotlin.math.abs(cursor-mark.ms)<100,onClick={seekTo(mark.ms)},enabled=seekEnabled,label={Text(mark.name,fontSize=10.sp)})}
          }
          Row(Modifier.fillMaxWidth().height(30.dp),verticalAlignment=Alignment.CenterVertically){
-          Text(if(musicalRuler)"Compasso · "+projectMeter+"/4" else "Tempo",modifier=Modifier.width(104.dp).padding(start=4.dp),fontSize=11.sp,color=StudioTimelineInk.muted)
+          Text(if(musicalRuler)"Compasso · "+projectMeter+"/4" else "Tempo",modifier=Modifier.width(panelWidth).padding(start=4.dp),fontSize=11.sp,color=MaterialTheme.colorScheme.onBackground)
           TimelineRuler(window,visible,cursor,seekEnabled,Modifier.weight(1f).fillMaxHeight(),if(musicalRuler)bpm else null,exactBpm,projectMeter,firstBarOffset){v->clipSelected="";seekTo(v)}
          }
-         // Scrub is a sibling BEHIND the naturally sized track list. It receives every
-         // touch in the unused viewport, including the empty project and left gutter.
-         // The track list remains above it, so controls, clip gestures and vertical
-         // scrolling never compete with a transparent touch overlay.
+         // The black editing viewport alone receives timeline gestures. The blue
+         // track panel shares vertical scroll but never moves horizontally.
          Box(Modifier.weight(1f).fillMaxWidth()){
-          TimelineScrubArea(cursor,window,visible,seekEnabled,Modifier.matchParentSize(),header=104.dp){v->clipSelected="";seekTo(v)}
+          TimelineScrubArea(cursor,window,visible,seekEnabled,Modifier.matchParentSize().padding(start=panelWidth)){v->clipSelected="";seekTo(v)}
           Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
         lanes.forEachIndexed{i,l->
          val wave=waveforms[l.file]
@@ -803,12 +803,12 @@ class MainActivity:ComponentActivity(){
          if(clipSelected==l.id&&l.frames>0&&l.frozen==null){ClipActions(Modifier.fillMaxWidth(),l.name,col,idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,snapFrame(cursor*48))!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{normalizeClip(l)},{controlLane=l.id;clipControl="Ganho do clipe";editValue=l.clipGainDb},{controlLane=l.id;clipControl="Deslocamento";editValue=l.start/48f},{fadeLane=l.id;fadeInMs=l.envelope.inFrames/48f;fadeOutMs=l.envelope.outFrames/48f},{noiseLane=l.id;noiseStrength=.65f},{clipSelected=""})}
          Box(Modifier.fillMaxWidth().height(StudioLayoutPolicy.trackHeight(androidx.compose.ui.platform.LocalDensity.current.fontScale).dp)){
          Row(Modifier.fillMaxWidth().fillMaxHeight(),verticalAlignment=Alignment.CenterVertically){
-          StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()},{fx=l.id;fxFrom="Estúdio";page="FX"},{selected=l.id;clipSelected=l.id;save()},l.frames>0)
+          StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()},{fx=l.id;fxFrom="Estúdio";page="FX"},{selected=l.id;clipSelected=l.id;save()},l.frames>0,panelWidth=panelWidth)
           val liveLane by rememberUpdatedState(l)
-          Canvas(Modifier.weight(1f).fillMaxHeight().pointerInput(l.id,seekEnabled){
+          Canvas(Modifier.weight(1f).fillMaxHeight().clipToBounds().pointerInput(l.id,seekEnabled,panelWidth){
            if(!seekEnabled)return@pointerInput
            detectTapGestures(onLongPress={p->val cur=liveLane;val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);if(cur.frames>0&&TimelineMath.contains(cur.start,length(cur),at)){selected=cur.id;clipSelected=cur.id;save()}},onTap={p->val cur=liveLane;val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);if(cur.frames>0&&TimelineMath.contains(cur.start,length(cur),at)){selected=cur.id;clipSelected=cur.id;save()}else{clipSelected="";if(seekEnabled)seekTo(at)}})
-          }.pointerInput(l.id,idle,seekEnabled){
+          }.pointerInput(l.id,idle,seekEnabled,panelWidth){
            if(!seekEnabled)return@pointerInput
            var original:Lane?=null;var delta=0f;var mode=0;var span=1;var origin=0
            detectHorizontalDragGestures(onDragStart={p->
@@ -856,13 +856,13 @@ class MainActivity:ComponentActivity(){
         }
           }
          }
-         // The 48dp add button is the only reserved touch target on the bottom row.
+         // Add-track remains in the fixed blue panel; only the black footer scrubs.
          Box(Modifier.fillMaxWidth().height(48.dp)){
-          TimelineScrubArea(cursor,window,visible,seekEnabled,Modifier.matchParentSize(),header=104.dp){v->clipSelected="";seekTo(v)}
+          TimelineScrubArea(cursor,window,visible,seekEnabled,Modifier.matchParentSize().padding(start=panelWidth)){v->clipSelected="";seekTo(v)}
           Box(Modifier.align(Alignment.CenterStart)){StudioAddTrack(idle&&lanes.size<32){trackGroup=null;addDialog=true}}
          }
         }
-        GlobalPlayhead(Modifier.matchParentSize().padding(bottom=8.dp),104.dp,anchor)
+        GlobalPlayhead(Modifier.matchParentSize().padding(bottom=8.dp),panelWidth,anchor)
        }
        if(mixOpen&&active!=null&&!rackDock){
         val l=active
@@ -1063,7 +1063,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.26 AUTO BEAT · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.27 PLAYLIST VIEWPORT · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      if(page!="Projetos"){

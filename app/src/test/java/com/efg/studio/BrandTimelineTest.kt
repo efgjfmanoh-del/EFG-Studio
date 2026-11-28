@@ -11,7 +11,7 @@ class BrandTimelineTest {
   assertTrue(BrandThemes.all.all{it.swatches.first()==it.bg&&it.swatches[1]==it.card&&it.swatches.size==7})
  }
  @Test fun fixedGlobalCursorAndNonDestructiveSplit(){
-  val w=TimelineMath.window(24000,10000);assertEquals(24000,TimelineMath.atX(38f,100f,w,10000))
+  val w=TimelineMath.window(24000,10000);assertEquals(24000,TimelineMath.atX(0f,100f,w,10000))
   assertEquals(23000,TimelineMath.pan(24000,10f,100f,10000))
   assertEquals(0,TimelineMath.pan(1,100f,100f,10000))
   assertNull(TimelineMath.split(4800,48000,100,200,4800))

@@ -20,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
@@ -48,7 +49,7 @@ import androidx.compose.ui.unit.sp
 }
 @Composable fun TimelineRuler(window:Int,span:Int,cursor:Int,enabled:Boolean,modifier:Modifier=Modifier,musicalBpm:Int?=null,exactBpm:Double=musicalBpm?.toDouble()?:120.0,meter:Int=4,offsetSeconds:Double=0.0,onSeek:(Int)->Unit){
  val c=MaterialTheme.colorScheme
- Box(modifier){
+ Box(modifier.clipToBounds()){
   Canvas(Modifier.fillMaxSize()){
    if(musicalBpm!=null){MusicalGrid.ticks(window,span,musicalBpm,exactBpm,meter,offsetSeconds).forEach{tick->val x=((tick.ms-window)/span*size.width).toFloat();drawLine(StudioTimelineInk.muted,Offset(x,size.height-if(tick.bar)14.dp.toPx()else 6.dp.toPx()),Offset(x,size.height),1.dp.toPx())}}else TimelineMath.timeTicks(window,span).forEach{tick->
     val x=(tick.ms-window).toFloat()/span*size.width
@@ -142,15 +143,17 @@ object StudioTimelineInk {
 }
 /** Parent observes Initial pass; two pointers own the gesture until all lift.
  * No seek, trim or move is triggered by the pinch itself. */
-@Composable fun Modifier.timelinePinch(enabled:Boolean=true,onScale:(Float)->Unit):Modifier{
+@Composable fun Modifier.timelinePinch(enabled:Boolean=true,header:Dp=0.dp,onScale:(Float)->Unit):Modifier{
  val scale by rememberUpdatedState(onScale)
- return pointerInput(enabled){
+ return pointerInput(enabled,header){
   if(!enabled)return@pointerInput
   awaitEachGesture {
-   var pinching=false
+   var pinching=false;var fromPanel=false
+   val boundary=header.toPx()
    do {
     val event=awaitPointerEvent(PointerEventPass.Initial)
-    if(event.changes.count{it.pressed}>=2)pinching=true
+    if(!pinching&&event.changes.any{it.pressed&&!it.previousPressed&&it.position.x<boundary})fromPanel=true
+    if(!fromPanel&&event.changes.count{it.pressed}>=2)pinching=true
     if(pinching){
      if(event.changes.count{it.pressed&&it.previousPressed}>=2){
       val factor=event.calculateZoom()
@@ -219,10 +222,10 @@ object StudioTimelineInk {
   }
  }
 }
-@Composable fun StudioTrackHeader(index:Int,name:String,kind:String,tint:Color,selected:Boolean,muted:Boolean,solo:Boolean,enabled:Boolean,onSelect:()->Unit,onMute:()->Unit,onSolo:()->Unit,canImport:Boolean,onImport:()->Unit,onRename:()->Unit,onMix:()->Unit,onFx:()->Unit,onEdit:()->Unit,canEdit:Boolean){
+@Composable fun StudioTrackHeader(index:Int,name:String,kind:String,tint:Color,selected:Boolean,muted:Boolean,solo:Boolean,enabled:Boolean,onSelect:()->Unit,onMute:()->Unit,onSolo:()->Unit,canImport:Boolean,onImport:()->Unit,onRename:()->Unit,onMix:()->Unit,onFx:()->Unit,onEdit:()->Unit,canEdit:Boolean,panelWidth:Dp=104.dp){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(7.dp)
- Row(Modifier.width(104.dp).fillMaxHeight().background(c.surface,shape).border(1.dp,if(selected)tint else c.outline,shape).padding(3.dp),verticalAlignment=Alignment.CenterVertically){
+ Row(Modifier.width(panelWidth).clipToBounds().fillMaxHeight().background(c.surface,shape).border(1.dp,if(selected)tint else c.outline,shape).padding(3.dp),verticalAlignment=Alignment.CenterVertically){
   Box(Modifier.width(3.dp).fillMaxHeight().background(tint,RoundedCornerShape(3.dp)))
   Spacer(Modifier.width(3.dp))
   Canvas(Modifier.size(15.dp)){

@@ -2,6 +2,18 @@ package com.efg.studio
 import org.junit.Assert.*
 import org.junit.Test
 class StudioLayoutTest {
+ @Test fun independentTimelineStartsAtCompactPanelAndExpandsOnlyForMix(){
+  val compact=StudioLayoutPolicy.trackPanelWidth(false);val expanded=StudioLayoutPolicy.trackPanelWidth(true)
+  assertEquals(104f,compact,.001f);assertEquals(144f,expanded,.001f)
+  for(header in listOf(compact,expanded))for(cursor in listOf(0,1000,18000,599999)){
+   val window=TimelineMath.window(cursor,30000)
+   assertEquals(cursor,window)
+   assertEquals(header,TimelineMath.surfaceAnchorX(360f,header),.001f)
+   assertEquals(cursor,TimelineMath.atX(0f,360f-header,window,30000))
+   assertTrue(TimelineMath.timeTicks(window,30000).all{it.ms>=cursor})
+   assertEquals(cursor,TimelineMath.surfaceAtX(header,360f,header,window,30000))
+  }
+ }
  @Test fun colorBoundaryIsTheFixedPlayhead(){
   for(width in listOf(320f,360f,393f,1080f)){
    val header=104f;val x=TimelineMath.surfaceAnchorX(width,header)
