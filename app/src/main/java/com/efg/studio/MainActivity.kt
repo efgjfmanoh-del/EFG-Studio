@@ -217,6 +217,22 @@ class MainActivity:ComponentActivity(){
    runOnUiThread{if(!closed){busy=false;if(projectId==activeProject&&lanes.any{it==lane}){beatAnalysis=result.getOrNull();status=result.exceptionOrNull()?.let{"Erro: "+it.message}?:"Análise musical concluída. Confira as sugestões."}}}
   }
  }
+ private fun createDrums(pattern:List<List<Boolean>>,bars:Int){
+  if(!idle||lanes.size>=32)return
+  val tempo=bpm;val frames=DrumPattern.frames(tempo,bars);val at=cursor*48
+  if(at.toLong()+frames>Wav.MAX_FRAMES){status="Erro: bateria excede a duração da sessão.";return}
+  val activeProject=projectId;val name="drums-"+UUID.randomUUID()+".wav";val file=File(filesDir,name)
+  busy=true;status="Gerando bateria…"
+  thread{
+   val result=runCatching{DrumPattern.render(pattern,tempo,bars,file)}
+   runOnUiThread{if(!closed){busy=false
+    if(result.isSuccess&&activeProject==projectId&&lanes.size<32){
+     val lane=Lane(UUID.randomUUID().toString(),"Bateria · "+tempo+" BPM",file=name,frames=frames,start=at,color=0xFFE1A54AL)
+     lanes.add(lane);selected=lane.id;save();status="Pista de bateria criada."
+    }else{file.delete();status="Erro: "+(result.exceptionOrNull()?.message?:"Sessão alterada")}
+   }else file.delete()}
+  }
+ }
  private fun denoiseClip(l:Lane,strength:Float){
   if(!idle||length(l)<ClipDenoise.PROFILE)return
   val activeProject=projectId;val filename="denoise-"+UUID.randomUUID()+".wav";val dest=File(filesDir,filename)
@@ -521,7 +537,7 @@ class MainActivity:ComponentActivity(){
   fun leaveStudio(){if(idle){saveProgress();page="Projetos";mixOpen=false;rackDock=false;clipSelected=""}else status="Erro: finalize a gravação ou reprodução antes de sair."}
   BackHandler(enabled=page!="Projetos"){if(page=="FX")page=fxFrom else leaveStudio()}
   val pages=listOf("Estúdio","Mix","Letra","Projeto")
-  val menuGroups=listOf("Sessão" to listOf("Estúdio","Mix","Letra","Projeto","Projetos"),"Produção" to listOf("Master"),"Aplicativo" to listOf("Personalizar","Atualizações"))
+  val menuGroups=listOf("Sessão" to listOf("Estúdio","Mix","Letra","Projeto","Projetos"),"Produção" to listOf("Master","Bateria"),"Aplicativo" to listOf("Personalizar","Atualizações"))
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground){
    Box(Modifier.fillMaxSize()){
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=10.dp)){
@@ -697,6 +713,7 @@ class MainActivity:ComponentActivity(){
         }
        }
       }
+      "Bateria"->{DrumPatternPanel(bpm,idle&&lanes.size<32,projectId,{pattern,bars->createDrums(pattern,bars);page="Estúdio"},Modifier.weight(1f))}
       "Master"->{Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){Disclosure("EFG Master · experimental",true){Text("Compressor estéreo e limitador de pico de amostra");Switch(masterOn,{masterOn=it;save()},enabled=canMix);Text("Ganho "+String.format(java.util.Locale.ROOT,"%.1f dB",masterGain));Slider(masterGain,{masterGain=it;save()},valueRange=-12f..12f,enabled=canMix&&masterOn);Text("Teto "+String.format(java.util.Locale.ROOT,"%.1f dBFS",masterCeiling));Slider(masterCeiling,{masterCeiling=it;save()},valueRange=-6f..-.1f,enabled=canMix&&masterOn);Text("Master estéreo ao vivo e no render. Não é medidor LUFS ou true peak.");OutlinedButton(onClick={preview()},enabled=idle&&audio().isNotEmpty()){Text("Ouvir master")};OutlinedButton(onClick={exporter.launch("EFG-master.wav")},enabled=idle&&audio().isNotEmpty()){Text("Exportar WAV")}}}}
       "Letra"->{
        Column(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
