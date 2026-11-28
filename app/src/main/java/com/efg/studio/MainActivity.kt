@@ -116,11 +116,25 @@ class MainActivity:ComponentActivity(){
  private fun length(l:Lane)=if(l.frames>0)(l.frames-l.trimIn-l.trimOut).coerceAtLeast(1)else 0
  private fun loadProjects(){
   val raw=prefs.getString("projects",null)
-  if(raw!=null)try{val arr=JSONArray(raw);for(i in 0 until arr.length()){val o=arr.getJSONObject(i);projects.add(ProjectLibrary.Entry(o.getString("id"),o.getString("name"),ProjectLibrary.stage(o.optString("stage")),o.optString("album"),ProjectLibrary.playlists(o.optString("playlists")),o.optLong("updated"),o.optInt("durationMs"),o.optInt("audioCount"),o.optBoolean("favorite")))}}catch(_:Exception){}
+  if(raw!=null)try{val arr=JSONArray(raw);for(i in 0 until arr.length()){val o=arr.getJSONObject(i);projects.add(ProjectLibrary.Entry(o.getString("id"),o.getString("name"),ProjectLibrary.stage(o.optString("stage")),o.optString("album"),ProjectLibrary.playlists(o.optString("playlists")),o.optLong("updated"),o.optInt("durationMs"),o.optInt("audioCount",-1),o.optBoolean("favorite")))}}catch(_:Exception){}
   if(projects.isEmpty())projects.add(ProjectLibrary.Entry("legacy","Projeto inicial"))
   projectId=prefs.getString("currentProject","legacy")?.takeIf{v->projects.any{it.id==v}}?:projects.first().id
  }
  private fun saveProjects(){val a=JSONArray();projects.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("stage",it.stage).put("album",it.album).put("playlists",it.playlists.joinToString(",")).put("updated",it.updated).put("durationMs",it.durationMs).put("audioCount",it.audioCount).put("favorite",it.favorite))};prefs.edit().putString("projects",a.toString()).putString("currentProject",projectId).apply()}
+ private fun storedSummary(id:String):Pair<Int,Int>{
+  val key=if(id=="legacy")"lanes" else "project."+id+".lanes"
+  val raw=prefs.getString(key,null)
+  var count=0;var end=0
+  fun add(name:String,start:Int,trimIn:Int,trimOut:Int){
+   if(name.isBlank()||File(name).name!=name)return
+   try{val frames=Wav.info(File(filesDir,name)).frames
+    val length=Wav.clipLength(frames,trimIn,trimOut);count++;end=maxOf(end,(start.coerceIn(0,Wav.MAX_FRAMES).toLong()+length).coerceAtMost(Wav.MAX_FRAMES.toLong()).toInt()/48)
+   }catch(_:Exception){}
+  }
+  if(raw!=null){val arr=JSONArray(raw);for(i in 0 until arr.length()){val o=arr.getJSONObject(i);add(o.optString("file"),o.optInt("start"),o.optInt("trimIn"),o.optInt("trimOut"))}}
+  else if(id=="legacy"){add("beat.wav",0,0,0);add("voice.wav",0,0,0)}
+  return count to end
+ }
  private fun refreshProjectSummary(touch:Boolean=false){
   val i=projects.indexOfFirst{it.id==projectId};if(i<0)return
   val old=projects[i];val n=lanes.count{it.frames>0}
@@ -135,7 +149,7 @@ class MainActivity:ComponentActivity(){
  private fun listenProject(id:String){
   if(!idle)return
   switchProject(id)
-  if(audio().isEmpty()){status="Nenhum áudio audível neste projeto.";return}
+  if(audio().isEmpty()){status="Erro: nenhum áudio audível neste projeto.";return}
   val previous=cursor;cursor=0;libraryPreviewCursor=previous;preview()
   if(!playing){cursor=previous;libraryPreviewCursor=null}
  }
@@ -397,6 +411,13 @@ class MainActivity:ComponentActivity(){
  @Composable private fun Studio(){
   var page by remember{mutableStateOf("Projetos")}
   var organizeEntry by remember{mutableStateOf<ProjectLibrary.Entry?>(null)}
+  LaunchedEffect(Unit){
+   val pending=projects.filter{it.audioCount<0&&it.id!=projectId}.map{it.id}
+   for(id in pending){
+    val result=withContext(Dispatchers.IO){runCatching{storedSummary(id)}.getOrNull()}
+    val i=projects.indexOfFirst{it.id==id};if(i>=0&&projects[i].audioCount<0&&result!=null){projects[i]=projects[i].copy(audioCount=result.first,durationMs=result.second);saveProjects()}
+   }
+  }
   val waveforms=remember(projectId){mutableStateMapOf<String,Waveform.Envelope>()}
   val waveFiles=lanes.filter{it.frames>0&&it.file.isNotBlank()}.map{it.file}.distinct()
   LaunchedEffect(projectId,waveFiles){
@@ -734,7 +755,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.14 LIBRARY · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.15 LIBRARY · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      if(page!="Projetos"){

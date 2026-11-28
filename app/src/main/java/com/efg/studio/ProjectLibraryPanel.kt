@@ -49,12 +49,12 @@ import androidx.compose.ui.unit.sp
      Spacer(Modifier.width(9.dp));Column(Modifier.weight(1f)){Text(e.name,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(e.stage+(if(e.id==activeId)" · sessão atual" else ""),fontSize=11.sp,color=c.primary)}
      TextButton(onClick={onFavorite(e.id)},enabled=idle,contentPadding=PaddingValues(horizontal=4.dp)){Text(if(e.favorite)"★" else "☆",fontSize=20.sp)}
     }
-    Text((if(e.audioCount>0)TimelineMath.clock(e.durationMs)+" · "+e.audioCount+" clipes" else "Sem áudio na sessão")+(if(e.album.isNotBlank())" · "+e.album else ""),fontSize=11.sp,color=c.onSurfaceVariant)
+    Text((if(e.audioCount>0)TimelineMath.clock(e.durationMs)+" · "+e.audioCount+" clipes" else if(e.audioCount<0)"Áudio ainda não indexado" else "Sem áudio na sessão")+(if(e.album.isNotBlank())" · "+e.album else ""),fontSize=11.sp,color=c.onSurfaceVariant)
     if(e.playlists.isNotEmpty())Text(e.playlists.joinToString(" · "),fontSize=11.sp,color=c.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
     if(e.updated>0)Text("Salvo "+java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(e.updated)),fontSize=10.sp,color=c.onSurfaceVariant)
     if(isPlaying)LinearProgressIndicator(progress={(position.toFloat()/e.durationMs.coerceAtLeast(1)).coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
-     OutlinedButton(onClick={if(isPlaying)onPause()else onListen(e.id)},enabled=isPlaying||idle&&e.audioCount>0,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=3.dp)){Text(if(isPlaying)"Ⅱ Parar" else "▶ Ouvir",fontSize=11.sp)}
+     OutlinedButton(onClick={if(isPlaying)onPause()else onListen(e.id)},enabled=isPlaying||idle&&e.audioCount!=0,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=3.dp)){Text(if(isPlaying)"Ⅱ Parar" else "▶ Ouvir",fontSize=11.sp)}
      OutlinedButton(onClick={onEdit(e)},enabled=idle,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=3.dp)){Text("Organizar",fontSize=11.sp)}
      Button(onClick={onOpen(e.id)},enabled=idle,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=3.dp)){Text("Editar",fontSize=11.sp)}
     }

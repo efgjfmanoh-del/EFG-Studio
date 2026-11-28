@@ -12,7 +12,7 @@ class ProjectLibraryTest {
  }
  @Test fun legacyDefaultsAndPlaylistDeduplication(){
   val legacy=ProjectLibrary.Entry("legacy","Projeto inicial")
-  assertEquals("Nova",legacy.stage);assertEquals(0,legacy.audioCount)
+  assertEquals("Nova",legacy.stage);assertEquals(-1,legacy.audioCount)
   assertEquals(listOf("Rap","Revisar"),ProjectLibrary.playlists(" Rap, rap, , Revisar "))
   assertEquals("Nova",ProjectLibrary.stage("desconhecido"))
  }
