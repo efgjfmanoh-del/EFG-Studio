@@ -68,7 +68,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     val rec=AudioRecord(MediaRecorder.AudioSource.MIC,Wav.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,AudioBufferConfig.allocationBytes(requestedBuffer,min,1))
     input=rec;check(rec.state==AudioRecord.STATE_INITIALIZED){"Microfone não inicializou"}
     if(preferredIn!=null)check(rec.setPreferredDevice(preferredIn)){"Android recusou a entrada solicitada"}
-    val file=RandomAccessFile(requireNotNull(take),"rw");dry=file;file.setLength(0);Wav.header(file,1,0)
+    if(take!=null){val file=RandomAccessFile(take,"rw");dry=file;file.setLength(0);Wav.header(file,1,0)}
     rec.startRecording();check(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING){"Microfone não iniciou"}
    }
    var dsp=LiveDsp.Mixer(ids,block)
@@ -79,7 +79,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    track.play()
    fun reportBuffer(queued:Int?){actualBuffer=AudioBufferConfig.Actual(requestedBuffer,block,input?.bufferSizeInFrames,track.bufferSizeInFrames,track.bufferCapacityInFrames,track.sampleRate,track.performanceMode==AudioTrack.PERFORMANCE_MODE_LOW_LATENCY,queued)}
    reportBuffer(null)
-   var routeChecks=0;var inputChecks=0;var meterTick=0
+   var routeChecks=0;var inputChecks=0;var meterTick=0;var hadSafeMonitor=false
    while(!stopping){
     val seek=seekRequest.getAndSet(-1)
     if(seek>=0&&micId==null){track.pause();track.flush();position=seek.coerceIn(0,(end-1).coerceAtLeast(0));origin=position;positionMs=position/48;dsp=LiveDsp.Mixer(ids,block);tapOffset=0;analysisFrame=null;writtenFrames=0;headBase=track.playbackHeadPosition.toLong() and 0xffffffffL;track.play()}
@@ -94,7 +94,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      var peak=0
      for(j in 0 until n){val v=mic[j].toInt();rawMic[j*2]=v.toByte();rawMic[j*2+1]=(v shr 8).toByte();peak=max(peak,abs(v))}
      if(preferredIn!=null&&routed==null){inputChecks++;check(inputChecks<40){"Entrada não confirmada"};continue}
-     dry!!.write(rawMic,0,n*2);captured+=n;inputPeak=peak/32768f
+     if(dry!=null){dry.write(rawMic,0,n*2);captured+=n};inputPeak=peak/32768f
     }
     for(i in ids.indices){left[i].fill(0f,0,n);right[i].fill(0f,0,n)}
     for(i in clips.indices){
@@ -109,7 +109,12 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     if(preferredOut!=null){check(routedOut?.id==preferredOut.id || (routedOut==null&&routeChecks<40)){"Saída solicitada não é a rota real; sessão interrompida"}}
     routeChecks++
     val state=snapshot
-    monitorActive=micIndex>=0&&state.monitor&&safeRoute(track)
+    val safe=safeRoute(track)
+    val listenOnly=micId!=null&&take==null
+    if(hadSafeMonitor&&!safe)throw IllegalStateException("Saída de monitoramento desconectada; áudio interrompido por segurança")
+    monitorActive=micIndex>=0&&state.monitor&&safe
+    if(monitorActive)hadSafeMonitor=true
+    if(listenOnly&&!safe&&routeChecks>=40)throw IllegalStateException("Conecte fones com fio ou saída USB para monitorar; alto-falante/Bluetooth não permitido")
     val requestedSlot=analysisSlot
     dsp.requestedSlot=requestedSlot
     dsp.requestedTap=analysisLane
@@ -121,7 +126,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      val takeCount=min(n,tap.size-tapOffset)
      if(dsp.copyStereoTap(tapLane,preL,preR,postL,postR,tapOffset,takeCount)){tapOffset+=takeCount;if(tapOffset==tap.size){analysisFrame=AnalysisFrame(tapLane,tapSlot,preL.copyOf(),preR.copyOf(),postL.copyOf(),postR.copyOf(),(MixRack.index(tapLane)?.let{state.rack.channel(it).inserts}?:state.channels[tapLane]?.inserts.orEmpty()).filter{it.enabled}.associate{it.id to dsp.gainReduction(tapLane,it.id)});tapOffset=0}}
     }
-    if(preferredOut!=null&&routedOut==null)mixed.fill(0,0,n*2)
+    if((preferredOut!=null&&routedOut==null)||(listenOnly&&!monitorActive))mixed.fill(0,0,n*2)
     var sent=0
     while(sent<n*2&&!stopping){val k=track.write(mixed,sent,n*2-sent,AudioTrack.WRITE_BLOCKING);check(k>0){"Saída interrompida: $k"};sent+=k}
     writtenFrames+=sent/2;position+=n;positionMs=position/48;underruns=track.underrunCount

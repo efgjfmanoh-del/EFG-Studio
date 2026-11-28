@@ -6,7 +6,7 @@ import kotlin.math.*
 object LiveDsp {
  data class Control(val gain:Float=.7f,val pan:Float=0f,val muted:Boolean=false,val solo:Boolean=false,
   val hp:Boolean=false,val drive:Float=0f,val source:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null)
- data class Snapshot(val channels:Map<String,Control>,val master:Wav.Master=Wav.Master(),val monitor:Boolean=false,val rack:MixRack.State=MixRack.State())
+ data class Snapshot(val channels:Map<String,Control>,val master:Wav.Master=Wav.Master(),val monitor:Boolean=false,val rack:MixRack.State=MixRack.State(),val monitorDry:Boolean=false)
  class Mixer(private val ids:List<String>,private val block:Int){
   private val rackEngine=MixRack.Engine(block)
   fun rackMeters()=rackEngine.meters()
@@ -72,7 +72,7 @@ object LiveDsp {
       env[i]=coefficient*env[i]+(1-coefficient)*detector
       g=1f-c.duck.coerceIn(0f,1f)*((env[i]-.035f)/.20f).coerceIn(0f,1f)*.85f
      }
-     if(i!=micIndex||monitor){rackEngine.add(snapshot.rack.assigned(ids[i]),j,left[i][j]*g,right[i][j]*g)}
+     if(i!=micIndex||(monitor&&!snapshot.monitorDry)){rackEngine.add(snapshot.rack.assigned(ids[i]),j,left[i][j]*g,right[i][j]*g)}
     }
    }
    rackEngine.process(snapshot.rack,frames)
@@ -85,6 +85,8 @@ object LiveDsp {
      val g=if(peak>0f)min(1f,min(ceiling,compressed)/peak)else 1f
      legacyGr=max(legacyGr,-20f*log10(g.coerceAtLeast(.000001f)));l*=g;r*=g
     }
+    // Dry monitor bypasses all track/bus/master inserts; fixed safe attenuation.
+    if(monitor&&snapshot.monitorDry&&micIndex in ids.indices){l+=inputL[micIndex][j]*.25f;r+=inputR[micIndex][j]*.25f}
     finalL=max(finalL,abs(l)/32768f);finalR=max(finalR,abs(r)/32768f)
     val a=l.roundToInt().coerceIn(-32768,32767);val b=r.roundToInt().coerceIn(-32768,32767)
     out[j*2]=a.toShort();out[j*2+1]=b.toShort();peakOut=max(peakOut,max(abs(a),abs(b))/32768f)
