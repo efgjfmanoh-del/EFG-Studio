@@ -88,6 +88,13 @@ class MainActivity:ComponentActivity(){
  private var captureMode by mutableStateOf(CaptureQuality.Mode.MIC)
  private var actualCapture by mutableStateOf<CaptureQuality.Mode?>(null)
  private var captureStats by mutableStateOf(CaptureQuality.Stats())
+ private var calibrationResult by mutableStateOf<LoopbackCalibration.Measurement?>(null)
+ private var calibrating by mutableStateOf(false)
+ private var calibrationConfirm by mutableStateOf(false)
+ private var calibrationMessage by mutableStateOf("")
+ private fun calibrationKey()="calibration:"+JSONArray(listOf(inputChoice,outputChoice,captureMode.name,bufferFrames.toString())).toString()
+ private fun restoreCalibration(){calibrationResult=null;calibrationMessage="";latencyMs=if(inputChoice.isNotEmpty()&&outputChoice.isNotEmpty())prefs.getInt(calibrationKey(),0).coerceIn(-500,500)else 0}
+ private fun applyCalibration(){val result=calibrationResult?:return;if(!idle)return;latencyMs=result.compensationMs;prefs.edit().putInt(calibrationKey(),latencyMs).apply();saveProjectInfo();calibrationMessage="Compensação aplicada ao perfil atual."}
  private fun supportsRaw()=audioManager.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED).equals("true",ignoreCase=true)
  private var actualIn by mutableStateOf<String?>(null)
  private var actualOut by mutableStateOf<String?>(null)
@@ -240,6 +247,29 @@ class MainActivity:ComponentActivity(){
   if(uri!=null&&idle){val tracks=audio();val mastering=master();val routing=rack;busy=true;status="Exportando…";thread{try{Wav.mix(tracks,mix,mastering,routing);contentResolver.openOutputStream(uri,"w")!!.use{out->mix.inputStream().use{it.copyTo(out)}};runOnUiThread{if(!closed){busy=false;status="Mix exportado."}}}catch(e:Exception){runOnUiThread{if(!closed){busy=false;status="Erro: "+e.message}}}}}
  }
  private val perm=registerForActivityResult(ActivityResultContracts.RequestPermission()){if(it)prepareRecord()else status="Microfone não autorizado."}
+ private val calibrationPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){if(it&&idle)calibrationConfirm=true else calibrationMessage="Microfone não autorizado."}
+ private fun requestCalibration(){if(!idle)return;if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){calibrationPermission.launch(Manifest.permission.RECORD_AUDIO);return};calibrationConfirm=true}
+ private fun startCalibration(){
+  if(!idle)return
+  val usb=setOf(AudioDeviceInfo.TYPE_USB_DEVICE,AudioDeviceInfo.TYPE_USB_HEADSET)
+  val routes=try{val i=AudioRoutes.resolve(audioManager,true,inputChoice);val o=AudioRoutes.resolve(audioManager,false,outputChoice);require(i!=null&&o!=null&&i.type in usb&&o.type in usb){"Selecione explicitamente entrada e saída USB."};i to o}catch(e:Exception){calibrationMessage=e.message?:"Rota indisponível";return}
+  val source=captureMode;val raw=supportsRaw();val buffer=bufferFrames;val key=calibrationKey();val runEpoch=epoch
+  calibrationResult=null;calibrationMessage="Preparando teste de loopback…";busy=true;calibrating=true
+  val reference=File(cacheDir,"cal-reference-"+UUID.randomUUID()+".wav");val take=File(cacheDir,"cal-take-"+UUID.randomUUID()+".wav")
+  try{LoopbackCalibration.writeReference(reference)}catch(e:Exception){reference.delete();take.delete();busy=false;calibrating=false;calibrationMessage="Falha ao preparar teste: "+e.message;return}
+  val signal="calibration-signal";val mic="calibration-input"
+  val state=LiveDsp.Snapshot(mapOf(signal to LiveDsp.Control(gain=1f),mic to LiveDsp.Control(gain=0f)),monitor=false)
+  status="Calibração USB · 4 segundos de sinal baixo"
+  val session=LiveSession(listOf(LiveSession.Clip(signal,reference,0,0,0)),0,mic,take,state,routes.first,routes.second,buffer,source,raw,LoopbackCalibration.FRAMES){result->
+   val outcome=runCatching{
+    require(result.error==null){result.error?:"Erro de áudio"};require(result.frames==LoopbackCalibration.FRAMES){"Teste interrompido"};require(result.source==source){"Fonte mudou por fallback. Selecione a fonte aberta e repita."};require(result.xruns==0){"XRuns durante teste: "+result.xruns+". Aumente o buffer e repita."};require(result.quality.clipped==0L){"Entrada saturada"}
+    LoopbackCalibration.measure(LoopbackCalibration.readMono(take))
+   }
+   reference.delete();take.delete()
+   runOnUiThread{live=null;busy=false;calibrating=false;if(!closed&&epoch==runEpoch&&calibrationKey()==key){calibrationResult=outcome.getOrNull();calibrationMessage=outcome.exceptionOrNull()?.message?:"Medição concluída. Confira e aplique se desejar.";status=calibrationMessage}}
+  }
+  live=session;session.start()
+ }
  private val monitorPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){if(it&&idle)startMonitor()else if(!it)status="Microfone não autorizado."}
  private fun startMonitor(){
   if(!idle)return
@@ -550,15 +580,15 @@ class MainActivity:ComponentActivity(){
          ProjectChoice("Tonalidade",songKey,listOf("Não definida" to "Não definida")+listOf("C","C♯","D","E♭","E","F","F♯","G","A♭","A","B♭","B").flatMap{k->listOf("$k maior" to "$k maior","$k menor" to "$k menor")},true){songKey=it;saveProjectInfo()}
         }
         Disclosure("Entrada e saída de áudio",true){
-         ProjectChoice("Input · entrada",inputChoice,listOf("" to "Automático (Android)")+audioDevices.filter{it.isSource}.distinctBy{AudioRoutes.key(it)}.map{AudioRoutes.key(it) to AudioRoutes.label(it)},idle){inputChoice=it;latencyMs=0;actualIn=null;actualBuffer=null;saveProjectInfo()}
+         ProjectChoice("Input · entrada",inputChoice,listOf("" to "Automático (Android)")+audioDevices.filter{it.isSource}.distinctBy{AudioRoutes.key(it)}.map{AudioRoutes.key(it) to AudioRoutes.label(it)},idle){inputChoice=it;restoreCalibration();actualIn=null;actualBuffer=null;saveProjectInfo()}
          Text("Entrada real: "+(actualIn?:"aguardando gravação"),fontSize=12.sp)
-         ProjectChoice("Output · saída",outputChoice,listOf("" to "Automático (Android)")+audioDevices.filter{it.isSink}.distinctBy{AudioRoutes.key(it)}.map{AudioRoutes.key(it) to AudioRoutes.label(it)},idle){outputChoice=it;latencyMs=0;actualOut=null;actualBuffer=null;saveProjectInfo()}
+         ProjectChoice("Output · saída",outputChoice,listOf("" to "Automático (Android)")+audioDevices.filter{it.isSink}.distinctBy{AudioRoutes.key(it)}.map{AudioRoutes.key(it) to AudioRoutes.label(it)},idle){outputChoice=it;restoreCalibration();actualOut=null;actualBuffer=null;saveProjectInfo()}
          Text("Saída real: "+(actualOut?:"aguardando reprodução"),fontSize=12.sp)
          OutlinedButton(onClick={refreshDevices()}){Text("Atualizar dispositivos")}
          Text("Seleção aplicada ao iniciar a sessão. Android pode recusar combinações. Monitoramento por fone com fio/USB.",fontSize=11.sp)
         }
         Disclosure("Qualidade da captura",true){
-         ProjectChoice("Fonte solicitada",captureMode.name,CaptureQuality.Mode.entries.map{it.name to it.label},idle){v->captureMode=CaptureQuality.mode(v);actualCapture=null;captureStats=CaptureQuality.Stats();saveProjectInfo()}
+         ProjectChoice("Fonte solicitada",captureMode.name,CaptureQuality.Mode.entries.map{it.name to it.label},idle){v->captureMode=CaptureQuality.mode(v);restoreCalibration();actualCapture=null;captureStats=CaptureQuality.Stats();saveProjectInfo()}
          Text("UNPROCESSED anunciado pelo Android: "+if(supportsRaw())"sim" else "não",fontSize=12.sp)
          Text("Fonte aberta: "+(actualCapture?.label?:"inicie o monitor ou REC"),fontSize=12.sp)
          if(actualCapture!=null&&actualCapture!=captureMode)Text("Fallback ativo: "+actualCapture?.label,fontSize=12.sp,color=MaterialTheme.colorScheme.error)
@@ -578,7 +608,7 @@ class MainActivity:ComponentActivity(){
         }
         Disclosure("Motor de áudio · Buffer Size",true){
          Row(verticalAlignment=Alignment.CenterVertically){Text("Android AudioTrack / AudioRecord",fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));HelpDot("Buffer Size","Buffer menor pode reduzir atraso de monitoramento, mas exige processamento mais rápido. Se houver estalos ou XRuns, aumente o tamanho. O Android pode aplicar um tamanho diferente.")}
-         ProjectChoice("Buffer solicitado",bufferFrames.toString(),AudioBufferConfig.choices.map{v->v.toString() to if(v==0)"Automático" else "$v frames · "+String.format(java.util.Locale.ROOT,"%.2f ms",AudioBufferConfig.milliseconds(v))},idle){v->bufferFrames=AudioBufferConfig.normalize(v.toIntOrNull()?:0);actualBuffer=null;saveProjectInfo()}
+         ProjectChoice("Buffer solicitado",bufferFrames.toString(),AudioBufferConfig.choices.map{v->v.toString() to if(v==0)"Automático" else "$v frames · "+String.format(java.util.Locale.ROOT,"%.2f ms",AudioBufferConfig.milliseconds(v))},idle){v->bufferFrames=AudioBufferConfig.normalize(v.toIntOrNull()?:0);restoreCalibration();actualBuffer=null;saveProjectInfo()}
          Text("Taxa da sessão: 48 kHz · PCM 16-bit",fontSize=12.sp)
          Text("Bloco DSP solicitado: "+AudioBufferConfig.block(bufferFrames)+" frames",fontSize=12.sp)
          val measured=actualBuffer
@@ -598,7 +628,15 @@ class MainActivity:ComponentActivity(){
          Slider(latencyMs.toFloat(),{latencyMs=it.roundToInt();saveProjectInfo()},valueRange=-500f..500f,enabled=idle)
          TextButton(onClick={latencyMs=0;saveProjectInfo()},enabled=idle){Text("Zerar")}
          Text("Valor positivo adianta o take; negativo atrasa. Só afeta a posição de novas gravações, nunca reescreve o WAV. Limites do projeto são preservados.",fontSize=11.sp)
-         Text("Calibração automática física ainda não disponível. Não é uma medição de latência.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+         Text("Loopback USB: conecte uma saída de linha a uma entrada de linha compatível, com ganho baixo, phantom power e monitoramento direto desligados. Não use saída amplificada nem entrada de microfone. Desconecte os fones durante o teste.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+         Row(verticalAlignment=Alignment.CenterVertically){OutlinedButton(onClick={requestCalibration()},enabled=idle){Text("Calibrar loopback")};if(calibrating)TextButton(onClick={stopPlayer()}){Text("Cancelar")}}
+         if(calibrationMessage.isNotBlank())Text(calibrationMessage,fontSize=11.sp)
+         calibrationResult?.let{r->
+          Text("Deslocamento mediano: "+String.format(java.util.Locale.ROOT,"%.2f ms",r.medianMs),fontWeight=FontWeight.Bold)
+          Text("3 medidas · dispersão "+String.format(java.util.Locale.ROOT,"%.2f ms",r.spreadMs)+" · correlação mínima "+String.format(java.util.Locale.ROOT,"%.2f",r.minCorrelation),fontSize=11.sp)
+          Text("Resultado mede o posicionamento do take no motor atual, não o round-trip físico isolado. O início em zero não pode ser adiantado além do projeto.",fontSize=11.sp)
+          Button(onClick={applyCalibration()},enabled=idle){Text("Aplicar "+r.compensationMs+" ms")}
+         }
         }
         OutlinedButton(onClick={page="Projetos"},enabled=idle){Text("Biblioteca de projetos")}
         OutlinedButton(onClick={page="Personalizar"}){Text("Personalização do aplicativo")}
@@ -618,7 +656,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.9 CAPTURE · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.10 LOOPBACK · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
@@ -644,6 +682,7 @@ class MainActivity:ComponentActivity(){
    }
   }
   if(projectDialog)AlertDialog(onDismissRequest={projectDialog=false},title={Text("Novo projeto")},text={OutlinedTextField(projectTitle,{projectTitle=it},singleLine=true)},confirmButton={TextButton(onClick={if(projectTitle.isNotBlank()){newProject(projectTitle);zoom=1f;page="Estúdio";projectDialog=false}}){Text("Criar")}},dismissButton={TextButton(onClick={projectDialog=false}){Text("Cancelar")}})
+  if(calibrationConfirm)AlertDialog(onDismissRequest={calibrationConfirm=false},title={Text("Confirmar loopback físico")},text={Text("Confirme que a saída de linha USB está conectada à entrada de linha compatível, ganho baixo, phantom power e monitoramento direto desligados, sem fones ou alto-falantes. O teste usa um sinal baixo por 4 segundos; não grava no projeto.")},confirmButton={TextButton(onClick={calibrationConfirm=false;startCalibration()}){Text("Iniciar teste")}},dismissButton={TextButton(onClick={calibrationConfirm=false}){Text("Cancelar")}})
   if(addDialog)AlertDialog(onDismissRequest={addDialog=false},title={Text(trackGroup?:"Adicionar pista")},text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())){
    if(trackGroup==null){TrackIdentity.groups.keys.forEach{group->TextButton(onClick={trackGroup=group},modifier=Modifier.fillMaxWidth()){Text(group+"  ›")}}}
    else{TextButton(onClick={trackGroup=null}){Text("‹ Categorias")};TrackIdentity.groups[trackGroup].orEmpty().forEach{preset->TextButton(onClick={add(preset.name,preset.color,preset.icon);addDialog=false},modifier=Modifier.fillMaxWidth()){Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(12.dp).background(Color(preset.color),RoundedCornerShape(4.dp)));Spacer(Modifier.width(8.dp));Text(preset.name);Spacer(Modifier.weight(1f));Text("+")}}};if(trackGroup=="Beat / Áudio")TextButton(onClick={target=add("Beat",0xFF4FB0D8L).id;addDialog=false;importer.launch(arrayOf("audio/*","application/octet-stream"))}){Text("Importar áudio agora")}}
