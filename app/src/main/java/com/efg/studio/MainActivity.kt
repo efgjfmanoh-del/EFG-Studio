@@ -224,6 +224,17 @@ class MainActivity:ComponentActivity(){
    runOnUiThread{if(!closed){busy=false;if(projectId==activeProject&&lanes.any{it==lane}){beatAnalysis=result.getOrNull();status=result.exceptionOrNull()?.let{"Erro: "+it.message}?:"Análise musical concluída. Confira as sugestões."}}}
   }
  }
+ private var vocalPitch by mutableStateOf<VocalPitch.Result?>(null)
+ private var vocalPitchLane by mutableStateOf("")
+ private fun analyzeVocal(){
+  if(!idle)return
+  val l=lanes.firstOrNull{it.id==selected&&it.frames>0}?:return
+  val activeProject=projectId;vocalPitch=null;vocalPitchLane="";busy=true;status="Analisando F0 vocal…"
+  thread{
+   val outcome=runCatching{VocalPitch.analyze(path(l),l.trimIn,l.trimOut)}
+   runOnUiThread{if(!closed){busy=false;if(projectId==activeProject&&lanes.any{it==l}){vocalPitch=outcome.getOrNull();vocalPitchLane=l.name;status=outcome.exceptionOrNull()?.let{"Erro: "+it.message}?:"Análise vocal concluída."}}}
+  }
+ }
  private var masterMeter by mutableStateOf<MasterMeter.Result?>(null)
  private fun analyzeMaster(){
   if(!idle)return
@@ -321,7 +332,7 @@ class MainActivity:ComponentActivity(){
   // A new project has no implicit tracks; stored sessions are restored unchanged.
   selected=prefs.getString(projectKey("selected"),null)?.takeIf{v->lanes.any{it.id==v}} ?: lanes.firstOrNull()?.id.orEmpty()
   cursor=prefs.getInt(projectKey("cursor"),0).coerceIn(0,599999)
-  beatAnalysis=null;masterMeter=null
+  beatAnalysis=null;masterMeter=null;vocalPitch=null;vocalPitchLane=""
   resetHistory()
  }
  private fun change(id:String,persist:Boolean=true,f:(Lane)->Lane){val i=lanes.indexOfFirst{it.id==id};if(i>=0){lanes[i]=f(lanes[i]);if(persist)save()}}
@@ -577,7 +588,7 @@ class MainActivity:ComponentActivity(){
   fun leaveStudio(){if(idle){saveProgress();page="Projetos";mixOpen=false;rackDock=false;clipSelected=""}else status="Erro: finalize a gravação ou reprodução antes de sair."}
   BackHandler(enabled=page!="Projetos"){if(page=="FX")page=fxFrom else leaveStudio()}
   val pages=listOf("Estúdio","Mix","Letra","Projeto")
-  val menuGroups=listOf("Sessão" to listOf("Estúdio","Mix","Letra","Projeto","Projetos"),"Produção" to listOf("Master","Bateria","Piano Roll","Arranjo"),"Aplicativo" to listOf("Personalizar","Atualizações"))
+  val menuGroups=listOf("Sessão" to listOf("Estúdio","Mix","Letra","Projeto","Projetos"),"Produção" to listOf("Master","Bateria","Piano Roll","Análise Vocal","Arranjo"),"Aplicativo" to listOf("Personalizar","Atualizações"))
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground){
    Box(Modifier.fillMaxSize()){
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=10.dp)){
@@ -751,6 +762,7 @@ class MainActivity:ComponentActivity(){
       }
       "Arranjo"->{ArrangementPanel(markers,cursor,idle,{name->markers=SongArrangement.add(markers,UUID.randomUUID().toString(),name,cursor);saveMarkers()},{id,name->markers=SongArrangement.rename(markers,id,name);saveMarkers()},{ms->seekTo(ms);page="Estúdio"},{id->markers=markers.filterNot{it.id==id};saveMarkers()},Modifier.weight(1f))}
       "Bateria"->{DrumPatternPanel(bpm,idle&&lanes.size<32,projectId,DrumSettings.decode(prefs.getString(projectKey("drumPattern"),null)),{settings->prefs.edit().putString(projectKey("drumPattern"),settings.encode()).apply()},{settings->createDrums(settings);page="Estúdio"},Modifier.weight(1f))}
+      "Análise Vocal"->{VocalPitchPanel(vocalPitch,vocalPitchLane,idle&&lanes.any{it.id==selected&&it.frames>0},{analyzeVocal()},Modifier.weight(1f))}
       "Piano Roll"->{NotePatternPanel(projectId,bpm,NotePattern.decode(prefs.getString(projectKey("notePattern"),null)),idle&&lanes.size<32,{s->prefs.edit().putString(projectKey("notePattern"),s.encode()).apply()},{s->createNotes(s);page="Estúdio"},Modifier.weight(1f))}
       "Master"->{Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){Disclosure("EFG Master · experimental",true){Text("Compressor estéreo e limitador de pico de amostra");Switch(masterOn,{masterOn=it;save()},enabled=canMix);Text("Ganho "+String.format(java.util.Locale.ROOT,"%.1f dB",masterGain));Slider(masterGain,{masterGain=it;save()},valueRange=-12f..12f,enabled=canMix&&masterOn);Text("Teto "+String.format(java.util.Locale.ROOT,"%.1f dBFS",masterCeiling));Slider(masterCeiling,{masterCeiling=it;save()},valueRange=-6f..-.1f,enabled=canMix&&masterOn);Text("Master estéreo ao vivo e no render. Limitação por pico de amostra.");OutlinedButton(onClick={preview()},enabled=idle&&audio().isNotEmpty()){Text("Ouvir master")};OutlinedButton(onClick={exporter.launch("EFG-master.wav")},enabled=idle&&audio().isNotEmpty()){Text("Exportar WAV")}};Disclosure("Medição offline do master",true){Text("LUFS integrado com gate e curto (últimos 3 s completos). Pico entre amostras estimado 4x por interpolação cúbica, não True Peak certificado.");OutlinedButton(onClick={analyzeMaster()},enabled=idle&&audio().isNotEmpty()){Text("Medir render atual")};masterMeter?.let{m->val label:(Double?)->String={v->v?.let{String.format(java.util.Locale.ROOT,"%.1f",it)}?:"—"};Text("Integrado: "+label(m.integrated)+" LUFS");Text("Curto: "+label(m.shortTerm)+" LUFS");Text("Pico amostra: "+label(m.samplePeak)+" dBFS");Text("Pico interpolado: "+label(m.estimatedPeak)+" dB");Text("Última medição: render anterior; repita após editar.",fontSize=11.sp)}}}}
       "Letra"->{
