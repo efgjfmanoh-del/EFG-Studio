@@ -13,6 +13,16 @@ object MixRack {
   fun channel(i:Int)=channels[i]
   fun edit(i:Int,f:(Channel)->Channel)=copy(channels=channels.mapIndexed{j,c->if(j==i)f(c)else c})
   fun assign(lane:String,channel:Int):State{require(lane.isNotBlank()&&channel in 0 until COUNT);return copy(assignments=if(channel==0)assignments-lane else assignments+(lane to channel))}
+  fun assignIdentity(lane:String,dest:Int,name:String,color:Long):State{
+   val next=assign(lane,dest);if(dest==0)return next
+   val c=channel(dest);val pristine=State().channel(dest)
+   return if(c==pristine&&assignments.none{it.key!=lane&&it.value==dest})next.edit(dest){it.copy(name=name.take(40),color=color)}else next
+  }
+  fun connect(from:Int,to:Int,sidechain:Boolean):State{
+   require(from in 1 until COUNT&&to in 0 until COUNT&&from!=to){"Selecione origem e destino distintos"}
+   val next=if(sidechain)edit(to){it.copy(sidechain=from)}else edit(from){it.copy(sends=it.sends+(to to (it.sends[to]?:1f)))}
+   next.order();return next
+  }
   fun assigned(lane:String)=assignments[lane]?.takeIf{it in 0 until COUNT}?:0
   fun order():List<Int>{
    require(channels.size==COUNT)

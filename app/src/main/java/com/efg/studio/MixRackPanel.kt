@@ -11,6 +11,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -19,10 +23,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
 
-@Composable private fun RackFader(value:Float,enabled:Boolean,change:(Float)->Unit){
+@Composable private fun RackFader(value:Float,enabled:Boolean,change:(Float)->Unit,height: androidx.compose.ui.unit.Dp=148.dp){
  val c=MaterialTheme.colorScheme;val callback by rememberUpdatedState(change)
  fun at(y:Float,h:Float)=((1-y/h.coerceAtLeast(1f))*2f).coerceIn(0f,2f)
- Canvas(Modifier.width(40.dp).height(148.dp).semantics{contentDescription="Fader de volume";progressBarRangeInfo=ProgressBarRangeInfo(value,0f..2f);if(enabled)setProgress{callback(it.coerceIn(0f,2f));true}}
+ Canvas(Modifier.width(34.dp).height(height).semantics{contentDescription="Fader de volume";progressBarRangeInfo=ProgressBarRangeInfo(value,0f..2f);if(enabled)setProgress{callback(it.coerceIn(0f,2f));true}}
   .pointerInput(enabled){if(enabled)detectTapGestures{callback(at(it.y,size.height.toFloat()))}}
   .pointerInput(enabled){if(enabled)detectDragGestures{p,_->p.consume();callback(at(p.position.y,size.height.toFloat()))}}){
    val x=size.width/2;val y=(1-value.coerceIn(0f,2f)/2)*size.height
@@ -32,9 +36,9 @@ import kotlin.math.*
   }
 }
 private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.Locale.ROOT,"%.1f",20*log10(g))
-@Composable private fun RackMeter(m:MixRack.Meter?,modifier:Modifier=Modifier){
+@Composable private fun RackMeter(m:MixRack.Meter?,modifier:Modifier=Modifier,height:androidx.compose.ui.unit.Dp=148.dp){
  val c=MaterialTheme.colorScheme
- Canvas(modifier.width(16.dp).height(148.dp)){
+ Canvas(modifier.width(14.dp).height(height)){
   for((i,v) in listOf(m?.peakL?:0f,m?.peakR?:0f).withIndex()){
    val d=if(v<=0f)-60f else (20*log10(v)).coerceIn(-60f,0f);val h=size.height*(d+60)/60
    val w=size.width*.39f;val x=i*size.width*.55f
@@ -44,63 +48,71 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
 }
 @Composable fun MixRackPanel(state:MixRack.State,selected:Int,select:(Int)->Unit,meters:List<MixRack.Meter>,lanes:List<Pair<String,String>>,enabled:Boolean,modifier:Modifier=Modifier,change:(MixRack.State)->Unit,fx:(Int)->Unit,compact:Boolean=false){
  val c=MaterialTheme.colorScheme;val ch=state.channel(selected)
- var dockTab by remember{mutableStateOf("Canais")}
- var routesOpen by remember{mutableStateOf(true)};var tracksOpen by remember{mutableStateOf(false)}
- var rename by remember(selected){mutableStateOf(ch.name)}
- var destination by remember(selected){mutableStateOf("")}
+ var routeError by remember{mutableStateOf<String?>(null)}
+ var routeTarget by remember{mutableIntStateOf(-1)}
+ var details by remember{mutableStateOf(!compact)}
+ var renameOpen by remember{mutableStateOf(false)}
+ var rename by remember(selected,ch.name){mutableStateOf(ch.name)}
+ val scroll=rememberScrollState()
+ val stripWidth=if(compact)70.dp else 76.dp
+ val gap=4.dp
+ val faderHeight=if(compact)54.dp else 108.dp
  val colors=listOf(0L,0xFF33D69BL,0xFFF06A70L,0xFFE9B62FL,0xFF4FB0D8L,0xFFB49DF8L)
  fun edit(i:Int,f:(MixRack.Channel)->MixRack.Channel)=change(state.edit(i,f))
- @Composable fun Strip(i:Int){val b=state.channel(i);val tint=if(b.color==0L)c.primary else Color(b.color);val met=meters.getOrNull(i)
-    key(i){Column(Modifier.width(80.dp).background(c.surface,RoundedCornerShape(8.dp)).border(1.dp,if(selected==i)c.primary else c.outline,RoundedCornerShape(8.dp)).padding(4.dp),horizontalAlignment=Alignment.CenterHorizontally){
-     Column(Modifier.fillMaxWidth().clickable{select(i)}.background(tint.copy(alpha=.2f),RoundedCornerShape(4.dp)).padding(4.dp),horizontalAlignment=Alignment.CenterHorizontally){
-      Text(if(i==0)"M" else "%02d".format(i),color=tint,fontWeight=FontWeight.Bold,fontSize=13.sp);Text(b.name,maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=11.sp)
-     }
-     Text(rackDb(b.gain)+" dB",fontSize=10.sp)
-     Row(verticalAlignment=Alignment.CenterVertically){RackMeter(met);RackFader(b.gain,enabled){v->edit(i){it.copy(gain=v)}}}
-     Text("GR "+(met?.let{String.format(java.util.Locale.ROOT,"%.1f",it.gr)}?:"—"),fontSize=10.sp,color=c.primary)
-     Row{TextButton(onClick={edit(i){it.copy(mute=!it.mute)}},enabled=enabled,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f)){Text("M",color=if(b.mute)c.error else c.onSurface)};TextButton(onClick={edit(i){it.copy(solo=!it.solo)}},enabled=enabled&&i!=0,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f)){Text("S",color=if(b.solo)c.primary else c.onSurface)}}
-     OutlinedButton(onClick={select(i);fx(i)},contentPadding=PaddingValues(0.dp),modifier=Modifier.fillMaxWidth()){Text("FX "+b.inserts.size,fontSize=11.sp)}
-    }}
- }
- Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
-  if(!compact){Row(verticalAlignment=Alignment.CenterVertically){Text("Mesa de mixagem",fontSize=19.sp,fontWeight=FontWeight.Bold);HelpDot("Roteamento","Associe pistas a canais. Sends pós-fader transportam áudio; sidechain alimenta o detector do compressor sem misturar o sinal. Ciclos são bloqueados.")}
-  Text("Master + 16 canais · 10 inserts por canal",fontSize=11.sp,color=c.onSurfaceVariant)}
-  if(compact){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)){listOf("Canais","Sends","Roteamento").forEach{tab->FilterChip(selected=dockTab==tab,onClick={dockTab=tab},label={Text(tab,fontSize=11.sp)},modifier=Modifier.weight(1f))}}}
-  if(!compact||dockTab=="Canais"){
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-   Strip(0)
-   Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-    for(i in 1 until MixRack.COUNT)Strip(i)
+ fun route(to:Int,sc:Boolean){try{change(state.connect(selected,to,sc))}catch(e:IllegalArgumentException){routeError=e.message?:"Rota inválida"}}
+ @Composable fun Strip(i:Int){
+  val b=state.channel(i);val tint=if(b.color==0L)c.primary else Color(b.color);val met=meters.getOrNull(i)
+  val send=i in ch.sends;val side=b.sidechain==selected&&selected!=0
+  key(i){Column(Modifier.width(stripWidth).background(c.surface,RoundedCornerShape(7.dp)).border(1.dp,if(selected==i)c.primary else c.outline,RoundedCornerShape(7.dp)).padding(3.dp),horizontalAlignment=Alignment.CenterHorizontally){
+   Column(Modifier.fillMaxWidth().clickable{select(i)}.background(tint.copy(alpha=.16f),RoundedCornerShape(4.dp)).padding(3.dp),horizontalAlignment=Alignment.CenterHorizontally){
+    Text(if(i==0)"M" else "%02d".format(i),color=tint,fontWeight=FontWeight.Bold,fontSize=12.sp)
+    Text(b.name,maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=10.sp)
    }
-  }
-  }
-  if(!compact||dockTab=="Canais")Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=c.surface)){
-   Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-    Text(ch.name+" · canal "+selected,fontWeight=FontWeight.Bold)
-    OutlinedTextField(rename,{rename=it.take(40)},label={Text("Nome / grupo")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=enabled)
-    TextButton(onClick={edit(selected){it.copy(name=rename.trim())}},enabled=enabled&&rename.isNotBlank()){Text("Salvar nome")}
-    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){colors.forEach{hex->Box(Modifier.size(30.dp).background(if(hex==0L)c.primary else Color(hex),RoundedCornerShape(5.dp)).border(if(ch.color==hex)3.dp else 1.dp,c.onSurface,RoundedCornerShape(5.dp)).clickable(enabled=enabled){edit(selected){it.copy(color=hex)}}.semantics{contentDescription="Cor do canal"})}}
-    Row(verticalAlignment=Alignment.CenterVertically){FxKnob("Pan",ch.pan,-1f..1f,"",enabled){v->edit(selected){it.copy(pan=v)}};Column(Modifier.weight(1f)){Text("Peak L / R: "+(meters.getOrNull(selected)?.let{rackDb(it.peakL)+" / "+rackDb(it.peakR)}?:"—")+" dBFS",fontSize=11.sp);Text("Inserts "+ch.inserts.size+"/10");OutlinedButton(onClick={fx(selected)}){Text("Abrir cadeia FX")}}}
-    ch.inserts.forEachIndexed{i,s->TextButton(onClick={fx(selected)},modifier=Modifier.fillMaxWidth()){Text((i+1).toString()+". "+s.kind.label+if(s.enabled)"" else " · bypass",fontSize=12.sp)}}
-   }
-  }
-  if(!compact)TextButton(onClick={routesOpen=!routesOpen}){Text(if(routesOpen)"▾ Roteamento" else "› Roteamento")}
-  if((!compact&&routesOpen)||(compact&&dockTab!="Canais")){
-   if(compact){ProjectChoice("Canal selecionado",selected.toString(),state.channels.indices.map{it.toString() to state.channel(it).name},true){v->v.toIntOrNull()?.let(select)}}
-   if(selected==0)Text("Master: saída final. Não envia áudio de volta aos canais.",fontSize=12.sp)
-   else{
-    Text("Sends pós-fader",fontWeight=FontWeight.Bold)
-    Text(ch.name+" → "+if(ch.sends.isEmpty())"sem saída audível" else ch.sends.keys.sorted().joinToString(" · "){state.channel(it).name},fontSize=11.sp,color=c.primary)
-    for((to,level) in ch.sends.toSortedMap()){
-     Row(verticalAlignment=Alignment.CenterVertically){Text("→ "+state.channel(to).name,modifier=Modifier.weight(1f));TextButton(onClick={edit(selected){it.copy(sends=it.sends-to)}},enabled=enabled){Text("Remover")}}
-     Slider(level,{v->edit(selected){it.copy(sends=it.sends+(to to v))}},enabled=enabled)
+   Text(rackDb(b.gain)+" dB",fontSize=10.sp)
+   Row(verticalAlignment=Alignment.CenterVertically){RackMeter(met,height=faderHeight);RackFader(b.gain,enabled,{v->edit(i){it.copy(gain=v)}},height=faderHeight)}
+   Text("GR "+(met?.let{String.format(java.util.Locale.ROOT,"%.1f",it.gr)}?:"—"),fontSize=9.sp,color=c.onSurfaceVariant)
+   Row{listOf("M","S").forEach{label->val active=if(label=="M")b.mute else b.solo;Box(Modifier.weight(1f).height(32.dp).padding(1.dp).background(if(active)c.primary.copy(alpha=.35f)else c.background,RoundedCornerShape(4.dp)).clickable(enabled=enabled&&(label=="M"||i!=0)){edit(i){if(label=="M")it.copy(mute=!it.mute)else it.copy(solo=!it.solo)}},contentAlignment=Alignment.Center){Text(label,fontSize=11.sp)}}}
+   Box(Modifier.fillMaxWidth().height(30.dp).clickable{select(i);fx(i)},contentAlignment=Alignment.Center){Text("FX "+b.inserts.size,fontSize=10.sp,color=c.primary)}
+   Box{
+    Box(Modifier.fillMaxWidth().height(36.dp).clickable(enabled=enabled&&selected!=0&&i!=selected){routeTarget=i}.semantics{contentDescription=if(i==selected)"Origem selecionada" else "Conectar a "+b.name},contentAlignment=Alignment.Center){Text(if(i==selected)"↓" else "↑",fontSize=24.sp,color=if(i==selected||send)c.primary else if(side)Color(0xFFB49DF8)else c.onSurfaceVariant)}
+    DropdownMenu(routeTarget==i,{routeTarget=-1}){
+     DropdownMenuItem(text={Text(if(send)"Remover envio" else "Rotear áudio")},onClick={routeTarget=-1;if(send)edit(selected){it.copy(sends=it.sends-i)}else route(i,false)})
+     DropdownMenuItem(text={Text(if(side)"Remover sidechain" else "Sidechain")},onClick={routeTarget=-1;if(side)edit(i){it.copy(sidechain=null)}else route(i,true)})
+     if(send)DropdownMenuItem(text={Text("Ajustar nível do envio")},onClick={routeTarget=-1;details=true})
+     if(b.sidechain!=null&&!side)Text("Sidechain atual: "+state.channel(b.sidechain).name,modifier=Modifier.padding(8.dp),fontSize=11.sp)
     }
-    ProjectChoice("Adicionar destino",destination,listOf("" to "Selecione canal")+state.channels.indices.filter{it!=selected&&it !in ch.sends}.map{it.toString() to state.channel(it).name},enabled){v->destination=v;v.toIntOrNull()?.let{to->edit(selected){it.copy(sends=it.sends+(to to 1f))};destination=""}}
    }
-   if(!compact||dockTab=="Roteamento")ProjectChoice("Sidechain do compressor",ch.sidechain?.toString().orEmpty(),listOf("" to "Interno")+ (1 until MixRack.COUNT).filter{it!=selected}.map{it.toString() to state.channel(it).name},enabled){v->edit(selected){it.copy(sidechain=v.toIntOrNull())}}
-   Text("Para retorno de reverb/delay, ajuste Mix do plugin a 100% e regule o send. Para grupo, remova o envio direto ao Master.",fontSize=11.sp,color=c.onSurfaceVariant)
-  }
-  if(!compact||dockTab=="Roteamento")TextButton(onClick={tracksOpen=!tracksOpen}){Text(if(tracksOpen)"▾ Vincular pistas" else "› Vincular pistas")}
-  if(tracksOpen&&(!compact||dockTab=="Roteamento"))lanes.forEach{(id,name)->ProjectChoice(name,state.assigned(id).toString(),state.channels.indices.map{it.toString() to state.channel(it).name},enabled){v->v.toIntOrNull()?.let{change(state.assign(id,it))}}}
+  }}
  }
+ Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)){
+  if(!compact)Row(verticalAlignment=Alignment.CenterVertically){Text("Mix · Master + 16",fontSize=16.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));HelpDot("Roteamento","Selecione a origem e toque na seta de outro canal. Verde: envio de áudio. Roxo tracejado: sidechain.")}
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(gap)){Strip(0);Row(Modifier.weight(1f).horizontalScroll(scroll),horizontalArrangement=Arrangement.spacedBy(gap)){for(i in 1 until MixRack.COUNT)Strip(i)}}
+  val density=LocalDensity.current
+  Canvas(Modifier.fillMaxWidth().height(26.dp)){
+   val w=with(density){stripWidth.toPx()};val step=w+with(density){gap.toPx()}
+   fun pos(i:Int)=if(i==0)w/2 else step*i+w/2-scroll.value
+   fun line(to:Int,side:Boolean){
+    val a=pos(selected);val b=pos(to)
+    if(selected>0&&a<step||to>0&&b<step||a>size.width||b>size.width)return
+    val p=Path();p.moveTo(a,0f);p.cubicTo(a,size.height,b,size.height,b,0f)
+    val ink=if(side)Color(0xFFB49DF8)else c.primary
+    drawPath(p,ink,style=Stroke(1.6.dp.toPx(),pathEffect=if(side)PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(),3.dp.toPx()))else null))
+    drawCircle(ink,2.8.dp.toPx(),Offset(a,1f));drawCircle(ink,2.8.dp.toPx(),Offset(b,1f))
+   }
+   if(selected!=0){ch.sends.keys.forEach{line(it,false)};state.channels.indices.filter{state.channel(it).sidechain==selected}.forEach{line(it,true)}}
+  }
+  Row(verticalAlignment=Alignment.CenterVertically){Text(ch.name+" · "+if(selected==0)"Master" else "Canal "+selected,fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));TextButton(onClick={details=!details},contentPadding=PaddingValues(horizontal=4.dp)){Text(if(details)"Recolher" else "Detalhes",fontSize=11.sp)}}
+  if(details){
+   Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={renameOpen=true},enabled=enabled){Text("Nome")};colors.forEach{hex->Box(Modifier.size(24.dp).padding(2.dp).background(if(hex==0L)c.primary else Color(hex),RoundedCornerShape(4.dp)).border(if(ch.color==hex)2.dp else 0.dp,c.onSurface,RoundedCornerShape(4.dp)).clickable(enabled=enabled){edit(selected){it.copy(color=hex)}})}}
+   Row(verticalAlignment=Alignment.CenterVertically){FxKnob("Pan",ch.pan,-1f..1f,"",enabled){v->edit(selected){it.copy(pan=v)}};Column(Modifier.weight(1f)){Text("Inserts "+ch.inserts.size+"/10",fontSize=12.sp);OutlinedButton(onClick={fx(selected)}){Text("Abrir cadeia FX",fontSize=11.sp)}}}
+   if(selected!=0)for((to,level) in ch.sends.toSortedMap()){
+    Row(verticalAlignment=Alignment.CenterVertically){Text("→ "+state.channel(to).name,modifier=Modifier.weight(1f),fontSize=11.sp);Text(rackDb(level)+" dB",fontSize=10.sp);TextButton(onClick={edit(selected){it.copy(sends=it.sends-to)}},enabled=enabled){Text("×")}}
+    Slider(level,{v->edit(selected){it.copy(sends=it.sends+(to to v))}},enabled=enabled,modifier=Modifier.height(32.dp))
+   }
+   ch.sidechain?.let{Text("Detector externo: "+state.channel(it).name,fontSize=11.sp,color=Color(0xFFB49DF8))}
+   if(selected!=0)Text("Destinos fora da tela: "+(ch.sends.keys.map{state.channel(it).name}+state.channels.filter{it.sidechain==selected}.map{"SC: "+it.name}).joinToString(" · "),fontSize=10.sp,color=c.onSurfaceVariant)
+  }
+ }
+ if(renameOpen)AlertDialog(onDismissRequest={renameOpen=false},title={Text("Nome do canal")},text={OutlinedTextField(rename,{rename=it.take(40)},singleLine=true)},confirmButton={TextButton(onClick={if(rename.isNotBlank())edit(selected){it.copy(name=rename.trim())};renameOpen=false}){Text("Salvar")}})
+ routeError?.let{error->AlertDialog(onDismissRequest={routeError=null},title={Text("Rota não aplicada")},text={Text(error)},confirmButton={TextButton(onClick={routeError=null}){Text("OK")}})}
 }
