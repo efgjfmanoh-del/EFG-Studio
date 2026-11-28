@@ -60,16 +60,44 @@ import androidx.compose.ui.unit.sp
   ScrubLayer(cursor,window,span,enabled,Modifier.matchParentSize(),onSeek)
  }
 }
-@Composable fun ClipActions(modifier:Modifier=Modifier,canEdit:Boolean,canCut:Boolean,canCopy:Boolean,onCut:()->Unit,onCopy:()->Unit,onRemove:()->Unit,onRename:()->Unit,onClose:()->Unit){
- var menu by remember{mutableStateOf(false)}
- Row(modifier.background(MaterialTheme.colorScheme.surfaceVariant,RoundedCornerShape(7.dp)).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
-  TextButton(onClick=onCut,enabled=canCut,contentPadding=PaddingValues(horizontal=6.dp)){Text("✂ Cortar",fontSize=11.sp)}
-  TextButton(onClick=onCopy,enabled=canCopy,contentPadding=PaddingValues(horizontal=6.dp)){Text("Duplicar",fontSize=11.sp)}
-  Box{
-   TextButton(onClick={menu=true},enabled=canEdit,contentPadding=PaddingValues(horizontal=6.dp)){Text("⋮")}
-   DropdownMenu(menu,{menu=false}){DropdownMenuItem(text={Text("Renomear")},onClick={menu=false;onRename()});DropdownMenuItem(text={Text("Remover clipe")},onClick={menu=false;onRemove()})}
+@Composable fun StudioIconButton(kind:String,label:String,enabled:Boolean=true,action:()->Unit){
+ val c=MaterialTheme.colorScheme;val ink=if(enabled)c.primary else c.onSurfaceVariant.copy(alpha=.45f)
+ Box(Modifier.size(38.dp,40.dp).clickable(enabled=enabled,onClick=action).semantics{contentDescription=label;role=Role.Button},contentAlignment=Alignment.Center){
+  Canvas(Modifier.size(23.dp)){
+   val w=size.width;val h=size.height;val stroke=1.8.dp.toPx()
+   fun line(x:Float,y:Float,X:Float,Y:Float)=drawLine(ink,Offset(x*w,y*h),Offset(X*w,Y*h),stroke,androidx.compose.ui.graphics.StrokeCap.Round)
+   fun rect(x:Float,y:Float,X:Float,Y:Float)=drawRoundRect(ink,Offset(x*w,y*h),androidx.compose.ui.geometry.Size((X-x)*w,(Y-y)*h),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),style=androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+   fun circle(x:Float,y:Float,r:Float)=drawCircle(ink,r*w,Offset(x*w,y*h),style=androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+   when(kind){
+    "cut"->{circle(.22f,.74f,.14f);circle(.72f,.74f,.14f);line(.31f,.63f,.82f,.13f);line(.63f,.63f,.12f,.13f)}
+    "copy"->{rect(.12f,.12f,.65f,.65f);rect(.37f,.37f,.88f,.88f)}
+    "trash"->{line(.17f,.25f,.83f,.25f);line(.35f,.12f,.65f,.12f);rect(.26f,.29f,.74f,.9f);line(.42f,.4f,.42f,.77f);line(.58f,.4f,.58f,.77f)}
+    "normalize"->{line(.1f,.15f,.9f,.15f);line(.1f,.85f,.9f,.85f);for(i in 1..5){val x=i/6f;val a=if(i==3).28f else .12f;line(x,.5f-a,x,.5f+a)}}
+    "gain"->{line(.12f,.5f,.88f,.5f);circle(.53f,.5f,.12f);line(.5f,.15f,.5f,.3f)}
+    "move"->{line(.1f,.5f,.9f,.5f);line(.1f,.5f,.28f,.32f);line(.1f,.5f,.28f,.68f);line(.9f,.5f,.72f,.32f);line(.9f,.5f,.72f,.68f)}
+    "undo","redo"->{val flip=kind=="redo";fun x(v:Float)=if(flip)1f-v else v;line(x(.15f),.39f,x(.35f),.18f);line(x(.15f),.39f,x(.35f),.6f);drawPath(Path().apply{moveTo(x(.15f)*w,.39f*h);lineTo(x(.58f)*w,.39f*h);quadraticTo(x(.95f)*w,.39f*h,x(.8f)*w,.78f*h)},ink,style=androidx.compose.ui.graphics.drawscope.Stroke(stroke))}
+    "cloud"->{drawPath(Path().apply{moveTo(.2f*w,.78f*h);cubicTo(-.07f*w,.7f*h,.02f*w,.37f*h,.26f*w,.37f*h);cubicTo(.3f*w,.02f*h,.77f*w,.02f*h,.79f*w,.42f*h);cubicTo(1.05f*w,.4f*h,1.04f*w,.78f*h,.8f*w,.78f*h);close()},ink,style=androidx.compose.ui.graphics.drawscope.Stroke(stroke))}
+    "download"->{line(.5f,.12f,.5f,.7f);line(.28f,.48f,.5f,.7f);line(.72f,.48f,.5f,.7f);line(.18f,.86f,.82f,.86f)}
+    "settings"->{circle(.5f,.5f,.23f);circle(.5f,.5f,.07f);for(i in 0..7){val a=i*Math.PI/4;val x=kotlin.math.cos(a).toFloat();val y=kotlin.math.sin(a).toFloat();line(.5f+x*.25f,.5f+y*.25f,.5f+x*.42f,.5f+y*.42f)}}
+    "play"->{drawPath(Path().apply{moveTo(.28f*w,.12f*h);lineTo(.88f*w,.5f*h);lineTo(.28f*w,.88f*h);close()},ink)}
+    "stop"->{drawRoundRect(ink,Offset(.2f*w,.2f*h),androidx.compose.ui.geometry.Size(.6f*w,.6f*h),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))}
+    "pause"->{line(.32f,.17f,.32f,.83f);line(.68f,.17f,.68f,.83f)}
+    "rewind"->{line(.16f,.17f,.16f,.83f);drawPath(Path().apply{moveTo(.28f*w,.5f*h);lineTo(.85f*w,.14f*h);lineTo(.85f*w,.86f*h);close()},ink)}
+    else->{line(.2f,.2f,.8f,.8f);line(.8f,.2f,.2f,.8f)}
+   }
   }
-  TextButton(onClick=onClose,contentPadding=PaddingValues(horizontal=6.dp)){Text("×")}
+ }
+}
+@Composable fun ClipActions(modifier:Modifier=Modifier,canEdit:Boolean,canCut:Boolean,canCopy:Boolean,onCut:()->Unit,onCopy:()->Unit,onRemove:()->Unit,onNormalize:()->Unit,onGain:()->Unit,onMove:()->Unit,onClose:()->Unit){
+ val c=MaterialTheme.colorScheme
+ Row(modifier.background(c.surface,RoundedCornerShape(10.dp)).border(1.dp,c.outline,RoundedCornerShape(10.dp)).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(1.dp)){
+  StudioIconButton("cut","Cortar na agulha",canCut,onCut)
+  StudioIconButton("copy","Duplicar clipe",canCopy,onCopy)
+  StudioIconButton("trash","Remover clipe",canEdit,onRemove)
+  StudioIconButton("normalize","Normalizar pico",canEdit,onNormalize)
+  StudioIconButton("gain","Ganho do clipe",canEdit,onGain)
+  StudioIconButton("move","Deslocamento",canEdit,onMove)
+  StudioIconButton("close","Fechar edição",true,onClose)
  }
 }
 
@@ -102,7 +130,7 @@ object StudioTimelineInk {
   }
  }
 }
-@Composable fun StudioMetaBar(clock:String,bpm:Int,key:String,zoom:Float,project:String,onMusic:()->Unit,onZoom:(Float)->Unit){
+@Composable fun StudioMetaBar(clock:String,bpm:Int,key:String,zoom:Float,project:String,onMusic:()->Unit,onZoom:(Float)->Unit,canUndo:Boolean,canRedo:Boolean,onUndo:()->Unit,onRedo:()->Unit){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(12.dp)
  Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){
@@ -118,12 +146,14 @@ object StudioTimelineInk {
    }
   }
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-   Text("Zoom: dois dedos",fontSize=10.sp,color=c.onSurfaceVariant,modifier=Modifier.weight(1f))
+   StudioIconButton("undo","Desfazer edição",canUndo,onUndo)
+   StudioIconButton("redo","Refazer edição",canRedo,onRedo)
+   Spacer(Modifier.weight(1f))
    Text(project,fontSize=10.sp,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
   }
  }
 }
-@Composable fun StudioTrackHeader(index:Int,name:String,kind:String,tint:Color,selected:Boolean,muted:Boolean,solo:Boolean,enabled:Boolean,onSelect:()->Unit,onMute:()->Unit,onSolo:()->Unit){
+@Composable fun StudioTrackHeader(index:Int,name:String,kind:String,tint:Color,selected:Boolean,muted:Boolean,solo:Boolean,enabled:Boolean,onSelect:()->Unit,onMute:()->Unit,onSolo:()->Unit,canImport:Boolean,onImport:()->Unit,onRename:()->Unit,onMix:()->Unit){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(7.dp)
  Row(Modifier.width(104.dp).fillMaxHeight().background(c.surface,shape).border(1.dp,if(selected)tint else c.outline,shape).padding(3.dp),verticalAlignment=Alignment.CenterVertically){
@@ -138,9 +168,19 @@ object StudioTimelineInk {
   }
   Spacer(Modifier.width(3.dp))
   Column(Modifier.weight(1f)){
-   Column(Modifier.fillMaxWidth().clickable(onClick=onSelect)){
-    Text(String.format(java.util.Locale.ROOT,"%02d",index),fontSize=9.sp,color=tint,fontWeight=FontWeight.Bold)
-    Text(name,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=c.onSurface)
+   Row(verticalAlignment=Alignment.CenterVertically){
+    Column(Modifier.weight(1f).clickable(onClick=onSelect)){
+     Text(String.format(java.util.Locale.ROOT,"%02d",index),fontSize=9.sp,color=tint,fontWeight=FontWeight.Bold)
+     Text(name,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=c.onSurface)
+    }
+    var open by remember{mutableStateOf(false)}
+    Box{Text("▾",fontSize=15.sp,color=c.primary,modifier=Modifier.clickable{open=true}.padding(3.dp).semantics{contentDescription="Opções de $name"})
+     DropdownMenu(open,{open=false}){
+      DropdownMenuItem(text={Text("Importar áudio")},enabled=canImport,onClick={open=false;onImport()})
+      DropdownMenuItem(text={Text("Renomear")},enabled=enabled,onClick={open=false;onRename()})
+      DropdownMenuItem(text={Text("Mix da pista")},onClick={open=false;onMix()})
+     }
+    }
    }
    Row(horizontalArrangement=Arrangement.spacedBy(3.dp)){
     listOf(Triple("M",muted,onMute),Triple("S",solo,onSolo)).forEach{(label,on,action)->

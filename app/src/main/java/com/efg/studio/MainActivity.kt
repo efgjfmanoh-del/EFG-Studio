@@ -28,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
@@ -59,7 +60,7 @@ class MainActivity:ComponentActivity(){
   Palette("EFG Girassol",BrandThemes.GIRASSOL.bg,BrandThemes.GIRASSOL.card,BrandThemes.GIRASSOL.line,BrandThemes.GIRASSOL.text,BrandThemes.GIRASSOL.muted,BrandThemes.GIRASSOL.primary,BrandThemes.GIRASSOL.onAccent)
  )
 
- private data class Lane(val id:String,val name:String,val file:String="",val gain:Float=.7f,val pan:Float=0f,val muted:Boolean=false,val solo:Boolean=false,val start:Int=0,val hp:Boolean=false,val drive:Float=0f,val frames:Int=0,val trimIn:Int=0,val trimOut:Int=0,val sidechain:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null,val color:Long=0L,val icon:String="audio")
+ private data class Lane(val id:String,val name:String,val file:String="",val gain:Float=.7f,val pan:Float=0f,val muted:Boolean=false,val solo:Boolean=false,val start:Int=0,val hp:Boolean=false,val drive:Float=0f,val frames:Int=0,val trimIn:Int=0,val trimOut:Int=0,val sidechain:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null,val color:Long=0L,val icon:String="audio",val clipGainDb:Float=0f)
  private val lanes=mutableStateListOf<Lane>()
  private var rack by mutableStateOf(MixRack.State())
  private fun rackLane(i:Int)=rack.channel(i).let{Lane(MixRack.id(i),it.name,inserts=it.inserts)}
@@ -155,12 +156,48 @@ class MainActivity:ComponentActivity(){
  private val idle get()=!busy&&!recording&&!playing&&!monitorOnly
  private fun path(l:Lane)=File(filesDir,l.file)
  private fun metadata(l:Lane):Lane=if(l.file.isNotBlank())try{val f=path(l);l.copy(frames=Wav.info(f).frames)}catch(_:Exception){l}else l
+ private data class EditState(val lanes:List<Lane>,val rack:MixRack.State)
+ private val undoHistory=mutableStateListOf<EditState>()
+ private val redoHistory=mutableStateListOf<EditState>()
+ private var editBaseline:EditState?=null
+ private fun resetHistory(){undoHistory.clear();redoHistory.clear();editBaseline=EditState(lanes.toList(),rack)}
+ private fun trackHistory(){
+  val current=EditState(lanes.toList(),rack);val before=editBaseline
+  if(before!=null&&before!=current){if(undoHistory.size>=32)undoHistory.removeAt(0);undoHistory.add(before);redoHistory.clear()}
+  editBaseline=current
+ }
+ private fun editHistory(redo:Boolean){
+  if(!idle)return
+  val from=if(redo)redoHistory else undoHistory;val to=if(redo)undoHistory else redoHistory
+  if(from.isEmpty())return
+  val restored=from.removeAt(from.lastIndex)
+  if(to.size>=32)to.removeAt(0);to.add(EditState(lanes.toList(),rack))
+  lanes.clear();lanes.addAll(restored.lanes);rack=restored.rack
+  if(lanes.none{it.id==selected})selected=lanes.firstOrNull()?.id.orEmpty()
+  editBaseline=restored;save();status=if(redo)"Edição refeita." else "Edição desfeita."
+ }
+ private fun normalizeClip(l:Lane){
+  if(!idle||l.frames<=0)return
+  val activeProject=projectId;busy=true;status="Analisando pico do clipe…"
+  thread{
+   val outcome=runCatching{ClipGain.normalizeDb(ClipGain.peak(path(l),l.trimIn,l.trimOut))}
+   runOnUiThread{
+    if(!closed){busy=false
+     val value=outcome.getOrNull()
+     if(projectId==activeProject&&lanes.any{it==l}&&value!=null){change(l.id){it.copy(clipGainDb=value)};status="Normalização de pico aplicada · "+String.format(java.util.Locale.ROOT,"%.1f dB",value)}
+     else status=outcome.exceptionOrNull()?.let{"Erro: "+it.message}?: "Clipe silencioso ou alterado; normalização não aplicada."
+    }
+   }
+  }
+ }
+ private fun renameProject(name:String){if(!idle||name.isBlank())return;val i=projects.indexOfFirst{it.id==projectId};if(i>=0){projects[i]=projects[i].copy(name=name.trim().take(64));saveProjectInfo();save();saveProjects();status="Projeto salvo localmente."}}
  private fun save(){
+  trackHistory()
   live?.snapshot=liveSnapshot()
   val busJson=JSONArray();rack.channels.forEachIndexed{i,c->val sends=JSONObject();c.sends.forEach{(to,v)->sends.put(to.toString(),v.toDouble())};busJson.put(JSONObject().put("name",c.name).put("color",c.color).put("gain",c.gain.toDouble()).put("pan",c.pan.toDouble()).put("mute",c.mute).put("solo",c.solo).put("sends",sends).put("sidechain",c.sidechain?:-1).put("inserts",encodeSlots(rackLane(i))))};val assign=JSONObject();rack.assignments.forEach{(k,v)->assign.put(k,v)}
   prefs.edit().putString(projectKey("rack"),JSONObject().put("channels",busJson).put("assign",assign).toString()).apply()
   val arr=JSONArray()
-  lanes.forEach{l->arr.put(JSONObject().put("id",l.id).put("name",l.name).put("color",l.color).put("icon",l.icon).put("file",l.file).put("gain",l.gain.toDouble()).put("pan",l.pan.toDouble()).put("muted",l.muted).put("solo",l.solo).put("start",l.start).put("hp",l.hp).put("drive",l.drive.toDouble()).put("trimIn",l.trimIn).put("trimOut",l.trimOut).put("sidechain",l.sidechain).put("duck",l.duck.toDouble()).put("inserts",encodeSlots(l)))}
+  lanes.forEach{l->arr.put(JSONObject().put("id",l.id).put("name",l.name).put("color",l.color).put("icon",l.icon).put("clipGainDb",l.clipGainDb.toDouble()).put("file",l.file).put("gain",l.gain.toDouble()).put("pan",l.pan.toDouble()).put("muted",l.muted).put("solo",l.solo).put("start",l.start).put("hp",l.hp).put("drive",l.drive.toDouble()).put("trimIn",l.trimIn).put("trimOut",l.trimOut).put("sidechain",l.sidechain).put("duck",l.duck.toDouble()).put("inserts",encodeSlots(l)))}
   prefs.edit().putString(projectKey("lanes"),arr.toString()).putString(projectKey("selected"),selected).putBoolean(projectKey("masterOn"),masterOn).putFloat(projectKey("masterGain"),masterGain).putFloat(projectKey("masterCeiling"),masterCeiling).putInt("theme",paletteIndex).putString("motion",motion).apply()
  }
  private fun load(){
@@ -169,7 +206,7 @@ class MainActivity:ComponentActivity(){
   masterOn=prefs.getBoolean(projectKey("masterOn"),false);masterGain=prefs.getFloat(projectKey("masterGain"),0f);masterCeiling=prefs.getFloat(projectKey("masterCeiling"),-1f)
   val raw=prefs.getString(projectKey("lanes"),null)
   if(raw!=null){try{val a=JSONArray(raw);for(i in 0 until a.length()){val o=a.getJSONObject(i)
-   lanes.add(metadata(Lane(o.getString("id"),o.getString("name"),o.optString("file"),o.optDouble("gain",.7).toFloat(),o.optDouble("pan",0.0).toFloat(),o.optBoolean("muted"),o.optBoolean("solo"),o.optInt("start"),o.optBoolean("hp"),o.optDouble("drive",0.0).toFloat(),trimIn=o.optInt("trimIn"),trimOut=o.optInt("trimOut"),sidechain=o.optString("sidechain"),duck=o.optDouble("duck",0.0).toFloat(),inserts=decodeSlots(o),color=o.optLong("color"),icon=o.optString("icon","audio"))))
+   lanes.add(metadata(Lane(o.getString("id"),o.getString("name"),o.optString("file"),o.optDouble("gain",.7).toFloat(),o.optDouble("pan",0.0).toFloat(),o.optBoolean("muted"),o.optBoolean("solo"),o.optInt("start"),o.optBoolean("hp"),o.optDouble("drive",0.0).toFloat(),trimIn=o.optInt("trimIn"),trimOut=o.optInt("trimOut"),sidechain=o.optString("sidechain"),duck=o.optDouble("duck",0.0).toFloat(),inserts=decodeSlots(o),color=o.optLong("color"),icon=o.optString("icon","audio"),clipGainDb=ClipGain.safe(o.optDouble("clipGainDb",0.0).toFloat()))))
   }}catch(_:Exception){status="Não foi possível ler a sessão; arquivos de áudio preservados."}}
   else if(projectId=="legacy"){
    lanes.add(metadata(Lane("beat","Instrumental",if(File(filesDir,"beat.wav").exists())"beat.wav" else "",prefs.getFloat("bg",.7f),prefs.getFloat("bp",0f))))
@@ -177,13 +214,14 @@ class MainActivity:ComponentActivity(){
   }
   else{lanes.add(Lane(UUID.randomUUID().toString(),"Instrumental"));lanes.add(Lane(UUID.randomUUID().toString(),"Voz principal"))}
   selected=prefs.getString(projectKey("selected"),null)?.takeIf{v->lanes.any{it.id==v}} ?: lanes.firstOrNull()?.id.orEmpty()
+  resetHistory()
  }
  private fun change(id:String,persist:Boolean=true,f:(Lane)->Lane){val i=lanes.indexOfFirst{it.id==id};if(i>=0){lanes[i]=f(lanes[i]);if(persist)save()}}
  private fun add(name:String,color:Long=0L,icon:String="audio"):Lane{val l=Lane(UUID.randomUUID().toString(),name,color=color,icon=icon);lanes.add(l);selected=l.id;save();return l}
  private fun audio(exclude:String=""):List<Wav.Track>{
   val hasSolo=lanes.any{it.solo&&!it.muted&&it.frames>0&&it.id!=exclude}
   val tracks=lanes.filter{it.id!=exclude&&it.frames>0&&!it.muted&&(!hasSolo||it.solo)}
-  return tracks.map{Wav.Track(path(it),it.gain,it.pan,it.start,it.hp,it.drive,it.trimIn,it.trimOut,tracks.indexOfFirst{t->t.id==it.sidechain},it.duck,slots(it),it.id)}
+  return tracks.map{Wav.Track(path(it),it.gain,it.pan,it.start,it.hp,it.drive,it.trimIn,it.trimOut,tracks.indexOfFirst{t->t.id==it.sidechain},it.duck,slots(it),it.id,it.clipGainDb)}
  }
  private fun split(l:Lane){
   if(!idle||lanes.size>=32)return
@@ -201,14 +239,17 @@ class MainActivity:ComponentActivity(){
   val copy=l.copy(id=UUID.randomUUID().toString(),name=l.name+" · Cópia",start=start)
   lanes.add(i+1,copy);rack=rack.copy(assignments=rack.assignments+(copy.id to rack.assigned(l.id)));selected=copy.id;save();status="Clipe duplicado."
  }
- private fun removeClip(l:Lane){if(idle&&l.frames>0){change(l.id){it.copy(file="",frames=0,start=0,trimIn=0,trimOut=0)};status="Clipe removido; arquivo original preservado."}}
+ private fun removeClip(l:Lane){if(idle&&l.frames>0){change(l.id){it.copy(file="",frames=0,start=0,trimIn=0,trimOut=0,clipGainDb=0f)};status="Clipe removido; arquivo original preservado."}}
  private var recordAfterStop:Int?=null
+ private var rewindAfterStop=false
  private fun stopPlayer(){recordAfterStop=null;live?.stop()}
+ private fun stopTransport(){if(busy)return;rewindAfterStop=true;if(live!=null)stopPlayer()else{cursor=0;rewindAfterStop=false}}
+ private fun pauseTransport(){if(playing){rewindAfterStop=false;stopPlayer()}}
  private fun seekTo(ms:Int){if(recording||busy||monitorOnly)return;val at=ms.coerceIn(0,599999);if(playing){live?.seek(at);cursor=at}else cursor=at}
  private fun startLive(micId:String?,listenOnly:Boolean=false){
   if(!idle)return
   val at=cursor.coerceIn(0,599000)
-  val clips=if(listenOnly)emptyList() else lanes.filter{it.frames>0&&it.id!=micId}.map{LiveSession.Clip(it.id,path(it),it.start,it.trimIn,it.trimOut)}
+  val clips=if(listenOnly)emptyList() else lanes.filter{it.frames>0&&it.id!=micId}.map{LiveSession.Clip(it.id,path(it),it.start,it.trimIn,it.trimOut,it.clipGainDb)}
   if(clips.isEmpty()&&micId==null){status="Nenhuma pista para reproduzir.";return}
   val filename=if(micId==null||listenOnly)"" else "take-"+UUID.randomUUID()+".wav"
   val file=if(filename.isEmpty())null else File(filesDir,filename)
@@ -223,6 +264,9 @@ class MainActivity:ComponentActivity(){
   status=if(listenOnly)"Teste de monitoramento · sem gravar" else if(recording)"Gravando take original · FX ao vivo" else "Reprodução em tempo real"
   val session=LiveSession(clips,at*48,micId,file,initial,routing.first,routing.second,bufferFrames,captureMode,supportsRaw()){result->
    runOnUiThread{
+    val finalCursor=live?.positionMs?:cursor
+    if(!listenOnly)cursor=if(rewindAfterStop)0 else finalCursor
+    rewindAfterStop=false
     captureStats=result.quality;actualCapture=result.source
     live=null;playing=false;recording=false;monitorOnly=false;monitorLane="";monitoring=false;inputLevel=0f;outputLevel=0f
     if(!listenOnly&&micId!=null&&result.frames>0&&projectId==activeProject)change(micId){it.copy(file=filename,frames=result.frames,start=TakeTiming.correctedStart(at*48,result.frames,offset))}
@@ -239,7 +283,7 @@ class MainActivity:ComponentActivity(){
   if(uri!=null&&idle){val id=target;val filename="audio-"+UUID.randomUUID()+".wav";val dest=File(filesDir,filename);val inputFile=File(cacheDir,filename+".import");busy=true;status="Importando…"
    thread{try{contentResolver.openInputStream(uri)!!.use{input->inputFile.outputStream().use{out->val buf=ByteArray(65536);var total=0L;while(true){val n=input.read(buf);if(n<0)break;total+=n;require(total<=120000000){"Arquivo muito grande"};out.write(buf,0,n)}}}
     try{Wav.info(inputFile);inputFile.copyTo(dest,overwrite=true)}catch(_:Exception){AudioImport.decode(inputFile,dest)}
-    val info=Wav.info(dest);runOnUiThread{if(!closed){change(id){it.copy(file=filename,frames=info.frames,start=0,trimIn=0,trimOut=0)};busy=false;status="Áudio importado."}}
+    val info=Wav.info(dest);runOnUiThread{if(!closed){change(id){it.copy(file=filename,frames=info.frames,start=0,trimIn=0,trimOut=0,clipGainDb=0f)};busy=false;status="Áudio importado."}}
    }catch(e:Exception){dest.delete();runOnUiThread{if(!closed){busy=false;status="Erro: "+e.message}}}finally{inputFile.delete()}}
   }
  }
@@ -349,6 +393,11 @@ class MainActivity:ComponentActivity(){
   var clipSelected by remember(projectId){mutableStateOf("")}
   var removeClipId by remember{mutableStateOf("")}
   var projectDialog by remember{mutableStateOf(false)}
+  var saveDialog by remember{mutableStateOf(false)}
+  var saveName by remember{mutableStateOf("")}
+  var clipControl by remember{mutableStateOf("")}
+  var controlLane by remember{mutableStateOf("")}
+  var editValue by remember{mutableFloatStateOf(0f)}
   var projectTitle by remember{mutableStateOf("")}
   var menu by remember{mutableStateOf(false)}
   var addDialog by remember{mutableStateOf(false)}
@@ -385,6 +434,8 @@ class MainActivity:ComponentActivity(){
   }
   var dismissedStatus by remember(status){mutableStateOf(false)}
   val active=lanes.firstOrNull{it.id==selected}
+  val theme=MaterialTheme.colorScheme
+  SideEffect{if(::updates.isInitialized)updates.setPalette(theme.background.toArgb(),theme.surface.toArgb(),theme.primary.toArgb(),theme.onSurface.toArgb())}
   val pages=listOf("Estúdio","Mix","Letra","Projeto")
   val menuGroups=listOf("Sessão" to listOf("Estúdio","Mix","Letra","Projeto","Projetos"),"Produção" to listOf("Master"),"Aplicativo" to listOf("Personalizar","Atualizações"))
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground){
@@ -396,7 +447,10 @@ class MainActivity:ComponentActivity(){
        Text(group,modifier=Modifier.padding(horizontal=14.dp,vertical=6.dp),fontSize=11.sp,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
        entries.forEach{p->DropdownMenuItem(text={Text(if(p=="Projetos")"Biblioteca de projetos" else if(p=="Master")"Masterização" else p)},onClick={menu=false;if(p=="Atualizações"){if(idle)updates.show()else status="Finalize a sessão de áudio antes de atualizar."}else page=p})}
       }}}
-      Brand();Spacer(Modifier.weight(1f));TextButton(onClick={updates.show()},enabled=idle){Text(if(updateLabel.startsWith("Nova")||updateLabel.startsWith("Atualização pronta"))"↓ •" else "↓",fontSize=20.sp)};TextButton(onClick={page="Projeto"}){Text("⚙",fontSize=20.sp)}
+      Brand();Spacer(Modifier.weight(1f))
+      StudioIconButton("cloud","Salvar / exportar",idle){saveName=projects.firstOrNull{it.id==projectId}?.name?:"Projeto";saveDialog=true}
+      StudioIconButton("download",updateLabel,idle){updates.show()}
+      StudioIconButton("settings","Configurações"){page="Projeto"}
      }
      Row(Modifier.fillMaxWidth().padding(vertical=4.dp).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(8.dp)),horizontalArrangement=Arrangement.spacedBy(3.dp)){pages.forEach{p->
       val activePage=page==p
@@ -411,7 +465,7 @@ class MainActivity:ComponentActivity(){
        val gestureWindow by rememberUpdatedState(window);val gestureVisible by rememberUpdatedState(visible)
        val gestureCursor by rememberUpdatedState(cursor);val gestureSelection by rememberUpdatedState(clipSelected)
        val seekEnabled=!busy&&!recording&&!monitorOnly
-       StudioMetaBar(TimelineMath.clock(cursor),bpm,songKey,zoom,projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",{page="Projeto"},{factor->zoom=TimelineMath.pinchZoom(zoom,factor)})
+       StudioMetaBar(TimelineMath.clock(cursor),bpm,songKey,zoom,projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",{page="Projeto"},{factor->zoom=TimelineMath.pinchZoom(zoom,factor)},idle&&undoHistory.isNotEmpty(),idle&&redoHistory.isNotEmpty(),{editHistory(false);clipSelected=""},{editHistory(true);clipSelected=""})
        Box(Modifier.weight(1f).fillMaxWidth().timelinePinch{factor->zoom=TimelineMath.pinchZoom(zoom,factor)}){
         Column(Modifier.fillMaxSize()){
          Row(Modifier.fillMaxWidth().height(36.dp),verticalAlignment=Alignment.CenterVertically){
@@ -422,10 +476,10 @@ class MainActivity:ComponentActivity(){
         lanes.forEachIndexed{i,l->
          val wave=waveforms[l.file]
          val col=Color(laneColor(l));val fg=StudioTimelineInk.text
-         if(clipSelected==l.id&&l.frames>0){ClipActions(Modifier.fillMaxWidth().padding(start=104.dp),idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,cursor*48)!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{rename=l.id;title=l.name},{clipSelected=""})}
+         if(clipSelected==l.id&&l.frames>0){ClipActions(Modifier.fillMaxWidth(),idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,cursor*48)!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{normalizeClip(l)},{controlLane=l.id;clipControl="Ganho do clipe";editValue=l.clipGainDb},{controlLane=l.id;clipControl="Deslocamento";editValue=l.start/48f},{clipSelected=""})}
          Box(Modifier.fillMaxWidth().height(66.dp)){
          Row(Modifier.fillMaxWidth().fillMaxHeight().background(StudioTimelineInk.background,RoundedCornerShape(8.dp)),verticalAlignment=Alignment.CenterVertically){
-          StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}})
+          StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()})
           val liveLane by rememberUpdatedState(l)
           Canvas(Modifier.weight(1f).fillMaxHeight().padding(start=3.dp,end=2.dp,top=4.dp,bottom=4.dp).pointerInput(l.id,seekEnabled){
            detectTapGestures{p->val cur=liveLane;val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);if(cur.frames>0&&TimelineMath.contains(cur.start,length(cur),at)){selected=cur.id;clipSelected=cur.id;save()}else{clipSelected="";if(seekEnabled)seekTo(at)}}
@@ -458,12 +512,12 @@ class MainActivity:ComponentActivity(){
              drawRoundRect(col.copy(alpha=.55f),Offset(x0,top),androidx.compose.ui.geometry.Size(width,h),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()),style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
              val columns=wave?.let{Waveform.viewport(it,l.trimIn,l.trimOut,x0,width,ceil(size.width).toInt())}
              if(columns!=null){
-              val center=size.height/2;val scale=h*.46f;val last=columns.high.lastIndex
+              val center=size.height/2;val scale=h*.46f;val clipGain=ClipGain.linear(l.clipGainDb);val last=columns.high.lastIndex
               fun px(i:Int)=columns.left+(columns.right-columns.left)*i/last.coerceAtLeast(1)
               val shape=androidx.compose.ui.graphics.Path()
-              shape.moveTo(columns.left,center-columns.high[0]*scale)
-              for(i in 1..last)shape.lineTo(px(i),center-columns.high[i]*scale)
-              for(i in last downTo 0)shape.lineTo(px(i),center-columns.low[i]*scale)
+              shape.moveTo(columns.left,center-(columns.high[0]*clipGain).coerceIn(-1f,1f)*scale)
+              for(i in 1..last)shape.lineTo(px(i),center-(columns.high[i]*clipGain).coerceIn(-1f,1f)*scale)
+              for(i in last downTo 0)shape.lineTo(px(i),center-(columns.low[i]*clipGain).coerceIn(-1f,1f)*scale)
               shape.close();drawPath(shape,col.copy(alpha=.88f))
               drawLine(col.copy(alpha=.35f),Offset(columns.left,center),Offset(columns.right,center),strokeWidth=.65.dp.toPx())
              }
@@ -655,7 +709,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.12 STUDIO LAYOUT · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.13 EDIT CONTROLS · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
@@ -671,20 +725,36 @@ class MainActivity:ComponentActivity(){
      if(!dismissedStatus&&(busy||status.startsWith("Erro")||status.startsWith("Áudio:")))StudioNotice(status,busy){dismissedStatus=true}
      Row(Modifier.fillMaxWidth().padding(vertical=4.dp).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(10.dp)).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(10.dp)),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){
       IconButton(onClick={page="Estúdio";mixOpen=!mixOpen;if(mixOpen)rackDock=false}){Box(Modifier.background(if(mixOpen)MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,RoundedCornerShape(8.dp)).padding(8.dp)){MixerMark()}}
-      TextButton(onClick={seekTo(0)},enabled=!busy&&!recording){Text("|◀")}
-      Button(onClick={if(recording){stopPlayer();status="Finalizando…"}else requestRecord()},enabled=!busy,colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB83A49),contentColor=Color.White)){Text(if(recording)"■" else "● REC")}
-      Button(onClick={if(playing)stopPlayer()else preview()},enabled=!recording&&!monitorOnly&&!busy&&(playing||audio().isNotEmpty())){Text(if(playing)"■" else "▶")}
-      TextButton(onClick={exporter.launch("EFG-mix.wav")},enabled=idle&&audio().isNotEmpty()){Text("WAV")}
+      StudioIconButton("rewind","Voltar ao início",!busy&&!recording&&!monitorOnly){seekTo(0)}
+      Button(onClick={if(!recording)requestRecord()},enabled=!busy&&!recording,contentPadding=PaddingValues(horizontal=12.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB83A49),contentColor=Color.White)){Text("● REC")}
+      StudioIconButton("stop","Parar e voltar ao início",!busy&&(playing||recording||monitorOnly)){stopTransport()}
+      StudioIconButton("play","Reproduzir",idle&&audio().isNotEmpty()){preview()}
+      StudioIconButton("pause","Pausar na posição atual",playing&&!busy){pauseTransport()}
      }
     }
     if(intro){Surface(Modifier.fillMaxSize().clickable{intro=false},color=MaterialTheme.colorScheme.background){Box(contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){WaveMark(Modifier.size(70.dp));Text("EFG Studio",fontSize=32.sp,fontWeight=FontWeight.Bold);Box(Modifier.width(220.dp).height(3.dp).background(MaterialTheme.colorScheme.outline)){Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(MaterialTheme.colorScheme.primary))};Text("RECORD · MIX · MASTER")}}}}
    }
   }
+  if(saveDialog)AlertDialog(onDismissRequest={saveDialog=false},title={Text("Salvar projeto / exportar")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+   OutlinedTextField(saveName,{saveName=it.take(64)},label={Text("Nome do projeto")},singleLine=true)
+   Text("Projeto salvo neste aparelho. Exportação cria um arquivo de áudio separado.",fontSize=12.sp)
+   OutlinedButton(onClick={renameProject(saveName);saveDialog=false;exporter.launch(saveName.trim().replace('/','_')+".wav")},enabled=idle&&audio().isNotEmpty()&&saveName.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Exportar WAV · 48 kHz / 16 bit")}
+  }},confirmButton={TextButton(onClick={renameProject(saveName);saveDialog=false},enabled=idle&&saveName.isNotBlank()){Text("Salvar projeto")}},dismissButton={TextButton(onClick={saveDialog=false}){Text("Cancelar")}})
+  if(clipControl.isNotEmpty()){
+   val lane=lanes.firstOrNull{it.id==controlLane};val isGain=clipControl=="Ganho do clipe"
+   val limit=(Wav.MAX_FRAMES-(lane?.let{length(it)}?:1))/48f
+   AlertDialog(onDismissRequest={clipControl=""},title={Text(clipControl)},text={Column{
+    Text(if(isGain)String.format(java.util.Locale.ROOT,"%.1f dB",editValue) else TimelineMath.clock(editValue.roundToInt()))
+    Slider(editValue.coerceIn(if(isGain)ClipGain.MIN_DB else 0f,if(isGain)ClipGain.MAX_DB else limit.coerceAtLeast(1f)),{editValue=it},valueRange=if(isGain)ClipGain.MIN_DB..ClipGain.MAX_DB else 0f..limit.coerceAtLeast(1f))
+    Row{TextButton(onClick={editValue=if(isGain)0f else (editValue-10f).coerceAtLeast(0f)}){Text(if(isGain)"0 dB" else "−10 ms")};if(!isGain)TextButton(onClick={editValue=(editValue+10f).coerceAtMost(limit)}){Text("+10 ms")}}
+    Text(if(isGain)"Antes dos FX e do mixer. WAV original preservado." else "Move apenas este clipe na timeline.",fontSize=11.sp)
+   }},confirmButton={TextButton(onClick={if(lane!=null&&idle)change(lane.id){if(isGain)it.copy(clipGainDb=ClipGain.safe(editValue))else it.copy(start=(editValue.roundToInt()*48).coerceIn(0,Wav.MAX_FRAMES-length(it)))};clipControl=""},enabled=lane!=null&&idle){Text("Aplicar")}},dismissButton={TextButton(onClick={clipControl=""}){Text("Cancelar")}})
+  }
   if(projectDialog)AlertDialog(onDismissRequest={projectDialog=false},title={Text("Novo projeto")},text={OutlinedTextField(projectTitle,{projectTitle=it},singleLine=true)},confirmButton={TextButton(onClick={if(projectTitle.isNotBlank()){newProject(projectTitle);zoom=1f;page="Estúdio";projectDialog=false}}){Text("Criar")}},dismissButton={TextButton(onClick={projectDialog=false}){Text("Cancelar")}})
   if(calibrationConfirm)AlertDialog(onDismissRequest={calibrationConfirm=false},title={Text("Confirmar loopback físico")},text={Text("Confirme que a saída de linha USB está conectada à entrada de linha compatível, ganho baixo, phantom power e monitoramento direto desligados, sem fones ou alto-falantes. O teste usa um sinal baixo por 4 segundos; não grava no projeto.")},confirmButton={TextButton(onClick={calibrationConfirm=false;startCalibration()}){Text("Iniciar teste")}},dismissButton={TextButton(onClick={calibrationConfirm=false}){Text("Cancelar")}})
   if(addDialog)AlertDialog(onDismissRequest={addDialog=false},title={Text(trackGroup?:"Adicionar pista")},text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())){
    if(trackGroup==null){TrackIdentity.groups.keys.forEach{group->TextButton(onClick={trackGroup=group},modifier=Modifier.fillMaxWidth()){Text(group+"  ›")}}}
-   else{TextButton(onClick={trackGroup=null}){Text("‹ Categorias")};TrackIdentity.groups[trackGroup].orEmpty().forEach{preset->TextButton(onClick={add(preset.name,preset.color,preset.icon);addDialog=false},modifier=Modifier.fillMaxWidth()){Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(12.dp).background(Color(preset.color),RoundedCornerShape(4.dp)));Spacer(Modifier.width(8.dp));Text(preset.name);Spacer(Modifier.weight(1f));Text("+")}}};if(trackGroup=="Beat / Áudio")TextButton(onClick={target=add("Beat",0xFF4FB0D8L).id;addDialog=false;importer.launch(arrayOf("audio/*","application/octet-stream"))}){Text("Importar áudio agora")}}
+   else{TextButton(onClick={trackGroup=null}){Text("‹ Categorias")};TrackIdentity.groups[trackGroup].orEmpty().forEach{preset->TextButton(onClick={add(preset.name,preset.color,preset.icon);addDialog=false},modifier=Modifier.fillMaxWidth()){Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(12.dp).background(Color(preset.color),RoundedCornerShape(4.dp)));Spacer(Modifier.width(8.dp));Text(preset.name);Spacer(Modifier.weight(1f));Text("+")}}};if(trackGroup=="Beat / Áudio")TextButton(onClick={target=add("Beat",0xFF4FB0D8L).id;addDialog=false;importer.launch(arrayOf("audio/*","application/octet-stream"))}){Text("Importar beat")}}
   }},confirmButton={TextButton(onClick={addDialog=false}){Text("Fechar")}})
   if(removeClipId.isNotEmpty())AlertDialog(onDismissRequest={removeClipId=""},title={Text("Remover clipe?")},text={Text("O arquivo WAV original permanece salvo, mas o clipe será removido da sessão.")},confirmButton={TextButton(onClick={lanes.firstOrNull{it.id==removeClipId}?.let{removeClip(it)};clipSelected="";removeClipId=""}){Text("Remover")}},dismissButton={TextButton(onClick={removeClipId=""}){Text("Cancelar")}})
   if(rename.isNotEmpty())AlertDialog(onDismissRequest={rename=""},title={Text("Nome da pista")},text={OutlinedTextField(title,{title=it},singleLine=true)},confirmButton={TextButton(onClick={if(title.isNotBlank())change(rename){it.copy(name=title.take(48))};rename=""}){Text("Salvar")}},dismissButton={TextButton(onClick={rename=""}){Text("Cancelar")}})
