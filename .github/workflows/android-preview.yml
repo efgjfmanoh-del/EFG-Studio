@@ -24,6 +24,7 @@ jobs:
           gradle-version: '8.9'
       - name: Verify and provision Android SDK
         run: bash automation/prepare-android-sdk.sh
+      - run: bash automation/prepare-native-sdk.sh
       - run: python3 automation/test_updater_contract.py
       - run: gradle :app:testDebugUnitTest --no-daemon
       - uses: actions/upload-artifact@v4
@@ -45,19 +46,21 @@ jobs:
           gradle-version: '8.9'
       - name: Verify and provision Android SDK
         run: bash automation/prepare-android-sdk.sh
+      - run: bash automation/prepare-native-sdk.sh
       - run: gradle :app:assembleDebug :app:lintDebug --no-daemon
       - name: Enforce offline except updater policy
         run: python3 automation/offline_guard.py app/build/outputs/apk/debug/app-debug.apk
       - name: Verify APK and checkpoint
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/EFG-Studio-0.5.15-dev.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/EFG-Studio-0.5.15-dev.apk > dist/signature.txt
+          cp app/build/outputs/apk/debug/app-debug.apk dist/EFG-Studio-0.5.16-dev.apk
+          unzip -l dist/EFG-Studio-0.5.16-dev.apk | grep "lib/arm64-v8a/libefgstudiooboe.so"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/EFG-Studio-0.5.16-dev.apk > dist/signature.txt
           echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT" > dist/provenance.txt
-          (cd dist && sha256sum EFG-Studio-0.5.15-dev.apk > SHA256SUMS)
+          (cd dist && sha256sum EFG-Studio-0.5.16-dev.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: EFG-Studio-0.5.15-dev
+          name: EFG-Studio-0.5.16-dev
           path: dist/
           if-no-files-found: error
           retention-days: 30
@@ -81,6 +84,7 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: bash automation/prepare-android-sdk.sh
+      - run: bash automation/prepare-native-sdk.sh
       - name: Build unsigned release without signing secrets
         run: gradle :app:assembleRelease :app:lintRelease --no-daemon
       - name: Sign verified release candidate
@@ -100,8 +104,10 @@ jobs:
           echo "::add-mask::$KEY_PASSWORD"
           tools="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p signed
-          "$tools/zipalign" -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" sign --ks "$RUNNER_TEMP/studio.p12" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out signed/EFG-Studio.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/zipalign" -c -P 16 4 signed/EFG-Studio.apk
+          unzip -l signed/EFG-Studio.apk | grep "lib/arm64-v8a/libefgstudiooboe.so"
           "$tools/apksigner" verify --verbose --print-certs signed/EFG-Studio.apk | tee signed/signature.txt
           grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" signed/signature.txt
           grep -Fx "Number of signers: 1" signed/signature.txt
