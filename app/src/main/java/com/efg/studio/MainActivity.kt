@@ -217,6 +217,18 @@ class MainActivity:ComponentActivity(){
    runOnUiThread{if(!closed){busy=false;if(projectId==activeProject&&lanes.any{it==lane}){beatAnalysis=result.getOrNull();status=result.exceptionOrNull()?.let{"Erro: "+it.message}?:"Análise musical concluída. Confira as sugestões."}}}
   }
  }
+ private fun denoiseClip(l:Lane,strength:Float){
+  if(!idle||length(l)<ClipDenoise.PROFILE)return
+  val activeProject=projectId;val filename="denoise-"+UUID.randomUUID()+".wav";val dest=File(filesDir,filename)
+  busy=true;status="Reduzindo ruído do clipe…"
+  thread{
+   val result=runCatching{ClipDenoise.render(path(l),dest,l.trimIn,strength)}
+   runOnUiThread{if(!closed){busy=false
+    if(result.isSuccess&&projectId==activeProject&&lanes.any{it==l}){change(l.id){it.copy(file=filename)};status="Redução aplicada em cópia. Undo restaura o original."}
+    else{dest.delete();status="Erro: "+(result.exceptionOrNull()?.message?:"Sessão alterada.")}
+   }else dest.delete()}
+  }
+ }
  private fun normalizeClip(l:Lane){
   if(!idle||l.frames<=0)return
   val activeProject=projectId;busy=true;status="Analisando pico do clipe…"
@@ -452,6 +464,8 @@ class MainActivity:ComponentActivity(){
   var saveName by remember{mutableStateOf("")}
   var clipControl by remember{mutableStateOf("")}
   var fadeLane by remember{mutableStateOf("")}
+  var noiseLane by remember{mutableStateOf("")}
+  var noiseStrength by remember{mutableFloatStateOf(.65f)}
   var fadeInMs by remember{mutableFloatStateOf(0f)}
   var fadeOutMs by remember{mutableFloatStateOf(0f)}
   var controlLane by remember{mutableStateOf("")}
@@ -537,7 +551,7 @@ class MainActivity:ComponentActivity(){
         lanes.forEachIndexed{i,l->
          val wave=waveforms[l.file]
          val col=Color(laneColor(l));val fg=StudioTimelineInk.text
-         if(clipSelected==l.id&&l.frames>0){ClipActions(Modifier.fillMaxWidth(),idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,cursor*48)!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{normalizeClip(l)},{controlLane=l.id;clipControl="Ganho do clipe";editValue=l.clipGainDb},{controlLane=l.id;clipControl="Deslocamento";editValue=l.start/48f},{fadeLane=l.id;fadeInMs=l.envelope.inFrames/48f;fadeOutMs=l.envelope.outFrames/48f},{clipSelected=""})}
+         if(clipSelected==l.id&&l.frames>0){ClipActions(Modifier.fillMaxWidth(),idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,cursor*48)!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{normalizeClip(l)},{controlLane=l.id;clipControl="Ganho do clipe";editValue=l.clipGainDb},{controlLane=l.id;clipControl="Deslocamento";editValue=l.start/48f},{fadeLane=l.id;fadeInMs=l.envelope.inFrames/48f;fadeOutMs=l.envelope.outFrames/48f},{noiseLane=l.id;noiseStrength=.65f},{clipSelected=""})}
          Box(Modifier.fillMaxWidth().height(66.dp)){
          Row(Modifier.fillMaxWidth().fillMaxHeight().background(StudioTimelineInk.background,RoundedCornerShape(8.dp)),verticalAlignment=Alignment.CenterVertically){
           StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()})
@@ -812,6 +826,15 @@ class MainActivity:ComponentActivity(){
    Text("Projeto salvo neste aparelho. Exportação cria um arquivo de áudio separado.",fontSize=12.sp)
    OutlinedButton(onClick={renameProject(saveName);saveDialog=false;exporter.launch(saveName.trim().replace('/','_')+".wav")},enabled=idle&&audio().isNotEmpty()&&saveName.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Exportar WAV · 48 kHz / 16 bit")}
   }},confirmButton={TextButton(onClick={renameProject(saveName);saveProgress();saveDialog=false;leaveStudio()},enabled=idle&&saveName.isNotBlank()){Text("Salvar e sair")}},dismissButton={TextButton(onClick={saveDialog=false}){Text("Cancelar")}})
+  if(noiseLane.isNotEmpty()){
+   val lane=lanes.firstOrNull{it.id==noiseLane}
+   AlertDialog(onDismissRequest={noiseLane=""},title={Text("Redução de ruído")},text={Column{
+    Text("Os primeiros 250 ms visíveis precisam conter somente ruído ambiente, sem voz ou música. Confirme pelo ouvido antes de aplicar.")
+    Text("Intensidade: "+(noiseStrength*100).roundToInt()+"%")
+    Slider(noiseStrength,{noiseStrength=it},valueRange=0f..1f)
+    Text("Filtro espectral offline. Mantém duração e WAV original; Undo restaura.",fontSize=11.sp)
+   }},confirmButton={TextButton(onClick={lane?.let{denoiseClip(it,noiseStrength)};noiseLane=""},enabled=idle&&lane!=null&&length(lane)>=ClipDenoise.PROFILE){Text("Confirmar e aplicar")}},dismissButton={TextButton(onClick={noiseLane=""}){Text("Cancelar")}})
+  }
   if(fadeLane.isNotEmpty()){
    val lane=lanes.firstOrNull{it.id==fadeLane}
    val maxMs=((lane?.let{length(it)}?:1)/48f).coerceIn(1f,10000f)

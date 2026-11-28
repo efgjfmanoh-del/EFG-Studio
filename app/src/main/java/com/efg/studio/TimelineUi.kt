@@ -92,7 +92,7 @@ import androidx.compose.ui.unit.sp
   }
  }
 }
-@Composable fun ClipActions(modifier:Modifier=Modifier,canEdit:Boolean,canCut:Boolean,canCopy:Boolean,onCut:()->Unit,onCopy:()->Unit,onRemove:()->Unit,onNormalize:()->Unit,onGain:()->Unit,onMove:()->Unit,onFade:()->Unit,onClose:()->Unit){
+@Composable fun ClipActions(modifier:Modifier=Modifier,canEdit:Boolean,canCut:Boolean,canCopy:Boolean,onCut:()->Unit,onCopy:()->Unit,onRemove:()->Unit,onNormalize:()->Unit,onGain:()->Unit,onMove:()->Unit,onFade:()->Unit,onNoise:()->Unit,onClose:()->Unit){
  val c=MaterialTheme.colorScheme
  Row(modifier.background(c.surface,RoundedCornerShape(10.dp)).border(1.dp,c.outline,RoundedCornerShape(10.dp)).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(1.dp)){
   StudioIconButton("cut","Cortar na agulha",canCut,onCut)
@@ -102,6 +102,7 @@ import androidx.compose.ui.unit.sp
   StudioIconButton("gain","Ganho do clipe",canEdit,onGain)
   StudioIconButton("move","Deslocamento",canEdit,onMove)
   StudioIconButton("fade","Fade In / Out",canEdit,onFade)
+  StudioIconButton("normalize","Redução de ruído",canEdit,onNoise)
   StudioIconButton("close","Fechar edição",true,onClose)
  }
 }
