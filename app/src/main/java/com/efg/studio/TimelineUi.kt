@@ -140,7 +140,20 @@ object StudioTimelineInk {
   }
  }
 }
-@Composable fun StudioMetaBar(clock:String,bpm:Int,key:String,zoom:Float,project:String,onMusic:()->Unit,onZoom:(Float)->Unit,canUndo:Boolean,canRedo:Boolean,onUndo:()->Unit,onRedo:()->Unit){
+/** Compact shortcuts use the project's shared state, not a second preference store. */
+@Composable private fun RhythmShortcut(label:String,description:String,active:Boolean,enabled:Boolean,buttonRole:Role,onClick:()->Unit){
+ val c=MaterialTheme.colorScheme
+ val shape=RoundedCornerShape(8.dp)
+ val ink=if(!enabled)c.onSurfaceVariant.copy(alpha=.55f)else if(active)c.primary else c.onSurfaceVariant
+ Box(Modifier.heightIn(min=44.dp).widthIn(min=44.dp).clickable(enabled=enabled,role=buttonRole,onClick=onClick).semantics{
+  contentDescription=description
+  stateDescription=if(active)"Ativo" else "Desligado"
+ }.padding(vertical=4.dp).background(if(active)c.primaryContainer else c.surface,shape).border(1.dp,if(active)c.primary else c.outline,shape).padding(horizontal=6.dp,vertical=7.dp),contentAlignment=Alignment.Center){
+  Text(label,fontSize=10.sp,maxLines=1,color=ink,fontWeight=if(active)FontWeight.SemiBold else FontWeight.Normal)
+ }
+}
+
+@Composable fun StudioMetaBar(clock:String,bpm:Int,key:String,zoom:Float,project:String,onMusic:()->Unit,onZoom:(Float)->Unit,canUndo:Boolean,canRedo:Boolean,onUndo:()->Unit,onRedo:()->Unit,rhythmEnabled:Boolean,metronome:Boolean,snapMode:MusicalGrid.Snap,musicalRuler:Boolean,onMetronome:()->Unit,onSnap:(MusicalGrid.Snap)->Unit,onRuler:()->Unit){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(12.dp)
  Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){
@@ -158,8 +171,21 @@ object StudioTimelineInk {
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
    StudioIconButton("undo","Desfazer edição",canUndo,onUndo)
    StudioIconButton("redo","Refazer edição",canRedo,onRedo)
-   Spacer(Modifier.weight(1f))
-   Text(project,fontSize=10.sp,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
+   Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
+    RhythmShortcut(if(metronome)"Metr. ON" else "Metr. OFF","Metrônomo",metronome,rhythmEnabled,Role.Switch,onMetronome)
+    var snapOpen by remember{mutableStateOf(false)}
+    LaunchedEffect(rhythmEnabled){if(!rhythmEnabled)snapOpen=false}
+    Box{
+     RhythmShortcut("Snap "+snapMode.label+" ▾","Snap de edição: "+snapMode.label,snapMode!=MusicalGrid.Snap.OFF,rhythmEnabled,Role.Button){snapOpen=true}
+     DropdownMenu(snapOpen&&rhythmEnabled,{snapOpen=false}){
+      MusicalGrid.Snap.entries.forEach{mode->
+       DropdownMenuItem(text={Text(if(mode==snapMode)"✓ "+mode.label else mode.label)},onClick={snapOpen=false;if(rhythmEnabled)onSnap(mode)},enabled=rhythmEnabled)
+      }
+     }
+    }
+    RhythmShortcut("4/4","Régua por compassos",musicalRuler,rhythmEnabled,Role.Switch,onRuler)
+    Text(project,fontSize=10.sp,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.widthIn(max=90.dp))
+   }
   }
  }
 }
