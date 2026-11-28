@@ -207,6 +207,16 @@ class MainActivity:ComponentActivity(){
   if(lanes.none{it.id==selected})selected=lanes.firstOrNull()?.id.orEmpty()
   editBaseline=restored;save();status=if(redo)"Edição refeita." else "Edição desfeita."
  }
+ private var beatAnalysis by mutableStateOf<BeatIntelligence.Result?>(null)
+ private fun analyzeBeat(){
+  if(!idle)return
+  val lane=lanes.firstOrNull{it.id==selected&&it.frames>0}?:run{status="Erro: selecione a pista instrumental com áudio.";return}
+  val activeProject=projectId;busy=true;beatAnalysis=null;status="Analisando ritmo e tonalidade…"
+  thread{
+   val result=runCatching{BeatIntelligence.analyze(path(lane),lane.trimIn,lane.trimOut)}
+   runOnUiThread{if(!closed){busy=false;if(projectId==activeProject&&lanes.any{it==lane}){beatAnalysis=result.getOrNull();status=result.exceptionOrNull()?.let{"Erro: "+it.message}?:"Análise musical concluída. Confira as sugestões."}}}
+  }
+ }
  private fun normalizeClip(l:Lane){
   if(!idle||l.frames<=0)return
   val activeProject=projectId;busy=true;status="Analisando pico do clipe…"
@@ -248,6 +258,7 @@ class MainActivity:ComponentActivity(){
   else{lanes.add(Lane(UUID.randomUUID().toString(),"Instrumental"));lanes.add(Lane(UUID.randomUUID().toString(),"Voz principal"))}
   selected=prefs.getString(projectKey("selected"),null)?.takeIf{v->lanes.any{it.id==v}} ?: lanes.firstOrNull()?.id.orEmpty()
   cursor=prefs.getInt(projectKey("cursor"),0).coerceIn(0,599999)
+  beatAnalysis=null
   resetHistory()
  }
  private fun change(id:String,persist:Boolean=true,f:(Lane)->Lane){val i=lanes.indexOfFirst{it.id==id};if(i>=0){lanes[i]=f(lanes[i]);if(persist)save()}}
@@ -679,6 +690,12 @@ class MainActivity:ComponentActivity(){
          OutlinedTextField(name,{name=it.take(64)},label={Text("Nome do projeto")},singleLine=true,modifier=Modifier.fillMaxWidth())
          TextButton(onClick={renameProject(name)},enabled=name.isNotBlank()){Text("Salvar nome")}
          OutlinedTextField(tempo,{v->tempo=v.filter{it.isDigit()}.take(3);tempo.toIntOrNull()?.takeIf{it in 20..300}?.let{bpm=it;saveProjectInfo()}},label={Text("BPM (20–300)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+         OutlinedButton(onClick={analyzeBeat()},enabled=idle&&lanes.any{it.id==selected&&it.frames>0}){Text("Analisar pista selecionada")}
+         beatAnalysis?.let{result->
+          Text("Estimativa BPM: "+(result.bpm?.toString()?:"inconclusiva")+" · Tom: "+(result.key?:"inconclusivo"),fontWeight=FontWeight.Bold,fontSize=12.sp)
+          Text("Pontuação ritmo: "+String.format(java.util.Locale.ROOT,"%.2f",result.tempoScore)+" · margem tonal: "+String.format(java.util.Locale.ROOT,"%.2f",result.keyScore)+". BPM pode estar em metade/dobro; confirme pelo ouvido.",fontSize=11.sp)
+          Row{TextButton(onClick={result.bpm?.let{bpm=it;tempo=it.toString();saveProjectInfo()}},enabled=idle&&result.bpm!=null){Text("Aplicar BPM")};TextButton(onClick={result.key?.let{songKey=it;saveProjectInfo()}},enabled=idle&&result.key!=null){Text("Aplicar tom")}}
+         }
          Text("BPM e tonalidade: metadados; não mudam o tempo ou afinação do áudio.",fontSize=11.sp)
          ProjectChoice("Tonalidade",songKey,listOf("Não definida" to "Não definida")+listOf("C","C♯","D","E♭","E","F","F♯","G","A♭","A","B♭","B").flatMap{k->listOf("$k maior" to "$k maior","$k menor" to "$k menor")},true){songKey=it;saveProjectInfo()}
         }
