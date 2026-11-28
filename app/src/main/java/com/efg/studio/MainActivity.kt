@@ -234,6 +234,7 @@ class MainActivity:ComponentActivity(){
  private var monitorOnly by mutableStateOf(false)
  private var monitorDry by mutableStateOf(false)
  private var monitorLane by mutableStateOf("")
+ private var peakFrame by mutableStateOf(PeakMeter.Frame())
  private var inputLevel by mutableFloatStateOf(0f)
  private var outputLevel by mutableFloatStateOf(0f)
  private var dropouts by mutableIntStateOf(0)
@@ -425,7 +426,7 @@ class MainActivity:ComponentActivity(){
   // A new project has no implicit tracks; stored sessions are restored unchanged.
   selected=prefs.getString(projectKey("selected"),null)?.takeIf{v->lanes.any{it.id==v}} ?: lanes.firstOrNull()?.id.orEmpty()
   cursor=prefs.getInt(projectKey("cursor"),0).coerceIn(0,599999)
-  beatAnalysis=null;masterMeter=null;vocalPitch=null;vocalPitchLane="";alignment=null
+  beatAnalysis=null;masterMeter=null;vocalPitch=null;vocalPitchLane="";alignment=null;peakFrame=PeakMeter.Frame()
   resetHistory()
  }
  private fun change(id:String,persist:Boolean=true,f:(Lane)->Lane){val i=lanes.indexOfFirst{it.id==id};if(i>=0){
@@ -476,7 +477,7 @@ class MainActivity:ComponentActivity(){
   if(listenOnly)monitor=true
   monitorLane=micId.orEmpty()
   val initial=liveSnapshot()
-  monitorOnly=listenOnly;recording=micId!=null&&!listenOnly;playing=micId==null;inputLevel=0f;outputLevel=0f;dropouts=0
+  monitorOnly=listenOnly;recording=micId!=null&&!listenOnly;playing=micId==null;inputLevel=0f;outputLevel=0f;dropouts=0;peakFrame=PeakMeter.Frame()
   status=if(listenOnly)"Teste de monitoramento · sem gravar" else if(recording)"Gravando take original · FX ao vivo" else "Reprodução em tempo real"
   val session=LiveSession(clips,at*48,micId,file,initial,routing.first,routing.second,bufferFrames,captureMode,supportsRaw(),backend=audioBackend,clickBpm=if(metronome&&!listenOnly)bpm else 0,clickExactBpm=exactBpm,clickMeter=projectMeter,clickOffset=firstBarOffset){result->
    runOnUiThread{
@@ -485,6 +486,7 @@ class MainActivity:ComponentActivity(){
     libraryPreviewCursor=null
     rewindAfterStop=false
     captureStats=result.quality;actualCapture=result.source;dropouts=result.xruns
+    live?.peakFrame?.let{peakFrame=it}
     live=null;playing=false;recording=false;monitorOnly=false;monitorLane="";monitoring=false;inputLevel=0f;outputLevel=0f
     if(!listenOnly&&micId!=null&&result.frames>0&&projectId==activeProject)change(micId){it.copy(file=filename,frames=result.frames,start=TakeTiming.correctedStart(at*48,result.frames,offset))}
     val pending=recordAfterStop;recordAfterStop=null
@@ -730,7 +732,7 @@ class MainActivity:ComponentActivity(){
   var reveal by remember{mutableStateOf(false)}
   val progress by animateFloatAsState(if(reveal)1f else 0f,tween(1400),label="intro")
   LaunchedEffect(Unit){if(intro){delay(200);reveal=true;delay(2400);intro=false}}
-  LaunchedEffect(playing,recording,monitorOnly){while(playing||recording||monitorOnly){live?.let{if(!monitorOnly)cursor=it.positionMs;inputLevel=it.inputPeak;outputLevel=it.outputPeak;monitoring=it.monitorActive;dropouts=it.underruns;actualIn=it.actualInput;actualOut=it.actualOutput;actualBuffer=it.actualBuffer;actualCapture=it.actualCapture;captureStats=it.quality};delay(60)}}
+  LaunchedEffect(playing,recording,monitorOnly){while(playing||recording||monitorOnly){live?.let{if(!monitorOnly)cursor=it.positionMs;inputLevel=it.inputPeak;outputLevel=it.outputPeak;peakFrame=it.peakFrame;monitoring=it.monitorActive;dropouts=it.underruns;actualIn=it.actualInput;actualOut=it.actualOutput;actualBuffer=it.actualBuffer;actualCapture=it.actualCapture;captureStats=it.quality};delay(60)}}
   LaunchedEffect(page,fx,meterSlot,playing,recording,monitorOnly){
    spectrum=null;inputSpectrum=null;preLevel=null;postLevel=null;reductions=emptyMap()
    val session=live
@@ -778,7 +780,9 @@ class MainActivity:ComponentActivity(){
        val gestureCursor by rememberUpdatedState(cursor);val gestureSelection by rememberUpdatedState(clipSelected)
        val seekEnabled=!busy&&!recording&&!monitorOnly
        StudioMetaBar(TimelineMath.clock(cursor),bpm,songKey,zoom,projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",{page="Projeto"},{factor->zoom=TimelineMath.pinchZoom(zoom,factor)},idle&&undoHistory.isNotEmpty(),idle&&redoHistory.isNotEmpty(),{editHistory(false);clipSelected=""},{editHistory(true);clipSelected=""},rhythmEnabled=idle,metronome=metronome,snapMode=snapMode,musicalRuler=musicalRuler,onMetronome={if(idle){metronome=!metronome;saveProjectInfo()}},onSnap={mode->if(idle){snapMode=mode;saveProjectInfo()}},onRuler={if(idle){musicalRuler=!musicalRuler;saveProjectInfo()}},meter=projectMeter)
-       val panelWidth=StudioLayoutPolicy.trackPanelWidth(rackDock||(mixOpen&&active!=null)).dp
+       val headerWidth=StudioLayoutPolicy.trackPanelWidth(rackDock||(mixOpen&&active!=null)).dp
+       val panelWidth=headerWidth+StudioLayoutPolicy.METER_WIDTH.dp
+       val metersLive=playing||recording||monitorOnly
        val playlistLeft=MaterialTheme.colorScheme.background
        Box(Modifier.weight(1f).fillMaxWidth().background(playlistLeft).drawBehind{
         val x=TimelineMath.surfaceAnchorX(size.width,panelWidth.toPx(),anchor)
@@ -803,7 +807,8 @@ class MainActivity:ComponentActivity(){
          if(clipSelected==l.id&&l.frames>0&&l.frozen==null){ClipActions(Modifier.fillMaxWidth(),l.name,col,idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,snapFrame(cursor*48))!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{normalizeClip(l)},{controlLane=l.id;clipControl="Ganho do clipe";editValue=l.clipGainDb},{controlLane=l.id;clipControl="Deslocamento";editValue=l.start/48f},{fadeLane=l.id;fadeInMs=l.envelope.inFrames/48f;fadeOutMs=l.envelope.outFrames/48f},{noiseLane=l.id;noiseStrength=.65f},{clipSelected=""})}
          Box(Modifier.fillMaxWidth().height(StudioLayoutPolicy.trackHeight(androidx.compose.ui.platform.LocalDensity.current.fontScale).dp)){
          Row(Modifier.fillMaxWidth().fillMaxHeight(),verticalAlignment=Alignment.CenterVertically){
-          StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()},{fx=l.id;fxFrom="Estúdio";page="FX"},{selected=l.id;clipSelected=l.id;save()},l.frames>0,panelWidth=panelWidth)
+          StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()},{fx=l.id;fxFrom="Estúdio";page="FX"},{selected=l.id;clipSelected=l.id;save()},l.frames>0,panelWidth=headerWidth)
+          TrackPeakStrip(peakFrame.tracks[l.id],metersLive,Modifier.width(StudioLayoutPolicy.METER_WIDTH.dp).fillMaxHeight(),floatStage=true)
           val liveLane by rememberUpdatedState(l)
           Canvas(Modifier.weight(1f).fillMaxHeight().clipToBounds().pointerInput(l.id,seekEnabled,panelWidth){
            if(!seekEnabled)return@pointerInput
@@ -873,13 +878,13 @@ class MainActivity:ComponentActivity(){
         TextButton(onClick={page="Mix"},contentPadding=PaddingValues(horizontal=4.dp)){Text("Expandir",fontSize=11.sp)}
        }
        if(rackDock){
-        MixRackPanel(rack,rackSelected,{rackSelected=it},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1.2f).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(14.dp)).padding(4.dp),{updateRack(it)},{i->fx=MixRack.id(i);fxFrom="Estúdio";page="FX"},compact=true)
+        MixRackPanel(rack,rackSelected,{rackSelected=it},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1.2f).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(14.dp)).padding(4.dp),{updateRack(it)},{i->fx=MixRack.id(i);fxFrom="Estúdio";page="FX"},compact=true,masterPeak=peakFrame.master,metersLive=playing||recording||monitorOnly)
        }
 
       }
       "Projetos"->{ProjectLibraryPanel(projects.toList(),projectId,idle,playing,cursor,{projectTitle="";projectDialog=true},{id->switchProject(id);zoom=1f;page="Estúdio"},{id->listenProject(id)},{pauseTransport()},{organizeEntry=it},{id->projects.firstOrNull{it.id==id}?.let{updateLibraryEntry(it.copy(favorite=!it.favorite))}},Modifier.weight(1f))}
       "Mix"->{
-       MixRackPanel(rack,rackSelected,{rackSelected=it},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1f),{updateRack(it)},{i->fx=MixRack.id(i);fxFrom="Mix";page="FX"})
+       MixRackPanel(rack,rackSelected,{rackSelected=it},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1f),{updateRack(it)},{i->fx=MixRack.id(i);fxFrom="Mix";page="FX"},masterPeak=peakFrame.master,metersLive=playing||recording||monitorOnly)
       }
       "FX"->{
        val busIndex=MixRack.index(fx);val limit=if(busIndex!=null)MixRack.SLOTS else 12
@@ -1063,12 +1068,12 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.27 PLAYLIST VIEWPORT · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.28 PEAK METERS · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      if(page!="Projetos"){
       if(!dismissedStatus&&(busy||status.startsWith("Erro")||status.startsWith("Áudio:")))StudioNotice(status,busy){dismissedStatus=true}
-      StudioMonitorDock(monitorOnly||recording&&monitor,monitoring,monitorDry,!busy&&!playing,!busy,playing||recording||monitorOnly,recording||monitorOnly,outputLevel,inputLevel,dropouts,{toggleMonitor()},{dry->monitorDry=dry;live?.snapshot=liveSnapshot()})
+      StudioMonitorDock(monitorOnly||recording&&monitor,monitoring,monitorDry,!busy&&!playing,!busy,playing||recording||monitorOnly,recording||monitorOnly,outputLevel,inputLevel,dropouts,{toggleMonitor()},{dry->monitorDry=dry;live?.snapshot=liveSnapshot()},peaks=peakFrame)
       StudioTransportDock(page=="Estúdio"&&rackDock,!busy&&!recording&&!monitorOnly,!busy&&!recording,!busy&&(playing||recording||monitorOnly),idle&&audio().isNotEmpty(),playing&&!busy,recording,
        {if(page=="Estúdio"){rackDock=!rackDock}else{page="Estúdio";rackDock=true};if(rackDock){mixOpen=false;rackSelected=active?.let{rack.assigned(it.id)}?:0}},
        {seekTo(0)},{requestRecord()},{stopTransport()},{preview()},{pauseTransport()})

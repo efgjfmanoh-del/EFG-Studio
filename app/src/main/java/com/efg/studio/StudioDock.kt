@@ -60,7 +60,7 @@ private fun Modifier.clipDock(shape:RoundedCornerShape,fill:Color,border:Color,e
   DockKey("pause","Pause",canPause,false,Modifier.weight(1f),onPause)
  }
 }
-@Composable fun StudioMonitorDock(requested:Boolean,active:Boolean,dry:Boolean,canToggle:Boolean,canMode:Boolean,showMeters:Boolean,showInput:Boolean,outputLevel:Float,inputLevel:Float,xruns:Int,onToggle:()->Unit,onDry:(Boolean)->Unit){
+@Composable fun StudioMonitorDock(requested:Boolean,active:Boolean,dry:Boolean,canToggle:Boolean,canMode:Boolean,showMeters:Boolean,showInput:Boolean,outputLevel:Float,inputLevel:Float,xruns:Int,onToggle:()->Unit,onDry:(Boolean)->Unit,peaks:PeakMeter.Frame=PeakMeter.Frame()){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(12.dp)
  var modeOpen by remember{mutableStateOf(false)}
@@ -83,12 +83,11 @@ private fun Modifier.clipDock(shape:RoundedCornerShape,fill:Color,border:Color,e
    }
    Column(horizontalAlignment=Alignment.End){Text("48 kHz",fontSize=10.sp,color=c.onSurfaceVariant);Text("16 bit",fontSize=9.sp,color=c.onSurfaceVariant)}
   }
-  if(showMeters){
-   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
-    Text("OUT",fontSize=9.sp,color=c.onSurfaceVariant);LinearProgressIndicator(progress={outputLevel.coerceIn(0f,1f)},modifier=Modifier.weight(1f).height(4.dp))
-    if(showInput){Text("IN",fontSize=9.sp,color=c.onSurfaceVariant);LinearProgressIndicator(progress={inputLevel.coerceIn(0f,1f)},modifier=Modifier.weight(1f).height(4.dp),color=Color(0xFFE15C68))}
-    Text(if(xruns<0)"XRuns —" else "XRuns "+xruns,fontSize=9.sp,color=if(xruns>0)c.error else c.onSurfaceVariant)
-   }
+  Row(Modifier.fillMaxWidth().height(34.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+   HorizontalPeakReadout("MIC IN",peaks.input,showMeters&&showInput,Modifier.weight(1f),false)
+   HorizontalPeakReadout("MASTER",peaks.master,showMeters,Modifier.weight(1f),false)
+   Column(horizontalAlignment=Alignment.End){Text(if(xruns<0)"XRuns —" else "XRuns "+xruns,fontSize=9.sp,color=if(xruns>0)c.error else c.onSurfaceVariant)
+    if(peaks.output?.alarm==true)Text("OUT CLIP",fontSize=9.sp,color=c.error)else Text("dBFS",fontSize=9.sp,color=c.onSurfaceVariant)}
   }
  }
 }

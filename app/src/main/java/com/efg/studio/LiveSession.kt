@@ -17,6 +17,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var analysisSlot=""
  @Volatile var analysisFrame:AnalysisFrame?=null;private set
  @Volatile var rackMeters:List<MixRack.Meter> = emptyList();private set
+ @Volatile var peakFrame=PeakMeter.Frame();private set
  @Volatile var actualBuffer:AudioBufferConfig.Actual?=null;private set
  @Volatile var actualCapture:CaptureQuality.Mode?=null;private set
  @Volatile var quality=CaptureQuality.Stats();private set
@@ -96,6 +97,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val oboe=native
    val click=if(clickBpm in 20..300&&sessionLimit==null)MusicalGrid.Click(clickBpm,clickExactBpm,clickMeter,clickOffset)else null
    var dsp=LiveDsp.Mixer(ids,block)
+   val micPeaks=PeakMeter.Accumulator(rawInput=true)
    val left=Array(ids.size){FloatArray(block)};val right=Array(ids.size){FloatArray(block)}
    val raw=ByteArray(block*4);val rawMic=ByteArray(block*2);val mic=ShortArray(block);val mixed=ShortArray(block*2)
    val tap=FloatArray(FxAnalysis.N);val preL=FloatArray(tap.size);val preR=FloatArray(tap.size);val postL=FloatArray(tap.size);val postR=FloatArray(tap.size);var tapOffset=0;var tapLane="";var tapSlot=""
@@ -108,10 +110,10 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    }
    headBase=head()
    reportBuffer(null)
-   var routeChecks=0;var inputChecks=0;var meterTick=0;var hadSafeMonitor=false;var readTimeouts=0
+   var routeChecks=0;var inputChecks=0;var meterTick=0;var peakFrames=0;var hadSafeMonitor=false;var readTimeouts=0
    while(!stopping){
     val seek=seekRequest.getAndSet(-1)
-    if(seek>=0&&micId==null){if(oboe!=null)oboe.seek()else{track!!.pause();track.flush()};position=seek.coerceIn(0,(end-1).coerceAtLeast(0));origin=position;positionMs=position/48;dsp=LiveDsp.Mixer(ids,block);tapOffset=0;analysisFrame=null;writtenFrames=0;headBase=head();track?.play()}
+    if(seek>=0&&micId==null){if(oboe!=null)oboe.seek()else{track!!.pause();track.flush()};position=seek.coerceIn(0,(end-1).coerceAtLeast(0));origin=position;positionMs=position/48;dsp=LiveDsp.Mixer(ids,block);peakFrames=0;peakFrame=PeakMeter.Frame();tapOffset=0;analysisFrame=null;writtenFrames=0;headBase=head();track?.play()}
     if(position>=end)break
     var n=min(block,end-position)
     val rec=input
@@ -124,6 +126,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      var peak=0
      for(j in 0 until n){val v=mic[j].toInt();rawMic[j*2]=v.toByte();rawMic[j*2+1]=(v shr 8).toByte();peak=max(peak,abs(v))}
      if(preferredIn!=null&&routed==null){inputChecks++;check(inputChecks<40){"Entrada não confirmada"};continue}
+     for(j in 0 until n){val v=mic[j].toFloat();micPeaks.add(v,v)}
      diagnostic.capture(mic,n)
      if(dry!=null){dry.write(rawMic,0,n*2);captured+=n};inputPeak=peak/32768f
     }
@@ -150,6 +153,8 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     dsp.requestedSlot=requestedSlot
     dsp.requestedTap=analysisLane
     outputPeak=dsp.render(left,right,n,state,micIndex,monitorActive,mixed)
+    peakFrames+=n
+    if(peakFrames>=3072){peakFrame=dsp.peakFrame(if(micIndex>=0)micPeaks.read()else null);peakFrames=0}
     if(++meterTick>=max(1,3072/block)){rackMeters=dsp.rackMeters();meterTick=0}
     val requested=analysisLane
     if(requested!=tapLane||requestedSlot!=tapSlot){tapLane=requested;tapSlot=requestedSlot;tapOffset=0;analysisFrame=null}
@@ -170,6 +175,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     if(track!=null)underruns=track.underrunCount
     if(meterTick==0){quality=diagnostic.snapshot();val consumed=if(oboe!=null)(head()-headBase).coerceAtLeast(0)else (head()-headBase) and 0xffffffffL;reportBuffer(writtenFrames-consumed)}
    }
+   if(peakFrames>0)peakFrame=dsp.peakFrame(if(micIndex>=0)micPeaks.read()else null)
    // Let queued playback finish on natural completion, not on user stop.
    if(!stopping&&micId==null){val remaining=writtenFrames-(if(oboe!=null)(head()-headBase).coerceAtLeast(0)else (head()-headBase) and 0xffffffffL)
     if(remaining>0)Thread.sleep(min(150L,remaining*1000/48000))}

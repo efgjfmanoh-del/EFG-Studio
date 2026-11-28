@@ -49,7 +49,7 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
   }
  }
 }
-@Composable fun MixRackPanel(state:MixRack.State,selected:Int,select:(Int)->Unit,meters:List<MixRack.Meter>,lanes:List<Pair<String,String>>,enabled:Boolean,modifier:Modifier=Modifier,change:(MixRack.State)->Unit,fx:(Int)->Unit,compact:Boolean=false){
+@Composable fun MixRackPanel(state:MixRack.State,selected:Int,select:(Int)->Unit,meters:List<MixRack.Meter>,lanes:List<Pair<String,String>>,enabled:Boolean,modifier:Modifier=Modifier,change:(MixRack.State)->Unit,fx:(Int)->Unit,compact:Boolean=false,masterPeak:PeakMeter.Reading?=null,metersLive:Boolean=false){
  val c=MaterialTheme.colorScheme;val ch=state.channel(selected)
  var routeError by remember{mutableStateOf<String?>(null)}
  var routeTarget by remember{mutableIntStateOf(-1)}
@@ -57,7 +57,7 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
  var renameOpen by remember{mutableStateOf(false)}
  var rename by remember(selected,ch.name){mutableStateOf(ch.name)}
  val scroll=rememberScrollState()
- val stripWidth=if(compact)72.dp else 78.dp
+ val stripWidth=if(compact)78.dp else 84.dp
  val gap=4.dp
  val faderHeight=if(compact)64.dp else 108.dp
  val colors=listOf(0L,0xFF33D69BL,0xFFF06A70L,0xFFE9B62FL,0xFF4FB0D8L,0xFFB49DF8L)
@@ -72,7 +72,7 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
     Text(b.name,maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=10.sp)
    }
    Text(rackDb(b.gain)+" dB",fontSize=10.sp)
-   Row(verticalAlignment=Alignment.CenterVertically){RackMeter(met,height=faderHeight);RackFader(b.gain,enabled,{v->edit(i){it.copy(gain=v)}},height=faderHeight)}
+   Row(verticalAlignment=Alignment.CenterVertically){if(i==0)TrackPeakStrip(masterPeak,metersLive,Modifier.width(36.dp).height(faderHeight+24.dp),floatStage=false)else RackMeter(met,height=faderHeight);RackFader(b.gain,enabled,{v->edit(i){it.copy(gain=v)}},height=faderHeight)}
    Text("GR "+(met?.let{String.format(java.util.Locale.ROOT,"%.1f",it.gr)}?:"—"),fontSize=9.sp,color=c.onSurfaceVariant)
    Row{listOf("M","S").forEach{label->val active=if(label=="M")b.mute else b.solo;Box(Modifier.weight(1f).height(if(compact)26.dp else 32.dp).padding(1.dp).background(if(active)c.primary.copy(alpha=.35f)else c.background,RoundedCornerShape(4.dp)).clickable(enabled=enabled&&(label=="M"||i!=0)){edit(i){if(label=="M")it.copy(mute=!it.mute)else it.copy(solo=!it.solo)}},contentAlignment=Alignment.Center){Text(label,fontSize=11.sp)}}}
    Box(Modifier.fillMaxWidth().height(if(compact)24.dp else 30.dp).clickable{select(i);fx(i)},contentAlignment=Alignment.Center){Text(if(b.inserts.isEmpty())"+ Plugin" else "FX "+b.inserts.size+"  +",fontSize=10.sp,color=c.primary,maxLines=1)}

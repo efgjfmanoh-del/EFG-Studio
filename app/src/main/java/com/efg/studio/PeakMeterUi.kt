@@ -1,0 +1,59 @@
+package com.efg.studio
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val safe=Color(0xFF42D692)
+private val warm=Color(0xFFECC04C)
+private val hot=Color(0xFFFF754F)
+private val alarm=Color(0xFFFF4C64)
+private fun ink(v:Float):Color=when{PeakMeter.db(v)>=-1f->hot;PeakMeter.db(v)>=-6f->warm;else->safe}
+private fun peakLabel(r:PeakMeter.Reading?,live:Boolean)=if(r==null)"—" else PeakMeter.label(if(live)r.peak else r.held)
+@Composable fun TrackPeakStrip(reading:PeakMeter.Reading?,live:Boolean,modifier:Modifier=Modifier,floatStage:Boolean=true){
+ val c=MaterialTheme.colorScheme
+ val current=if(live)reading?.peak?:0f else 0f
+ val held=reading?.held?:0f
+ val alerted=reading?.alarm==true
+ Column(modifier.padding(horizontal=2.dp,vertical=2.dp).semantics{contentDescription="Pico de amostra dBFS";stateDescription=peakLabel(reading,live)+"; máximo "+PeakMeter.label(held)+(if(alerted)if(floatStage)" acima de zero interno" else " clipping" else "")},horizontalAlignment=Alignment.CenterHorizontally){
+  Text(if(alerted)if(floatStage)"OVER" else "CLIP" else "dBFS",fontSize=8.sp,color=if(alerted)alarm else c.onSurfaceVariant,maxLines=1)
+  Row(Modifier.weight(1f).fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+   Canvas(Modifier.weight(1f).fillMaxHeight()){
+    val gap=1.dp.toPx();val width=(size.width-gap)/2f
+    if(width>0f)for(i in 0..1){
+     val x=i*(width+gap);val v=if(!live)0f else if(i==0)reading?.left?:0f else reading?.right?:0f
+     drawRect(Color(0xFF10171A),Offset(x,0f),Size(width,size.height))
+     val h=size.height*PeakMeter.fraction(v)
+     if(h>0f)drawRect(ink(v),Offset(x,size.height-h),Size(width,h))
+     if(held>0f){val y=(size.height*(1f-PeakMeter.fraction(held))).coerceIn(0f,size.height);drawLine(if(alerted)alarm else Color.White,Offset(x,y),Offset(x+width,y),1.dp.toPx())}
+    }
+   }
+   BoxWithConstraints(Modifier.width(15.dp).fillMaxHeight()){val usable=(maxHeight-9.dp).coerceAtLeast(0.dp);for(v in listOf(0,18,36,60))Text(if(v==0)"0" else "−"+v,modifier=Modifier.align(Alignment.TopEnd).offset(y=usable*(v/60f)),fontSize=7.sp,lineHeight=8.sp,color=c.onSurfaceVariant,maxLines=1)}
+  }
+  Text(peakLabel(reading,live),fontSize=9.sp,fontWeight=FontWeight.Bold,color=if(alerted)alarm else if(live)ink(current)else c.onSurfaceVariant,maxLines=1)
+  Text(if(reading==null)"PK —" else "PK "+PeakMeter.label(held),fontSize=6.5.sp,color=if(alerted)alarm else c.onSurfaceVariant,maxLines=1)
+ }
+}
+@Composable fun HorizontalPeakReadout(label:String,reading:PeakMeter.Reading?,live:Boolean,modifier:Modifier=Modifier,floatStage:Boolean=false){
+ val c=MaterialTheme.colorScheme;val alerted=reading?.alarm==true;val v=if(live)reading?.peak?:0f else 0f
+ Column(modifier.semantics{contentDescription=label+" dBFS";stateDescription=peakLabel(reading,live)+"; pico "+PeakMeter.label(reading?.held?:0f)}){
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(label,fontSize=9.sp,color=c.onSurfaceVariant,modifier=Modifier.weight(1f),maxLines=1);Text(if(alerted)if(floatStage)"OVER" else "CLIP" else peakLabel(reading,live),fontSize=10.sp,fontWeight=FontWeight.Bold,color=if(alerted)alarm else c.onSurface,maxLines=1)}
+  Canvas(Modifier.fillMaxWidth().height(4.dp)){
+   drawRect(Color(0xFF10171A));drawRect(ink(v),size=Size(size.width*PeakMeter.fraction(v),size.height))
+   val held=reading?.held?:0f;if(held>0f){val x=size.width*PeakMeter.fraction(held);drawLine(if(alerted)alarm else Color.White,Offset(x,0f),Offset(x,size.height),1.dp.toPx())}
+  }
+  Text("PK "+(reading?.let{PeakMeter.label(it.held)}?:"—"),fontSize=8.sp,color=if(alerted)alarm else c.onSurfaceVariant,maxLines=1)
+ }
+}

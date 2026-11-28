@@ -9,6 +9,10 @@ object LiveDsp {
  data class Snapshot(val channels:Map<String,Control>,val master:Wav.Master=Wav.Master(),val monitor:Boolean=false,val rack:MixRack.State=MixRack.State(),val monitorDry:Boolean=false)
  class Mixer(private val ids:List<String>,private val block:Int){
   private val rackEngine=MixRack.Engine(block)
+  private val trackPeaks=Array(ids.size){PeakMeter.Accumulator(floatStage=true)}
+  private val masterPeak=PeakMeter.Accumulator()
+  private val outputPeak=PeakMeter.Accumulator()
+  fun peakFrame(input:PeakMeter.Reading?=null)=PeakMeter.Frame(ids.indices.associate{ids[it] to trackPeaks[it].read()},masterPeak.read(),input,outputPeak.read())
   fun rackMeters()=rackEngine.meters()
   private val left=Array(ids.size){FloatArray(block)}
   private val right=Array(ids.size){FloatArray(block)}
@@ -87,7 +91,9 @@ object LiveDsp {
       env[i]=coefficient*env[i]+(1-coefficient)*detector
       g=1f-c.duck.coerceIn(0f,1f)*((env[i]-.035f)/.20f).coerceIn(0f,1f)*.85f
      }
-     if(i!=micIndex||(monitor&&!snapshot.monitorDry)){rackEngine.add(destinations[i],j,left[i][j]*g,right[i][j]*g)}
+     val postL=left[i][j]*g;val postR=right[i][j]*g
+     trackPeaks[i].add(postL,postR)
+     if(i!=micIndex||(monitor&&!snapshot.monitorDry)){rackEngine.add(destinations[i],j,postL,postR)}
     }
    }
    rackEngine.process(snapshot.rack,frames)
@@ -100,8 +106,10 @@ object LiveDsp {
      val g=if(peak>0f)min(1f,min(ceiling,compressed)/peak)else 1f
      legacyMinGain=min(legacyMinGain,g);l*=g;r*=g
     }
+    masterPeak.add(l,r)
     // Dry monitor bypasses all track/bus/master inserts; fixed safe attenuation.
     if(monitor&&snapshot.monitorDry&&micIndex in ids.indices){l+=inputL[micIndex][j]*.25f;r+=inputR[micIndex][j]*.25f}
+    outputPeak.add(l,r)
     finalL=max(finalL,abs(l)/32768f);finalR=max(finalR,abs(r)/32768f)
     val a=l.roundToInt().coerceIn(-32768,32767);val b=r.roundToInt().coerceIn(-32768,32767)
     out[j*2]=a.toShort();out[j*2+1]=b.toShort();peakOut=max(peakOut,max(abs(a),abs(b))/32768f)
