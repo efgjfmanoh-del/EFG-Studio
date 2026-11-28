@@ -9,7 +9,7 @@ object FxPresets {
    Inserts.Kind.EQ->listOf(p("Presença vocal",s.copy(a=-2f,b=1f,c=2f)),p("Console",s.copy(a=1f,b=-1f,c=1.5f,model="console")))
    Inserts.Kind.PARAMETRIC->listOf(p("Presença",s.copy(a=3200f,b=2f,c=.8f)),p("Reduzir caixa",s.copy(a=320f,b=-3f,c=1.5f)))
    Inserts.Kind.MULTI_EQ->listOf(p("EQ de partida",s.copy(bands=MultiEq.defaultBands())),p("Mix neutra",s.copy(bands=emptyList())))
-   Inserts.Kind.COMP->listOf(p("Voz nivelada",s.copy(a=-20f,b=3f,attack=12f,release=120f)),p("Opto suave",s.copy(a=-24f,b=3f,attack=20f,release=220f,model="opto")))
+   Inserts.Kind.COMP->listOf(p("Voz nivelada",s.copy(a=-20f,b=3f,attack=12f,release=120f)),p("Opto suave",s.copy(a=-24f,b=3f,attack=20f,release=220f,model="opto")),p("Bus Glue RMS",s.copy(a=-20f,b=2f,attack=30f,release=120f,model="glue")))
    Inserts.Kind.DRIVE->listOf(p("Toque leve",s.copy(a=.08f)),p("Cor forte",s.copy(a=.45f)))
    Inserts.Kind.DYNAMIC_EQ->listOf(p("Presença",s.copy(a=3200f,b=-24f,extra=4f)),p("Grave controlado",s.copy(a=160f,b=-20f,extra=6f)))
    Inserts.Kind.MULTIBAND->listOf(p("Bus suave",s.copy(a=-18f,b=1.5f)),p("Vocal firme",s.copy(a=-24f,b=3f)))

@@ -15,4 +15,11 @@ class MasterMeterTest{
    val m=MasterMeter.analyze(f);assertEquals(-20.0,m.samplePeak!!,.05);assertEquals(-20.0,m.integrated!!,.3);assertNotNull(m.shortTerm);assertTrue(m.estimatedPeak!!>=m.samplePeak!!)
   }finally{f.delete()}
  }
+
+ @Test fun measuresPcm24(){
+  val f=File.createTempFile("master24",".wav")
+  try{RandomAccessFile(f,"rw").use{w->Wav.header(w,1,48000,24);val bytes=ByteArray(3);repeat(48000){n->PcmSamples.write(bytes,0,(3276.8*sin(2*PI*1000*n/48000)).toFloat(),24);w.write(bytes)}}
+   val m=MasterMeter.analyze(f);assertEquals(-20.0,m.samplePeak!!,.02);assertNotNull(m.integrated)
+  }finally{f.delete()}
+ }
 }
