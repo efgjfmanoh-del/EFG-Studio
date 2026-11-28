@@ -115,7 +115,26 @@ class MainActivity:ComponentActivity(){
  private var actualOut by mutableStateOf<String?>(null)
  private val audioManager by lazy{getSystemService(AudioManager::class.java)}
  private var audioDevices by mutableStateOf<List<AudioDeviceInfo>>(emptyList())
- private fun refreshDevices(){audioDevices=(AudioRoutes.devices(audioManager,true)+AudioRoutes.devices(audioManager,false)).distinctBy{it.id}}
+ private val usbManager by lazy{getSystemService(android.hardware.usb.UsbManager::class.java)}
+ private var usbHardware by mutableStateOf<List<UsbAudioProfile.Hardware>>(emptyList())
+ private val usbPollHandler=Handler(Looper.getMainLooper())
+ private val usbPoll=object:Runnable{
+  override fun run(){refreshUsbHardware();usbPollHandler.postDelayed(this,1000L)}
+ }
+ private fun refreshUsbHardware(){usbHardware=UsbAudioHardware.inventory(usbManager)}
+ private fun refreshDevices(){audioDevices=(AudioRoutes.devices(audioManager,true)+AudioRoutes.devices(audioManager,false)).distinctBy{it.id};refreshUsbHardware()}
+ private fun sessionRoute(input:Boolean,choice:String)=UsbAudioHardware.resolve(audioManager,input,choice,usbHardware)
+ private fun fastTrackPresent()=usbHardware.any{it.fastTrack}
+ private fun useFastTrack(){
+  if(!idle)return
+  refreshDevices()
+  val hasIn=UsbAudioProfile.match(usbHardware,UsbAudioHardware.routes(audioManager,true).size)==UsbAudioProfile.Match.UNIQUE
+  val hasOut=UsbAudioProfile.match(usbHardware,UsbAudioHardware.routes(audioManager,false).size)==UsbAudioProfile.Match.UNIQUE
+  if(!hasIn||!hasOut){status="Fast Track: aguarde as duas rotas USB ou selecione manualmente.";return}
+  inputChoice=AudioRoutes.AUTO;outputChoice=AudioRoutes.AUTO
+  restoreCalibration();actualIn=null;actualOut=null;actualBuffer=null;saveProjectInfo()
+  status="Fast Track: preferência automática USB ativa. Confirme a rota ao iniciar REC."
+ }
  private val deviceCallback=object:AudioDeviceCallback(){
   override fun onAudioDevicesAdded(addedDevices:Array<out AudioDeviceInfo>){refreshDevices()}
   override fun onAudioDevicesRemoved(removedDevices:Array<out AudioDeviceInfo>){refreshDevices()}
@@ -472,7 +491,8 @@ class MainActivity:ComponentActivity(){
   val file=if(filename.isEmpty())null else File(filesDir,filename)
   val activeProject=projectId
   val offset=latencyMs
-  val routing=try{(if(micId!=null)AudioRoutes.resolve(audioManager,true,inputChoice)else null) to AudioRoutes.resolve(audioManager,false,outputChoice)}catch(e:Exception){status=e.message?:"Rota indisponível";return}
+  refreshDevices()
+  val routing=try{(if(micId!=null)sessionRoute(true,inputChoice)else null) to sessionRoute(false,outputChoice)}catch(e:Exception){status=e.message?:"Rota indisponível";return}
   actualIn=null;actualOut=null;actualBuffer=null;actualCapture=null;captureStats=CaptureQuality.Stats()
   if(listenOnly)monitor=true
   monitorLane=micId.orEmpty()
@@ -486,7 +506,7 @@ class MainActivity:ComponentActivity(){
     libraryPreviewCursor=null
     rewindAfterStop=false
     captureStats=result.quality;actualCapture=result.source;dropouts=result.xruns
-    live?.peakFrame?.let{peakFrame=it}
+    live?.let{finished->peakFrame=finished.peakFrame;actualIn=finished.actualInput;actualOut=finished.actualOutput;actualBuffer=finished.actualBuffer}
     live=null;playing=false;recording=false;monitorOnly=false;monitorLane="";monitoring=false;inputLevel=0f;outputLevel=0f
     if(!listenOnly&&micId!=null&&result.frames>0&&projectId==activeProject)change(micId){it.copy(file=filename,frames=result.frames,start=TakeTiming.correctedStart(at*48,result.frames,offset))}
     val pending=recordAfterStop;recordAfterStop=null
@@ -582,8 +602,9 @@ class MainActivity:ComponentActivity(){
  }
  private val perm=registerForActivityResult(ActivityResultContracts.RequestPermission()){if(it)prepareRecord()else status="Microfone não autorizado."}
  private val calibrationPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){if(it&&idle)calibrationConfirm=true else calibrationMessage="Microfone não autorizado."}
- private fun requestCalibration(){if(!idle)return;if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){calibrationPermission.launch(Manifest.permission.RECORD_AUDIO);return};calibrationConfirm=true}
+ private fun requestCalibration(){if(!idle)return;refreshUsbHardware();if(fastTrackPresent()){calibrationMessage="Fast Track II: não possui entrada de linha dedicada. Loopback elétrico bloqueado por segurança.";return};if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){calibrationPermission.launch(Manifest.permission.RECORD_AUDIO);return};calibrationConfirm=true}
  private fun startCalibration(){
+  refreshUsbHardware();if(fastTrackPresent()){calibrationMessage="Fast Track II: loopback elétrico bloqueado por segurança.";return}
   if(!idle)return
   val usb=setOf(AudioDeviceInfo.TYPE_USB_DEVICE,AudioDeviceInfo.TYPE_USB_HEADSET)
   val routes=try{val i=AudioRoutes.resolve(audioManager,true,inputChoice);val o=AudioRoutes.resolve(audioManager,false,outputChoice);require(i!=null&&o!=null&&i.type in usb&&o.type in usb){"Selecione explicitamente entrada e saída USB."};i to o}catch(e:Exception){calibrationMessage=e.message?:"Rota indisponível";return}
@@ -988,6 +1009,34 @@ class MainActivity:ComponentActivity(){
          Row(verticalAlignment=Alignment.CenterVertically){Text("Metrônomo",modifier=Modifier.weight(1f));Switch(metronome,{metronome=it;saveProjectInfo()},enabled=idle)}
          Text("Snap alinha cortes, bordas e deslocamentos à grade. Metrônomo audível só na reprodução e REC com fones/USB; não entra no WAV exportado ou gravado digitalmente. Use fones para evitar vazamento acústico. Tempo constante, compasso 4/4 e início da grade em zero.",fontSize=11.sp)
         }
+        Disclosure("Interface USB · reconhecimento",true){
+         val usbInputs=audioDevices.filter{it.isSource&&UsbAudioHardware.usb(it)}
+         val usbOutputs=audioDevices.filter{it.isSink&&UsbAudioHardware.usb(it)}
+         val hardware=usbHardware.filter{it.audio||it.fastTrack}
+         if(hardware.isEmpty())Text("Nenhuma interface física de áudio USB identificada.",fontSize=12.sp)
+         hardware.forEach{h->
+          Text(h.label+" · "+h.id,fontWeight=FontWeight.Bold)
+          Text("Hardware enumerado pelo USB Host; não confirma captura.",fontSize=11.sp)
+         }
+         if(fastTrackPresent()){
+          val inMatch=UsbAudioProfile.match(usbHardware,usbInputs.size)
+          val outMatch=UsbAudioProfile.match(usbHardware,usbOutputs.size)
+          fun matchLabel(m:UsbAudioProfile.Match)=when(m){
+           UsbAudioProfile.Match.UNIQUE->"rota USB única (associação provável)"
+           UsbAudioProfile.Match.WAITING->"aguardando rota Android"
+           UsbAudioProfile.Match.AMBIGUOUS->"ambígua; escolha manualmente"
+           UsbAudioProfile.Match.ABSENT->"desconectada"
+          }
+          Text("Entrada: "+matchLabel(inMatch),fontSize=12.sp)
+          Text("Saída: "+matchLabel(outMatch),fontSize=12.sp)
+          OutlinedButton(onClick={useFastTrack()},enabled=idle&&inMatch==UsbAudioProfile.Match.UNIQUE&&outMatch==UsbAudioProfile.Match.UNIQUE){Text("Usar Fast Track automaticamente")}
+          Text("Ganho e Direct Monitor são físicos. A sessão continua PCM16 / 48 kHz / mono na entrada. Nenhum ganho digital é aplicado ao arquivo original.",fontSize=11.sp)
+         }
+         usbInputs.forEach{d->Text("IN · "+AudioRoutes.label(d),fontSize=12.sp);Text(UsbAudioHardware.capabilities(d),fontSize=10.sp)}
+         usbOutputs.forEach{d->Text("OUT · "+AudioRoutes.label(d),fontSize=12.sp);Text(UsbAudioHardware.capabilities(d),fontSize=10.sp)}
+         Text("Capacidades anunciadas pelo Android não são o formato efetivamente aberto. Confirme a entrada e saída reais abaixo durante REC.",fontSize=11.sp)
+         OutlinedButton(onClick={refreshDevices()}){Text("Reexaminar USB")}
+        }
         Disclosure("Entrada e saída de áudio",true){
          ProjectChoice("Input · entrada",inputChoice,listOf("" to "Automático (Android)")+audioDevices.filter{it.isSource}.distinctBy{AudioRoutes.key(it)}.map{AudioRoutes.key(it) to AudioRoutes.label(it)},idle){inputChoice=it;restoreCalibration();actualIn=null;actualBuffer=null;saveProjectInfo()}
          Text("Entrada real: "+(actualIn?:"aguardando gravação"),fontSize=12.sp)
@@ -1147,8 +1196,8 @@ class MainActivity:ComponentActivity(){
   }
  }
 
- override fun onResume(){super.onResume();if(::updates.isInitialized)updates.resume()}
- override fun onPause(){if(::updates.isInitialized)updates.pause();super.onPause()}
+ override fun onResume(){super.onResume();refreshDevices();usbPollHandler.removeCallbacks(usbPoll);usbPollHandler.post(usbPoll);if(::updates.isInitialized)updates.resume()}
+ override fun onPause(){usbPollHandler.removeCallbacks(usbPoll);if(::updates.isInitialized)updates.pause();super.onPause()}
  override fun onStop(){epoch++;capture=false;stopPlayer();saveProgress();super.onStop()}
- override fun onDestroy(){audioManager.unregisterAudioDeviceCallback(deviceCallback);if(::updates.isInitialized)updates.close();closed=true;capture=false;stopPlayer();super.onDestroy()}
+ override fun onDestroy(){usbPollHandler.removeCallbacks(usbPoll);audioManager.unregisterAudioDeviceCallback(deviceCallback);if(::updates.isInitialized)updates.close();closed=true;capture=false;stopPlayer();super.onDestroy()}
 }
