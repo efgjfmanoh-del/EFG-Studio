@@ -75,13 +75,16 @@ import androidx.compose.ui.unit.sp
     "normalize"->{line(.1f,.15f,.9f,.15f);line(.1f,.85f,.9f,.85f);for(i in 1..5){val x=i/6f;val a=if(i==3).28f else .12f;line(x,.5f-a,x,.5f+a)}}
     "gain"->{line(.12f,.5f,.88f,.5f);circle(.53f,.5f,.12f);line(.5f,.15f,.5f,.3f)}
     "move"->{line(.1f,.5f,.9f,.5f);line(.1f,.5f,.28f,.32f);line(.1f,.5f,.28f,.68f);line(.9f,.5f,.72f,.32f);line(.9f,.5f,.72f,.68f)}
-    "undo","redo"->{val flip=kind=="redo";fun x(v:Float)=if(flip)1f-v else v;line(x(.15f),.39f,x(.35f),.18f);line(x(.15f),.39f,x(.35f),.6f);drawPath(Path().apply{moveTo(x(.15f)*w,.39f*h);lineTo(x(.58f)*w,.39f*h);quadraticTo(x(.95f)*w,.39f*h,x(.8f)*w,.78f*h)},ink,style=androidx.compose.ui.graphics.drawscope.Stroke(stroke))}
+    "undo","redo"->{val flip=kind=="redo"
+     fun x(v:Float):Float=if(flip)1f-v else v
+     line(x(.15f),.39f,x(.35f),.18f);line(x(.15f),.39f,x(.35f),.6f);drawPath(Path().apply{moveTo(x(.15f)*w,.39f*h);lineTo(x(.58f)*w,.39f*h);quadraticTo(x(.95f)*w,.39f*h,x(.8f)*w,.78f*h)},ink,style=androidx.compose.ui.graphics.drawscope.Stroke(stroke))}
     "cloud"->{drawPath(Path().apply{moveTo(.2f*w,.78f*h);cubicTo(-.07f*w,.7f*h,.02f*w,.37f*h,.26f*w,.37f*h);cubicTo(.3f*w,.02f*h,.77f*w,.02f*h,.79f*w,.42f*h);cubicTo(1.05f*w,.4f*h,1.04f*w,.78f*h,.8f*w,.78f*h);close()},ink,style=androidx.compose.ui.graphics.drawscope.Stroke(stroke))}
     "download"->{line(.5f,.12f,.5f,.7f);line(.28f,.48f,.5f,.7f);line(.72f,.48f,.5f,.7f);line(.18f,.86f,.82f,.86f)}
     "settings"->{circle(.5f,.5f,.23f);circle(.5f,.5f,.07f);for(i in 0..7){val a=i*Math.PI/4;val x=kotlin.math.cos(a).toFloat();val y=kotlin.math.sin(a).toFloat();line(.5f+x*.25f,.5f+y*.25f,.5f+x*.42f,.5f+y*.42f)}}
     "play"->{drawPath(Path().apply{moveTo(.28f*w,.12f*h);lineTo(.88f*w,.5f*h);lineTo(.28f*w,.88f*h);close()},ink)}
     "stop"->{drawRoundRect(ink,Offset(.2f*w,.2f*h),androidx.compose.ui.geometry.Size(.6f*w,.6f*h),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))}
     "pause"->{line(.32f,.17f,.32f,.83f);line(.68f,.17f,.68f,.83f)}
+    "back"->{line(.2f,.5f,.85f,.5f);line(.2f,.5f,.48f,.22f);line(.2f,.5f,.48f,.78f)}
     "rewind"->{line(.16f,.17f,.16f,.83f);drawPath(Path().apply{moveTo(.28f*w,.5f*h);lineTo(.85f*w,.14f*h);lineTo(.85f*w,.86f*h);close()},ink)}
     else->{line(.2f,.2f,.8f,.8f);line(.8f,.2f,.2f,.8f)}
    }
