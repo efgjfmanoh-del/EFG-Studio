@@ -20,7 +20,7 @@ public final class LabActivity extends Activity{
  private Spinner spinner(LinearLayout root){Spinner s=new Spinner(this);root.addView(s,new LinearLayout.LayoutParams(-1,px(52)));return s;}
  private Button button(LinearLayout root,String text){Button b=new Button(this);b.setText(text);root.addView(b);return b;}
  @Override public void onCreate(Bundle state){
-  super.onCreate(state);ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(px(16),px(24),px(16),px(24));root.setBackgroundColor(0xff0b2530);scroll.addView(root);setContentView(scroll);
+  super.onCreate(state);ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(px(16),px(24),px(16),px(24));root.setBackgroundColor(0xff0b2530);scroll.addView(root);setContentView(scroll);
   TextView title=label(root,"EFG Audio Lab · 0.1");title.setTextSize(24);title.setTextColor(0xff4fb0d8);
   label(root,"Oboe / AAudio · teste USB de 5 segundos. PCM em memória; saída silenciosa. Sem gravação ou projetos.");
   label(root,"Entrada USB");input=spinner(root);label(root,"Saída USB");output=spinner(root);

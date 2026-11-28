@@ -83,3 +83,5 @@ P0.4 Oboe lab: branch dev/oboe-audio-lab, base ac34d2a (documentação de handof
 CI recovery P0.4: run 46094126594, native-test aprovado; lab-apk falhou exit 127: sdkmanager ausente do PATH. Correção determinística: localizar binário nas cmdline-tools, usar --sdk_root, verificar NDK/CMake fixados. Novo SHA, regressão integral do laboratório; nenhum bypass, sem alteração na main.
 
 CI recovery run 46094951551: SDK/NDK provisionados, native-test verde; configureCMakeDebug falhou CXX1212 porque Prefab Oboe requer STL compartilhada. Fix: -DANDROID_STL=c++_shared, sem bypass; novo SHA e regressão lab. Main independente.
+
+CI recovery 46095413618: STL corrigida, build nativo chegou ao lint; WrongConstant em LabActivity.java orientação literal 1. Corrigido para LinearLayout.VERTICAL, sem suprimir lint. Regressão lab independente.
