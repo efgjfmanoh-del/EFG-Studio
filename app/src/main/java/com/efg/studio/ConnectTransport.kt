@@ -32,7 +32,7 @@ object ConnectTransport{
  }
  fun incomingReceipt(context:Context,i:Intent?):PendingIntent?{
   val p=if(Build.VERSION.SDK_INT>=33)i?.getParcelableExtra(ACK,PendingIntent::class.java)else @Suppress("DEPRECATION") i?.getParcelableExtra<PendingIntent>(ACK)
-  return p?.takeIf{trusted(context,it.creatorPackage)}
+  return p?.takeIf{it.creatorPackage?.let{pkg->trusted(context,pkg)}==true}
  }
  fun createReturn(raw:String,title:String,original:File,dest:File,transfer:String,revision:String):String{
   val source=EfgConnect.parse(raw);require(original.isFile&&original.length()==source.bytes)
