@@ -219,6 +219,7 @@ class MainActivity:ComponentActivity(){
  private var connectWorking by mutableStateOf<String?>(null)
  private fun updateConnectLyrics(raw:String){val next=JSONObject(raw).getString("freeLyrics");if(prefs.edit().putString(projectKey("connectWorking"),raw).putString(projectKey("lyrics"),next).commit()){connectWorking=raw;lyrics=next}else status="Erro: não foi possível salvar a letra."}
  private fun returnToLyricLab(){
+  if(packageName!="com.efg.studio"){status="Lab: retorno ao LyricLab oficial desativado para proteger projetos.";return}
   if(!idle)return
   if(returnTransfer.isNotEmpty()&&!returnConfirmed){status="Retorno anterior ainda sem confirmação.";return}
   val raw=connectWorking?:return
@@ -234,7 +235,7 @@ class MainActivity:ComponentActivity(){
     val dest=File(dir,transfer+".efgproject")
     val pkg=ConnectTransport.createReturn(raw,title,original,dest,transfer,revision)
     require(ConnectTransport.trusted(this,pkg)){"LyricLab compatível não instalado ou assinatura divergente"}
-    val uri=androidx.core.content.FileProvider.getUriForFile(this,"com.efg.studio.connect",dest)
+    val uri=androidx.core.content.FileProvider.getUriForFile(this,packageName+".connect",dest)
     android.content.Intent(EfgConnect.ACTION).setPackage(pkg).setDataAndType(uri,EfgConnect.MIME).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION).apply{
      clipData=android.content.ClipData.newRawUri("EFG Connect",uri);putExtra(ConnectTransport.ACK,ConnectTransport.receipt(this@MainActivity,transfer))
     }
@@ -1133,7 +1134,7 @@ class MainActivity:ComponentActivity(){
         Text("Letra · "+(projects.firstOrNull{it.id==projectId}?.name?:"Projeto"),fontWeight=FontWeight.Bold,fontSize=17.sp)
         Text("Salvamento local automático · "+lyrics.length+" caracteres",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         val raw=connectWorking
-        if(raw!=null){Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={returnToLyricLab()},enabled=idle&&(returnTransfer.isEmpty()||returnConfirmed)){Text("Devolver ao LyricLab")};Text(if(returnConfirmed)"Importado ✓"else if(returnTransfer.isNotEmpty())"Sem confirmação"else "EFG Connect",fontSize=10.sp)};ConnectLyricEditor(raw,cursor,!recording&&!busy,canMix,{updateConnectLyrics(it)},{seekTo(it)},Modifier.weight(1f).fillMaxWidth())}
+        if(raw!=null){Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={returnToLyricLab()},enabled=packageName=="com.efg.studio"&&idle&&(returnTransfer.isEmpty()||returnConfirmed)){Text(if(packageName=="com.efg.studio")"Devolver ao LyricLab" else "Retorno indisponível no Lab")};Text(if(returnConfirmed)"Importado ✓"else if(returnTransfer.isNotEmpty())"Sem confirmação"else "EFG Connect",fontSize=10.sp)};ConnectLyricEditor(raw,cursor,!recording&&!busy,canMix,{updateConnectLyrics(it)},{seekTo(it)},Modifier.weight(1f).fillMaxWidth())}
         else {if(prefs.contains(projectKey("connectManifest")))Text("Letra local alterada em versão anterior. Manifesto original preservado; reimporte do LyricLab para recuperar vínculos sem sobrescrever.",fontSize=11.sp);TextButton(enabled=idle,onClick={runCatching{ConnectLyrics.importMarked(lyrics)}.onSuccess{(text,title)->lyrics=text;if(title.isNotBlank())renameProject(title);saveProjectInfo()}.onFailure{status="Erro: "+it.message}}){Text("Interpretar {estruturas} e tema")};OutlinedTextField(value=lyrics,onValueChange={lyrics=it.take(100000);saveProjectInfo()},placeholder={Text("Escreva sua letra…")},modifier=Modifier.fillMaxWidth().weight(1f))}
        }
       }

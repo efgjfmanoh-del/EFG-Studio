@@ -4,7 +4,7 @@ import os, pathlib, re, subprocess, sys, xml.etree.ElementTree as ET
 
 A = "{http://schemas.android.com/apk/res/android}"
 NS = "com.efg.studio"
-PKG = "com.efg.studio"
+PKG = "com.efg.studio.lab"
 ROOT = pathlib.Path("app/src/main")
 EXPECTED = {"updates": NS + ".UpdateFileProvider", "connect": NS + ".ConnectFileProvider"}
 

@@ -3,14 +3,14 @@
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
  <queries><package android:name="com.lyriclab.efg"/><package android:name="com.lyriclab.efg.qa"/></queries>
- <application android:label="EFG Studio" android:icon="@drawable/ic_studio" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.NoActionBar">
- <provider android:name="com.efg.studio.UpdateFileProvider" android:authorities="com.efg.studio.updates" android:exported="false" android:grantUriPermissions="true">
+ <application android:label="EFG Studio Lab" android:icon="@drawable/ic_studio" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.NoActionBar">
+ <provider android:name="com.efg.studio.UpdateFileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true">
  <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths"/>
  </provider>
- <receiver android:name=".ConnectReceiptReceiver" android:exported="false"/>
- <provider android:name="com.efg.studio.ConnectFileProvider" android:authorities="com.efg.studio.connect" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/connect_paths"/></provider>
- <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="fullUser" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:launchMode="singleTop">
+ <receiver android:name="com.efg.studio.ConnectReceiptReceiver" android:exported="false"/>
+ <provider android:name="com.efg.studio.ConnectFileProvider" android:authorities="${applicationId}.connect" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/connect_paths"/></provider>
+ <activity android:name="com.efg.studio.MainActivity" android:exported="true" android:screenOrientation="fullUser" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:launchMode="singleTop">
  <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
- <intent-filter><action android:name="com.efg.connect.action.IMPORT_PROJECT"/><category android:name="android.intent.category.DEFAULT"/><data android:scheme="content" android:mimeType="application/vnd.efg.music-project+zip"/></intent-filter>
+ <!-- Lab imports explicitly through file picker; no automatic official handoff. -->
  </activity></application>
 </manifest>

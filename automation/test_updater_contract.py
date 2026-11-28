@@ -11,7 +11,7 @@ assert 'code>installed' in s
 assert 'sha(f).equals(v.hash)' in s
 assert 'https".equals(u.getProtocol())' in s
 assert 'setInstanceFollowRedirects(false)' in s
-assert 'studio-qa-v' in s and 'efgjfmanoh-del/EFG-Studio' in s
+assert 'studio-lab-v' in s and 'efgjfmanoh-del/EFG-Studio' in s
 assert ET.parse(root/"res/xml/update_paths.xml").getroot()[0].attrib["path"]=="Download/studio-updates/"
 print("Updater static integration checks passed")
 
@@ -27,3 +27,15 @@ activity=ET.parse('app/src/main/AndroidManifest.xml').getroot().find('./applicat
 assert activity is not None and activity.get(ns+'screenOrientation')=='fullUser'
 assert {'orientation','screenSize','smallestScreenSize','screenLayout'}<=set(activity.get(ns+'configChanges','').split('|'))
 print('User rotation and live Activity configuration guard passed')
+
+# Exclusive Lab package/release channel. Do not accept official APKs or tags.
+assert 'applicationId = "com.efg.studio.lab"' in build
+assert '"com.efg.studio.lab".equals(j.getString("package"))' in s
+assert '"studio-qa-v' not in s and '"com.efg.studio".equals(j.getString("package"))' not in s
+assert 'static final String APK="EFG-Studio-Lab.apk"' in s
+assert '!tag.equals(j.getString("tag"))' in s
+manifest=ET.parse(root/"AndroidManifest.xml").getroot()
+assert manifest.find("./application").get(ns+"label")=="EFG Studio Lab"
+assert all(p.get(ns+"authorities").startswith("${applicationId}.") for p in manifest.findall("./application/provider"))
+assert not any(x.get(ns+"name")=="com.efg.connect.action.IMPORT_PROJECT" for x in activity.findall("./intent-filter/action"))
+print("Lab isolation contract passed")

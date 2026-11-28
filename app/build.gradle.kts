@@ -8,12 +8,12 @@ android {
  compileSdk = 35
  ndkVersion = "27.2.12479018"
  defaultConfig {
-  applicationId = "com.efg.studio"
+  applicationId = "com.efg.studio.lab"
   minSdk = 26
   targetSdk = 35
   externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared","-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON") } }
-  versionCode = 60
-  versionName = "0.5.45-dev"
+  versionCode = 61
+  versionName = "0.5.46-dev"
  }
  buildFeatures { compose = true; prefab = true }
  externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }

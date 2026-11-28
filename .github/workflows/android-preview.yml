@@ -1,11 +1,11 @@
-name: Android preview
+name: EFG Studio Lab preview
 on:
   push:
-    branches: [main, 'dev/live-audio', 'dev/eq-professional', 'dev/fx-suite']
+    branches: ['dev/native-audio-lab']
   workflow_dispatch:
     inputs:
       publish_qa:
-        description: 'Publicar candidato QA assinado (não oficial)'
+        description: 'Publicar atualização exclusiva Lab (não oficial)'
         type: boolean
         default: false
 permissions:
@@ -56,26 +56,26 @@ jobs:
       - name: Verify APK and checkpoint
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/EFG-Studio-0.5.45-dev.apk
-          unzip -l dist/EFG-Studio-0.5.45-dev.apk | grep "lib/arm64-v8a/libefgstudiooboe.so"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/EFG-Studio-0.5.45-dev.apk > dist/signature.txt
+          cp app/build/outputs/apk/debug/app-debug.apk dist/EFG-Studio-Lab-0.5.46-dev.apk
+          unzip -l dist/EFG-Studio-Lab-0.5.46-dev.apk | grep "lib/arm64-v8a/libefgstudiooboe.so"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/EFG-Studio-Lab-0.5.46-dev.apk > dist/signature.txt
           echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT" > dist/provenance.txt
-          (cd dist && sha256sum EFG-Studio-0.5.45-dev.apk > SHA256SUMS)
+          (cd dist && sha256sum EFG-Studio-Lab-0.5.46-dev.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: EFG-Studio-0.5.45-dev
+          name: EFG-Studio-Lab-0.5.46-dev
           path: dist/
           if-no-files-found: error
           retention-days: 30
   signed-qa:
     needs: apk
     if: >-
-      github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_qa == true) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'qa-authorized: ')))
+      github.ref == 'refs/heads/dev/native-audio-lab' && ((github.event_name == 'workflow_dispatch' && inputs.publish_qa == true) || github.event_name == 'push')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     concurrency:
-      group: efg-studio-signed-qa
+      group: efg-studio-lab-signed-qa
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -108,22 +108,22 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p signed
           "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
-          "$tools/apksigner" sign --ks "$RUNNER_TEMP/studio.p12" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out signed/EFG-Studio.apk "$RUNNER_TEMP/aligned.apk"
-          "$tools/zipalign" -c -P 16 4 signed/EFG-Studio.apk
-          unzip -l signed/EFG-Studio.apk | grep "lib/arm64-v8a/libefgstudiooboe.so"
-          "$tools/apksigner" verify --verbose --print-certs signed/EFG-Studio.apk | tee signed/signature.txt
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/studio.p12" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out signed/EFG-Studio-Lab.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/zipalign" -c -P 16 4 signed/EFG-Studio-Lab.apk
+          unzip -l signed/EFG-Studio-Lab.apk | grep "lib/arm64-v8a/libefgstudiooboe.so"
+          "$tools/apksigner" verify --verbose --print-certs signed/EFG-Studio-Lab.apk | tee signed/signature.txt
           grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" signed/signature.txt
           grep -Fx "Number of signers: 1" signed/signature.txt
-          python3 automation/offline_guard.py signed/EFG-Studio.apk
-          python3 automation/check_connect_providers.py signed/EFG-Studio.apk
-          python3 automation/update_manifest.py signed/EFG-Studio.apk
+          python3 automation/offline_guard.py signed/EFG-Studio-Lab.apk
+          python3 automation/check_connect_providers.py signed/EFG-Studio-Lab.apk
+          python3 automation/update_manifest.py signed/EFG-Studio-Lab.apk
           echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT" > signed/provenance.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: EFG-Studio-signed-QA
+          name: EFG-Studio-Lab-signed-QA
           path: signed/
           if-no-files-found: error
-      - name: Publish explicitly authorized QA only
+      - name: Publish exclusive Lab update
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -132,12 +132,12 @@ jobs:
           sha256sum -c SHA256SUMS
           tag=$(jq -er .tag update.json)
           code=$(jq -er .versionCode update.json)
-          latest=$(gh release list --limit 100 --json tagName,isDraft --jq '[.[] | select(.isDraft == false) | .tagName | select(test("^studio-qa-v[0-9]+$")) | sub("^studio-qa-v";"") | tonumber] | max // 0')
+          latest=$(gh release list --limit 100 --json tagName,isDraft --jq '[.[] | select(.isDraft == false) | .tagName | select(test("^studio-lab-v[0-9]+$")) | sub("^studio-lab-v";"") | tonumber] | max // 0')
           [[ "$code" -gt "$latest" ]] || { echo "::error::Version code must increase"; exit 1; }
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "::error::Version already exists; do not replace releases"
             exit 1
           fi
-          gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "EFG Studio QA $tag" --notes "Experimental signed candidate. Not official production." EFG-Studio.apk update.json SHA256SUMS signature.txt provenance.txt
+          gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title "EFG Studio Lab $tag" --notes "Experimental Lab channel. Separate package, not official production." EFG-Studio-Lab.apk update.json SHA256SUMS signature.txt provenance.txt
           gh release edit "$tag" --draft=false --prerelease
           gh release view "$tag" --json url,isDraft,isPrerelease,assets

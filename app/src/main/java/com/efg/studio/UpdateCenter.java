@@ -22,7 +22,7 @@ final class UpdateCenter {
     static final String REPO="efgjfmanoh-del/EFG-Studio";
     static final String API="https://api.github.com/repos/"+REPO+"/releases?per_page=20";
     static final String BASE="https://github.com/"+REPO+"/releases/download/";
-    static final String APK="EFG-Studio.apk";
+    static final String APK="EFG-Studio-Lab.apk";
     static final long MAX=512L*1024*1024;
     final Activity a; final DownloadManager dm; final SharedPreferences prefs;
     final Handler handler=new Handler(Looper.getMainLooper());
@@ -41,14 +41,14 @@ final class UpdateCenter {
         Info(JSONObject j,String t)throws Exception {
             code=j.getLong("versionCode");size=j.getLong("size");name=j.getString("versionName");
             hash=j.getString("sha256").toLowerCase(Locale.ROOT);cert=j.getString("certificateSha256").toLowerCase(Locale.ROOT);tag=t;
-            if(code<1||code>Integer.MAX_VALUE||!tag.equals("studio-qa-v"+code)||size<=0||size>MAX||
+            if(code<1||code>Integer.MAX_VALUE||!tag.equals("studio-lab-v"+code)||!tag.equals(j.getString("tag"))||size<=0||size>MAX||
                 !hash.matches("[0-9a-f]{64}")||!name.matches("[0-9]+\\.[0-9]+\\.[0-9]+(-dev)?")||
-                !APK.equals(j.getString("file"))||!"com.efg.studio".equals(j.getString("package"))||
+                !APK.equals(j.getString("file"))||!"com.efg.studio.lab".equals(j.getString("package"))||
                 !cert.matches("[0-9a-f]{64}"))throw new SecurityException("Manifesto inválido");
         }
         String url(){return BASE+tag+"/"+APK;}
         JSONObject json()throws Exception{return new JSONObject().put("versionCode",code).put("size",size).put("versionName",name)
-            .put("sha256",hash).put("file",APK).put("package","com.efg.studio").put("certificateSha256",cert).put("tag",tag);}
+            .put("sha256",hash).put("file",APK).put("package","com.efg.studio.lab").put("certificateSha256",cert).put("tag",tag);}
     }
     UpdateCenter(Activity a,java.util.function.Consumer<String> listener){
         this.a=a;this.listener=listener;dm=(DownloadManager)a.getSystemService(Context.DOWNLOAD_SERVICE);prefs=a.getSharedPreferences("efg_studio_updater",Context.MODE_PRIVATE);
@@ -85,12 +85,12 @@ final class UpdateCenter {
         }throw new IOException("Redirecionamentos excessivos");
     }
     void check(){
-        if(checking||id>=0||verified||!alive)return;checking=true;status="Consultando canal de testes…";refresh();
+        if(checking||id>=0||verified||!alive)return;checking=true;status="Consultando canal exclusivo Lab…";refresh();
         worker.execute(()->{try{
             JSONArray releases=new JSONArray(fetch(API,2*1024*1024));long best=installed;String tag=null;
             for(int i=0;i<releases.length();i++){JSONObject r=releases.getJSONObject(i);String t=r.optString("tag_name");
-                if(r.optBoolean("draft")||!r.optBoolean("prerelease")||!t.matches("studio-qa-v[0-9]{1,10}"))continue;
-                long code=Long.parseLong(t.substring("studio-qa-v".length()));if(code<=best||code>Integer.MAX_VALUE)continue;
+                if(r.optBoolean("draft")||!r.optBoolean("prerelease")||!t.matches("studio-lab-v[0-9]{1,10}"))continue;
+                long code=Long.parseLong(t.substring("studio-lab-v".length()));if(code<=best||code>Integer.MAX_VALUE)continue;
                 JSONArray assets=r.optJSONArray("assets");boolean manifest=false,apk=false;
                 if(assets!=null)for(int j=0;j<assets.length();j++){JSONObject z=assets.getJSONObject(j);if(!"uploaded".equals(z.optString("state")))continue;manifest|="update.json".equals(z.optString("name"));apk|=APK.equals(z.optString("name"));}
                 if(manifest&&apk){best=code;tag=t;}
@@ -106,7 +106,7 @@ final class UpdateCenter {
         if(info==null||info.code<=installed||id>=0||verifying||verified||checking)return;
         try{File f=file(info);if(!f.getParentFile().isDirectory()&&!f.getParentFile().mkdirs())throw new IOException("Pasta");
             if(f.exists()&&!f.delete())throw new IOException("Arquivo anterior");
-            DownloadManager.Request r=new DownloadManager.Request(Uri.parse(info.url()));r.setTitle("EFG Studio "+info.name);r.setDescription("Atualização experimental");
+            DownloadManager.Request r=new DownloadManager.Request(Uri.parse(info.url()));r.setTitle("EFG Studio Lab "+info.name);r.setDescription("Atualização experimental");
             r.setMimeType("application/vnd.android.package-archive");r.setAllowedOverMetered(true);r.setAllowedOverRoaming(false);
             r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             r.setDestinationInExternalFilesDir(a,Environment.DIRECTORY_DOWNLOADS,relativePath(info));
