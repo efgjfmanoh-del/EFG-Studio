@@ -14,6 +14,19 @@ object TimelineMath {
  }
  fun window(cursor:Int,span:Int,anchor:Float=ANCHOR)=cursor-(span*anchor).roundToInt()
  fun atX(x:Float,width:Float,window:Int,span:Int)=(window+x/width.coerceAtLeast(1f)*span).roundToInt().coerceIn(0,599999)
+ fun surfaceWidth(width:Float,header:Float)=(width-header.coerceIn(0f,width.coerceAtLeast(0f))).coerceAtLeast(1f)
+ fun surfaceAtX(x:Float,width:Float,header:Float,window:Int,span:Int):Int{
+  val usable=surfaceWidth(width,header)
+  return atX((x-header.coerceIn(0f,width.coerceAtLeast(0f))).coerceIn(0f,usable),usable,window,span)
+ }
+ fun surfacePan(cursor:Int,delta:Float,width:Float,header:Float,span:Int)=pan(cursor,delta,surfaceWidth(width,header),span)
+ /** Selected clip handles use density-independent distances passed in physical pixels.
+  * Narrow clips remain movable instead of exposing overlapping trim targets. */
+ fun clipDragMode(x:Float,left:Float,right:Float,edge:Float):Int{
+  if(right<=left||edge<=0f||x<left-edge||x>right+edge)return -1
+  if(right-left<=edge*2)return if(x in left..right)0 else -1
+  return when{abs(x-left)<=edge->1;abs(x-right)<=edge->2;else->0}
+ }
  fun pan(cursor:Int,delta:Float,width:Float,span:Int)=(cursor-delta/width.coerceAtLeast(1f)*span).roundToInt().coerceIn(0,599999)
  data class TimeTick(val ms:Int,val major:Boolean)
  /** Absolute nonnegative ticks shared by ruler and lane grid. */

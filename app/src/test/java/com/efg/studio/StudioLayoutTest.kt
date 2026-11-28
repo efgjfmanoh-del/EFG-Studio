@@ -2,6 +2,25 @@ package com.efg.studio
 import org.junit.Assert.*
 import org.junit.Test
 class StudioLayoutTest {
+ @Test fun fullSurfaceCoordinatesMatchRulerAndLane(){
+  val width=360f;val header=104f;val span=30000;val cursor=18000
+  val window=TimelineMath.window(cursor,span)
+  val x=header+(width-header)*TimelineMath.ANCHOR
+  assertEquals(cursor,TimelineMath.surfaceAtX(x,width,header,window,span))
+  assertEquals(TimelineMath.atX(50f,width-header,window,span),TimelineMath.surfaceAtX(header+50f,width,header,window,span))
+  assertEquals(TimelineMath.atX(0f,width-header,window,span),TimelineMath.surfaceAtX(5f,width,header,window,span))
+  assertEquals(TimelineMath.pan(cursor,50f,width-header,span),TimelineMath.surfacePan(cursor,50f,width,header,span))
+  assertEquals(0,TimelineMath.surfacePan(0,50f,width,header,span))
+  assertEquals(599999,TimelineMath.surfacePan(599999,-50f,width,header,span))
+ }
+ @Test fun densityIndependentClipHandlesDoNotStealBlankGestures(){
+  assertEquals(-1,TimelineMath.clipDragMode(10f,100f,250f,24f))
+  assertEquals(1,TimelineMath.clipDragMode(112f,100f,250f,24f))
+  assertEquals(2,TimelineMath.clipDragMode(240f,100f,250f,24f))
+  assertEquals(0,TimelineMath.clipDragMode(170f,100f,250f,24f))
+  assertEquals(0,TimelineMath.clipDragMode(110f,100f,120f,24f))
+  assertEquals(-1,TimelineMath.clipDragMode(95f,100f,120f,24f))
+ }
  @Test fun absoluteTimeTicksShareZeroAndStayAlignedWhenPanning(){
   val span=30000
   val window=TimelineMath.window(0,span)
@@ -16,9 +35,9 @@ class StudioLayoutTest {
   assertTrue(TimelineMath.timeTicks(0,0).isEmpty())
  }
  @Test fun trackHeightReservesSpaceForControlsAndLargerText(){
-  assertEquals(88f,StudioLayoutPolicy.trackHeight(1f),.001f)
-  assertTrue(StudioLayoutPolicy.trackHeight(1.5f)>88f)
-  assertEquals(88f,StudioLayoutPolicy.trackHeight(Float.NaN),.001f)
+  assertEquals(96f,StudioLayoutPolicy.trackHeight(1f),.001f)
+  assertTrue(StudioLayoutPolicy.trackHeight(1.5f)>96f)
+  assertEquals(96f,StudioLayoutPolicy.trackHeight(Float.NaN),.001f)
  }
  @Test fun onlyUnsavedLegacyAudioGetsMigrated(){
   assertTrue(StudioLayoutPolicy.restoreLegacyAudio(true,false,true))

@@ -36,15 +36,15 @@ import androidx.compose.ui.unit.sp
   drawCircle(tint,2.dp.toPx(),Offset(x,(size.height-tip).coerceAtLeast(tip)))
  }
 }
-@Composable private fun ScrubLayer(cursor:Int,window:Int,span:Int,enabled:Boolean,modifier:Modifier,onSeek:(Int)->Unit){
+@Composable private fun ScrubLayer(cursor:Int,window:Int,span:Int,enabled:Boolean,modifier:Modifier,header:Dp=0.dp,onSeek:(Int)->Unit){
  val cur by rememberUpdatedState(cursor);val win by rememberUpdatedState(window);val range by rememberUpdatedState(span);val seek by rememberUpdatedState(onSeek)
- Box(modifier.pointerInput(enabled){if(enabled)detectTapGestures{p->seek(TimelineMath.atX(p.x,size.width.toFloat(),win,range))}}
-  .pointerInput(enabled){if(enabled){var delta=0f;var origin=0;var width=1f;var n=1
-   detectHorizontalDragGestures(onDragStart={origin=cur;delta=0f;width=size.width.toFloat();n=range}){c,dx->c.consume();delta+=dx;seek(TimelineMath.pan(origin,delta,width,n))}
+ Box(modifier.pointerInput(enabled,header){if(enabled)detectTapGestures{p->seek(TimelineMath.surfaceAtX(p.x,size.width.toFloat(),header.toPx(),win,range))}}
+  .pointerInput(enabled,header){if(enabled){var delta=0f;var origin=0;var width=1f;var n=1
+   detectHorizontalDragGestures(onDragStart={origin=cur;delta=0f;width=size.width.toFloat();n=range}){c,dx->c.consume();delta+=dx;seek(TimelineMath.surfacePan(origin,delta,width,header.toPx(),n))}
   }})
 }
-@Composable fun TimelineScrubArea(cursor:Int,window:Int,span:Int,enabled:Boolean,modifier:Modifier=Modifier,onSeek:(Int)->Unit){
- ScrubLayer(cursor,window,span,enabled,modifier,onSeek)
+@Composable fun TimelineScrubArea(cursor:Int,window:Int,span:Int,enabled:Boolean,modifier:Modifier=Modifier,header:Dp=0.dp,onSeek:(Int)->Unit){
+ ScrubLayer(cursor,window,span,enabled,modifier,header,onSeek)
 }
 @Composable fun TimelineRuler(window:Int,span:Int,cursor:Int,enabled:Boolean,modifier:Modifier=Modifier,musicalBpm:Int?=null,exactBpm:Double=musicalBpm?.toDouble()?:120.0,meter:Int=4,offsetSeconds:Double=0.0,onSeek:(Int)->Unit){
  val c=MaterialTheme.colorScheme
@@ -65,7 +65,7 @@ import androidx.compose.ui.unit.sp
    val stride=kotlin.math.ceil(36.0/maxOf(1.0,maxWidth.value*interval/span)).toLong().coerceAtLeast(1)
    ticks.filter{it.beat/meter%stride==0L}.forEach{tick->Text((tick.beat/meter+1).toString(),modifier=Modifier.offset(x=maxWidth*((tick.ms-window)/span).toFloat()),fontSize=9.sp,color=StudioTimelineInk.muted,maxLines=1)}
   }
-  ScrubLayer(cursor,window,span,enabled,Modifier.matchParentSize(),onSeek)
+  ScrubLayer(cursor,window,span,enabled,Modifier.matchParentSize(),onSeek=onSeek)
  }
 }
 @Composable fun StudioGlyph(kind:String,ink:Color,modifier:Modifier=Modifier){
@@ -134,17 +134,18 @@ import androidx.compose.ui.unit.sp
 
 /** Neutral work surface remains the same across application themes. */
 object StudioTimelineInk {
- val background=Color(0xFF20252A)
- val ruler=Color(0xFF292F35)
- val grid=Color(0xFF394149)
+ val background=Color(0xFF000000)
+ val ruler=Color(0xFF080808)
+ val grid=Color(0xFF252525)
  val muted=Color(0xFFB8C0C8)
  val text=Color(0xFFF2F5F7)
 }
 /** Parent observes Initial pass; two pointers own the gesture until all lift.
  * No seek, trim or move is triggered by the pinch itself. */
-@Composable fun Modifier.timelinePinch(onScale:(Float)->Unit):Modifier{
+@Composable fun Modifier.timelinePinch(enabled:Boolean=true,onScale:(Float)->Unit):Modifier{
  val scale by rememberUpdatedState(onScale)
- return pointerInput(Unit){
+ return pointerInput(enabled){
+  if(!enabled)return@pointerInput
   awaitEachGesture {
    var pinching=false
    do {

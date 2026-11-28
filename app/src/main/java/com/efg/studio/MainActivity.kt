@@ -713,16 +713,22 @@ class MainActivity:ComponentActivity(){
        val gestureCursor by rememberUpdatedState(cursor);val gestureSelection by rememberUpdatedState(clipSelected)
        val seekEnabled=!busy&&!recording&&!monitorOnly
        StudioMetaBar(TimelineMath.clock(cursor),bpm,songKey,zoom,projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",{page="Projeto"},{factor->zoom=TimelineMath.pinchZoom(zoom,factor)},idle&&undoHistory.isNotEmpty(),idle&&redoHistory.isNotEmpty(),{editHistory(false);clipSelected=""},{editHistory(true);clipSelected=""},rhythmEnabled=idle,metronome=metronome,snapMode=snapMode,musicalRuler=musicalRuler,onMetronome={if(idle){metronome=!metronome;saveProjectInfo()}},onSnap={mode->if(idle){snapMode=mode;saveProjectInfo()}},onRuler={if(idle){musicalRuler=!musicalRuler;saveProjectInfo()}})
-       Box(Modifier.weight(1f).fillMaxWidth().timelinePinch{factor->zoom=TimelineMath.pinchZoom(zoom,factor)}){
+       Box(Modifier.weight(1f).fillMaxWidth().background(StudioTimelineInk.background).timelinePinch(seekEnabled){factor->zoom=TimelineMath.pinchZoom(zoom,factor)}){
         Column(Modifier.fillMaxSize()){
          if(markers.isNotEmpty())Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
           SongArrangement.ordered(markers).forEach{mark->FilterChip(selected=kotlin.math.abs(cursor-mark.ms)<100,onClick={seekTo(mark.ms)},enabled=seekEnabled,label={Text(mark.name,fontSize=10.sp)})}
          }
-         Row(Modifier.fillMaxWidth().height(36.dp),verticalAlignment=Alignment.CenterVertically){
-          Text(if(musicalRuler)"Compasso · "+projectMeter+"/4" else "Tempo",modifier=Modifier.width(104.dp).padding(start=4.dp),fontSize=11.sp)
+         Row(Modifier.fillMaxWidth().height(30.dp),verticalAlignment=Alignment.CenterVertically){
+          Text(if(musicalRuler)"Compasso · "+projectMeter+"/4" else "Tempo",modifier=Modifier.width(104.dp).padding(start=4.dp),fontSize=11.sp,color=StudioTimelineInk.muted)
           TimelineRuler(window,visible,cursor,seekEnabled,Modifier.weight(1f).fillMaxHeight(),if(musicalRuler)bpm else null,exactBpm,projectMeter,firstBarOffset){v->clipSelected="";seekTo(v)}
          }
-         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
+         // Scrub is a sibling BEHIND the naturally sized track list. It receives every
+         // touch in the unused viewport, including the empty project and left gutter.
+         // The track list remains above it, so controls, clip gestures and vertical
+         // scrolling never compete with a transparent touch overlay.
+         Box(Modifier.weight(1f).fillMaxWidth()){
+          TimelineScrubArea(cursor,window,visible,seekEnabled,Modifier.matchParentSize(),header=104.dp){v->clipSelected="";seekTo(v)}
+          Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
         lanes.forEachIndexed{i,l->
          val wave=waveforms[l.file]
          val col=Color(laneColor(l));val fg=StudioTimelineInk.text
@@ -731,7 +737,8 @@ class MainActivity:ComponentActivity(){
          Row(Modifier.fillMaxWidth().fillMaxHeight().background(StudioTimelineInk.background,RoundedCornerShape(8.dp)),verticalAlignment=Alignment.CenterVertically){
           StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()},{fx=l.id;fxFrom="Estúdio";page="FX"},{selected=l.id;clipSelected=l.id;save()},l.frames>0)
           val liveLane by rememberUpdatedState(l)
-          Canvas(Modifier.weight(1f).fillMaxHeight().padding(start=3.dp,end=2.dp,top=4.dp,bottom=4.dp).pointerInput(l.id,seekEnabled){
+          Canvas(Modifier.weight(1f).fillMaxHeight().pointerInput(l.id,seekEnabled){
+           if(!seekEnabled)return@pointerInput
            detectTapGestures(onLongPress={p->val cur=liveLane;val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);if(cur.frames>0&&TimelineMath.contains(cur.start,length(cur),at)){selected=cur.id;clipSelected=cur.id;save()}},onTap={p->val cur=liveLane;val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);if(cur.frames>0&&TimelineMath.contains(cur.start,length(cur),at)){selected=cur.id;clipSelected=cur.id;save()}else{clipSelected="";if(seekEnabled)seekTo(at)}})
           }.pointerInput(l.id,idle,seekEnabled){
            if(!seekEnabled)return@pointerInput
@@ -740,8 +747,9 @@ class MainActivity:ComponentActivity(){
             val cur=liveLane;span=gestureVisible;origin=gestureCursor
             val left=(cur.start/48f-gestureWindow)*size.width/span
             val right=left+length(cur)/48f*size.width/span
-            original=if(idle&&cur.frozen==null&&gestureSelection==cur.id&&cur.frames>0&&p.x>=left-16&&p.x<=right+16)cur else null
-            delta=0f;mode=if(abs(p.x-left)<14&&right-left>28)1 else if(abs(p.x-right)<14&&right-left>28)2 else 0
+            mode=TimelineMath.clipDragMode(p.x,left,right,12.dp.toPx())
+            original=if(idle&&cur.frozen==null&&gestureSelection==cur.id&&cur.frames>0&&mode>=0)cur else null
+            delta=0f
             if(original!=null){selected=cur.id}
            },onDragEnd={save()},onDragCancel={save()}){c,dx->
             val base=original;c.consume();delta+=dx
@@ -778,14 +786,15 @@ class MainActivity:ComponentActivity(){
          }
          }
         }
-        Spacer(Modifier.fillMaxWidth().height(4.dp))
+          }
          }
-         Row(Modifier.fillMaxWidth().height(48.dp),verticalAlignment=Alignment.CenterVertically){
-          Box(Modifier.width(104.dp).fillMaxHeight(),contentAlignment=Alignment.CenterStart){StudioAddTrack(idle&&lanes.size<32){trackGroup=null;addDialog=true}}
-          TimelineScrubArea(cursor,window,visible,seekEnabled,Modifier.weight(1f).fillMaxHeight()){v->clipSelected="";seekTo(v)}
+         // The 48dp add button is the only reserved touch target on the bottom row.
+         Box(Modifier.fillMaxWidth().height(48.dp)){
+          TimelineScrubArea(cursor,window,visible,seekEnabled,Modifier.matchParentSize(),header=104.dp){v->clipSelected="";seekTo(v)}
+          Box(Modifier.align(Alignment.CenterStart)){StudioAddTrack(idle&&lanes.size<32){trackGroup=null;addDialog=true}}
          }
         }
-        GlobalPlayhead(Modifier.matchParentSize().padding(bottom=48.dp),104.dp,anchor)
+        GlobalPlayhead(Modifier.matchParentSize().padding(bottom=8.dp),104.dp,anchor)
        }
        if(mixOpen&&active!=null&&!rackDock){
         val l=active
@@ -985,7 +994,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.24 DAW · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.25 PLAYLIST · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      if(page!="Projetos"){
