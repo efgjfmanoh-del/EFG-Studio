@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(efgoboe LANGUAGES CXX)
+find_package(oboe REQUIRED CONFIG)
+add_library(efgoboe SHARED lab.cpp)
+target_compile_features(efgoboe PRIVATE cxx_std_17)
+target_compile_options(efgoboe PRIVATE -Wall -Wextra)
+target_link_libraries(efgoboe PRIVATE oboe::oboe)

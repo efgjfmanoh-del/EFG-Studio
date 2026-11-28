@@ -1,0 +1,43 @@
+name: EFG Oboe Audio Lab
+on:
+  push:
+    branches: ['dev/oboe-audio-lab']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -Wall -Wextra -Werror oboe-lab/tests/counters_test.cpp -o /tmp/efg-counters && /tmp/efg-counters
+  lab-apk:
+    needs: native-test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: bash automation/prepare-android-sdk.sh
+      - run: sdkmanager 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - run: gradle :oboe-lab:assembleDebug :oboe-lab:lintDebug --no-daemon
+      - name: Check independent APK
+        run: |
+          mkdir -p dist
+          cp oboe-lab/build/outputs/apk/debug/oboe-lab-debug.apk dist/EFG-Audio-Lab.apk
+          unzip -l dist/EFG-Audio-Lab.apk | grep 'lib/arm64-v8a/libefgoboe.so'
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/EFG-Audio-Lab.apk | grep "package: name='com.efg.studio.oboelab'"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/EFG-Audio-Lab.apk
+          echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT" > dist/provenance.txt
+          (cd dist && sha256sum EFG-Audio-Lab.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EFG-Audio-Lab-arm64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
