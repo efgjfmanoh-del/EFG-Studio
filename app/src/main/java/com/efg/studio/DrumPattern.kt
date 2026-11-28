@@ -8,11 +8,15 @@ object DrumPattern{
  val names=listOf("Kick","Snare","Hi-hat","Clap")
  const val STEPS=16
  fun frames(bpm:Int,bars:Int)=((Wav.RATE*240.0/bpm.coerceIn(20,300))*bars.coerceIn(1,8)).roundToInt()
- fun render(pattern:List<List<Boolean>>,bpm:Int,bars:Int,dst:File){
+ fun startFrame(stepIndex:Int,bpm:Int,swing:Float):Int{
+  val step=Wav.RATE*15.0/bpm.coerceIn(20,300)
+  return ((stepIndex+if(stepIndex%2==1)swing.coerceIn(0f,.45f).toDouble() else 0.0)*step).roundToInt()
+ }
+ fun render(pattern:List<List<Boolean>>,bpm:Int,bars:Int,dst:File,swing:Float=0f,velocity:List<Int> = List(4){100}){
   require(pattern.size==4&&pattern.all{it.size==STEPS})
   require(pattern.any{it.any{v->v}}){"Ative pelo menos um passo."}
   val tempo=bpm.coerceIn(20,300);val repeats=bars.coerceIn(1,8);val total=frames(tempo,repeats)
-  val step=Wav.RATE*15.0/tempo
+  require(swing.isFinite()&&velocity.size==4&&velocity.all{it in 1..127})
   val voices=Array(4){v->
    val n=(Wav.RATE*listOf(.22,.16,.075,.13)[v]).roundToInt()
    var seed=7193+v*97;var previous=0.0
@@ -31,8 +35,8 @@ object DrumPattern{
   }
   val pcm=FloatArray(total)
   for(b in 0 until repeats)for(s in 0 until STEPS)for(v in 0..3)if(pattern[v][s]){
-   val start=((b*STEPS+s)*step).roundToInt()
-   val voice=voices[v];for(i in 0 until min(voice.size,total-start))pcm[start+i]+=voice[i]
+   val start=startFrame(b*STEPS+s,tempo,swing)
+   val voice=voices[v];for(i in 0 until min(voice.size,total-start))pcm[start+i]+=voice[i]*(velocity[v]/100f)
   }
   try{RandomAccessFile(dst,"rw").use{f->
    f.setLength(0);Wav.header(f,1,total);val raw=ByteArray(16384);var at=0
