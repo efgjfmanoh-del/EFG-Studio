@@ -95,9 +95,17 @@ object FxSuite {
       dl[pos]=x;dr[pos]=y;l[i]=x*(1-wet)+a*wet;r[i]=y*(1-wet)+b*wet;phase+=2*PI*rate/48000;if(phase>2*PI)phase-=2*PI;step()}
     }
     Inserts.Kind.SATURATOR->{
-     val drive=db(s.a.coerceIn(0f,24f));val output=db(s.b.coerceIn(-18f,6f));val mode=s.c.roundToInt().coerceIn(0,2)
+     val drive=db(s.a.coerceIn(0f,24f));val output=db(s.b.coerceIn(-18f,6f));val mode=s.c.roundToInt().coerceIn(0,5)
      fun shape(x:Float):Float=when(mode){0->tanh(x);1->x/(1+abs(x));else->x.coerceIn(-1f,1f)}
-     for(i in 0 until n){val x=l[i];val y=r[i];l[i]=x*(1-wet)+shape(x/32768f*drive)*32768f*output*wet;r[i]=y*(1-wet)+shape(y/32768f*drive)*32768f*output*wet}
+     for(i in 0 until n)for(ch in 0..1){
+      val buf=if(ch==0)l else r;val x=buf[i]
+      val shaped=if(mode<3)shape(x/32768f*drive)else {
+       val v=AnalogColor.sample(x/32768f,drive,mode)
+       // Tape-inspired mild high frequency damping; state is local to this insert.
+       if(mode==5){lo[ch]+=.72f*(v-lo[ch]);lo[ch]}else v
+      }
+      buf[i]=x*(1-wet)+shaped*32768f*output*wet
+     }
     }
     Inserts.Kind.WIDTH->{
      val width=s.a.coerceIn(0f,2f);val g=1-wet+wet*width

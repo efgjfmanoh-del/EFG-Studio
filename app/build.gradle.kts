@@ -12,8 +12,8 @@ android {
   minSdk = 26
   targetSdk = 35
   externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared","-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON") } }
-  versionCode = 38
-  versionName = "0.5.23-dev"
+  versionCode = 39
+  versionName = "0.5.24-dev"
  }
  buildFeatures { compose = true; prefab = true }
  externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
@@ -30,4 +30,5 @@ dependencies {
  implementation("androidx.compose.animation:animation")
  implementation("androidx.compose.ui:ui")
  testImplementation("junit:junit:4.13.2")
+ testImplementation("org.json:json:20240303")
 }

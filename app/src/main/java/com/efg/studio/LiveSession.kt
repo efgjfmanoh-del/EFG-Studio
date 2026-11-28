@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Streaming prototype. Transport owns one worker; never reads Compose state from it. */
 class LiveSession(private val clips:List<Clip>,private val startFrame:Int,private val micId:String?,
- private val take:File?,initial:LiveDsp.Snapshot,private val preferredIn:AudioDeviceInfo?,private val preferredOut:AudioDeviceInfo?,private val requestedBuffer:Int=0,private val captureMode:CaptureQuality.Mode=CaptureQuality.Mode.MIC,private val rawSupported:Boolean=false,private val sessionLimit:Int?=null,private val backend:AudioBackend=AudioBackend.STANDARD,private val clickBpm:Int=0,private val done:(Result)->Unit){
+ private val take:File?,initial:LiveDsp.Snapshot,private val preferredIn:AudioDeviceInfo?,private val preferredOut:AudioDeviceInfo?,private val requestedBuffer:Int=0,private val captureMode:CaptureQuality.Mode=CaptureQuality.Mode.MIC,private val rawSupported:Boolean=false,private val sessionLimit:Int?=null,private val backend:AudioBackend=AudioBackend.STANDARD,private val clickBpm:Int=0,private val clickExactBpm:Double=clickBpm.toDouble(),private val clickMeter:Int=4,private val clickOffset:Double=0.0,private val done:(Result)->Unit){
  data class Clip(val id:String,val file:File,val start:Int,val trimIn:Int,val trimOut:Int,val clipGainDb:Float=0f,val envelope:ClipEnvelope=ClipEnvelope())
  data class Result(val frames:Int,val error:String?,val quality:CaptureQuality.Stats=CaptureQuality.Stats(),val source:CaptureQuality.Mode?=null,val xruns:Int=0)
  data class AnalysisFrame(val lane:String,val slot:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray,val reduction:Map<String,Float>)
@@ -94,7 +94,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    }
    val track=output
    val oboe=native
-   val click=if(clickBpm in 20..300&&sessionLimit==null)MusicalGrid.Click(clickBpm)else null
+   val click=if(clickBpm in 20..300&&sessionLimit==null)MusicalGrid.Click(clickBpm,clickExactBpm,clickMeter,clickOffset)else null
    var dsp=LiveDsp.Mixer(ids,block)
    val left=Array(ids.size){FloatArray(block)};val right=Array(ids.size){FloatArray(block)}
    val raw=ByteArray(block*4);val rawMic=ByteArray(block*2);val mic=ShortArray(block);val mixed=ShortArray(block*2)

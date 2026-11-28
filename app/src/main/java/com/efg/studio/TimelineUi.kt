@@ -46,11 +46,11 @@ import androidx.compose.ui.unit.sp
 @Composable fun TimelineScrubArea(cursor:Int,window:Int,span:Int,enabled:Boolean,modifier:Modifier=Modifier,onSeek:(Int)->Unit){
  ScrubLayer(cursor,window,span,enabled,modifier,onSeek)
 }
-@Composable fun TimelineRuler(window:Int,span:Int,cursor:Int,enabled:Boolean,modifier:Modifier=Modifier,musicalBpm:Int?=null,onSeek:(Int)->Unit){
+@Composable fun TimelineRuler(window:Int,span:Int,cursor:Int,enabled:Boolean,modifier:Modifier=Modifier,musicalBpm:Int?=null,exactBpm:Double=musicalBpm?.toDouble()?:120.0,meter:Int=4,offsetSeconds:Double=0.0,onSeek:(Int)->Unit){
  val c=MaterialTheme.colorScheme
  Box(modifier.background(StudioTimelineInk.ruler,RoundedCornerShape(6.dp))){
   Canvas(Modifier.fillMaxSize()){
-   if(musicalBpm!=null){MusicalGrid.ticks(window,span,musicalBpm).forEach{tick->val x=((tick.ms-window)/span*size.width).toFloat();drawLine(StudioTimelineInk.muted,Offset(x,size.height-if(tick.bar)14.dp.toPx()else 6.dp.toPx()),Offset(x,size.height),1.dp.toPx())}}else TimelineMath.timeTicks(window,span).forEach{tick->
+   if(musicalBpm!=null){MusicalGrid.ticks(window,span,musicalBpm,exactBpm,meter,offsetSeconds).forEach{tick->val x=((tick.ms-window)/span*size.width).toFloat();drawLine(StudioTimelineInk.muted,Offset(x,size.height-if(tick.bar)14.dp.toPx()else 6.dp.toPx()),Offset(x,size.height),1.dp.toPx())}}else TimelineMath.timeTicks(window,span).forEach{tick->
     val x=(tick.ms-window).toFloat()/span*size.width
     drawLine(StudioTimelineInk.muted,Offset(x,size.height-if(tick.major)12.dp.toPx()else 5.dp.toPx()),Offset(x,size.height),1.dp.toPx())
    }
@@ -61,9 +61,9 @@ import androidx.compose.ui.unit.sp
     if(x<=maxWidth-28.dp)Text(if(span<4000)String.format(java.util.Locale.ROOT,"%d.%02d",tick.ms/1000,tick.ms%1000/10)else String.format(java.util.Locale.ROOT,"%02d:%02d",tick.ms/60000,tick.ms/1000%60),modifier=Modifier.offset(x=x),fontSize=9.sp,color=StudioTimelineInk.muted,maxLines=1)
    }
   }else BoxWithConstraints(Modifier.fillMaxWidth().padding(top=3.dp)){
-   val ticks=MusicalGrid.ticks(window,span,musicalBpm).filter{it.bar};val interval=240000.0/musicalBpm
+   val ticks=MusicalGrid.ticks(window,span,musicalBpm,exactBpm,meter,offsetSeconds).filter{it.bar};val interval=60000.0*meter/exactBpm
    val stride=kotlin.math.ceil(36.0/maxOf(1.0,maxWidth.value*interval/span)).toLong().coerceAtLeast(1)
-   ticks.filter{it.beat/4%stride==0L}.forEach{tick->Text((tick.beat/4+1).toString(),modifier=Modifier.offset(x=maxWidth*((tick.ms-window)/span).toFloat()),fontSize=9.sp,color=StudioTimelineInk.muted,maxLines=1)}
+   ticks.filter{it.beat/meter%stride==0L}.forEach{tick->Text((tick.beat/meter+1).toString(),modifier=Modifier.offset(x=maxWidth*((tick.ms-window)/span).toFloat()),fontSize=9.sp,color=StudioTimelineInk.muted,maxLines=1)}
   }
   ScrubLayer(cursor,window,span,enabled,Modifier.matchParentSize(),onSeek)
  }

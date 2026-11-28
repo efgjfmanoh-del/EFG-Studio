@@ -37,7 +37,10 @@ import androidx.compose.ui.unit.sp
   if(DelaySync.mode(s)!=0)Text("Sync · "+DelaySync.resolve(s,bpm).a.toInt()+" ms · "+bpm+" BPM"+(if(DelaySync.millis(DelaySync.mode(s),bpm)==null)" · limitado a 2 s" else ""),fontSize=11.sp)
   Row{Switch(s.c>=.5f,{v->change{it.copy(c=if(v)1f else 0f)}},enabled=on);Text("Ping-pong")}
  }
- if(s.kind==Inserts.Kind.SATURATOR){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){listOf("Soft","Round","Clip").forEachIndexed{i,n->FilterChip(selected=s.c.toInt()==i,onClick={change{it.copy(c=i.toFloat())}},label={Text(n)},enabled=on)}}}
+ if(s.kind==Inserts.Kind.SATURATOR){
+  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Soft","Round","Clip","Válvula","Console","Fita").forEachIndexed{i,n->FilterChip(selected=s.c.toInt()==i,onClick={change{it.copy(c=i.toFloat())}},label={Text(n)},enabled=on)}}
+  if(s.c>=3f)Text("EFG Analog · curvas criativas com compensação aproximada de pequeno sinal. Não é emulação de circuito ou oversampling.",fontSize=11.sp)
+ }
  if(s.kind==Inserts.Kind.MULTIBAND)Text("Três envelopes independentes · controles compartilhados",fontSize=11.sp)
  if(s.kind==Inserts.Kind.LIMITER)Text("Limitador de pico de amostra · não True Peak",fontSize=11.sp)
  if(s.kind==Inserts.Kind.DYNAMIC_EQ)Text("Uma banda dinâmica de atenuação · detector por frequência",fontSize=11.sp)
