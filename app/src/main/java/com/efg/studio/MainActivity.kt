@@ -253,6 +253,20 @@ class MainActivity:ComponentActivity(){
    }else file.delete()}
   }
  }
+ private fun createNotes(settings:NotePattern.State){
+  if(!idle||lanes.size>=32)return
+  val tempo=bpm;val at=cursor*48;val frames=DrumPattern.frames(tempo,settings.bars)
+  if(at.toLong()+frames>Wav.MAX_FRAMES){status="Erro: instrumento excede duração da sessão.";return}
+  val activeProject=projectId;val file=File(filesDir,"notes-"+UUID.randomUUID()+".wav")
+  busy=true;status="Gerando instrumento…"
+  thread{
+   val result=runCatching{NotePattern.render(settings,tempo,file)}
+   runOnUiThread{if(!closed){busy=false
+    if(result.isSuccess&&activeProject==projectId&&lanes.size<32){val l=Lane(UUID.randomUUID().toString(),"Instrumento · "+tempo+" BPM",file=file.name,frames=frames,start=at,color=0xFFB578E8L);lanes.add(l);selected=l.id;save();status="Pista de instrumento criada."}
+    else{file.delete();status="Erro: "+(result.exceptionOrNull()?.message?:"Sessão alterada.")}
+   }else file.delete()}
+  }
+ }
  private fun denoiseClip(l:Lane,strength:Float){
   if(!idle||length(l)<ClipDenoise.PROFILE)return
   val activeProject=projectId;val filename="denoise-"+UUID.randomUUID()+".wav";val dest=File(filesDir,filename)
@@ -563,7 +577,7 @@ class MainActivity:ComponentActivity(){
   fun leaveStudio(){if(idle){saveProgress();page="Projetos";mixOpen=false;rackDock=false;clipSelected=""}else status="Erro: finalize a gravação ou reprodução antes de sair."}
   BackHandler(enabled=page!="Projetos"){if(page=="FX")page=fxFrom else leaveStudio()}
   val pages=listOf("Estúdio","Mix","Letra","Projeto")
-  val menuGroups=listOf("Sessão" to listOf("Estúdio","Mix","Letra","Projeto","Projetos"),"Produção" to listOf("Master","Bateria","Arranjo"),"Aplicativo" to listOf("Personalizar","Atualizações"))
+  val menuGroups=listOf("Sessão" to listOf("Estúdio","Mix","Letra","Projeto","Projetos"),"Produção" to listOf("Master","Bateria","Piano Roll","Arranjo"),"Aplicativo" to listOf("Personalizar","Atualizações"))
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground){
    Box(Modifier.fillMaxSize()){
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=10.dp)){
@@ -737,7 +751,8 @@ class MainActivity:ComponentActivity(){
       }
       "Arranjo"->{ArrangementPanel(markers,cursor,idle,{name->markers=SongArrangement.add(markers,UUID.randomUUID().toString(),name,cursor);saveMarkers()},{id,name->markers=SongArrangement.rename(markers,id,name);saveMarkers()},{ms->seekTo(ms);page="Estúdio"},{id->markers=markers.filterNot{it.id==id};saveMarkers()},Modifier.weight(1f))}
       "Bateria"->{DrumPatternPanel(bpm,idle&&lanes.size<32,projectId,DrumSettings.decode(prefs.getString(projectKey("drumPattern"),null)),{settings->prefs.edit().putString(projectKey("drumPattern"),settings.encode()).apply()},{settings->createDrums(settings);page="Estúdio"},Modifier.weight(1f))}
-      "Master"->{Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){Disclosure("EFG Master · experimental",true){Text("Compressor estéreo e limitador de pico de amostra");Switch(masterOn,{masterOn=it;save()},enabled=canMix);Text("Ganho "+String.format(java.util.Locale.ROOT,"%.1f dB",masterGain));Slider(masterGain,{masterGain=it;save()},valueRange=-12f..12f,enabled=canMix&&masterOn);Text("Teto "+String.format(java.util.Locale.ROOT,"%.1f dBFS",masterCeiling));Slider(masterCeiling,{masterCeiling=it;save()},valueRange=-6f..-.1f,enabled=canMix&&masterOn);Text("Master estéreo ao vivo e no render. Limitação por pico de amostra.");OutlinedButton(onClick={preview()},enabled=idle&&audio().isNotEmpty()){Text("Ouvir master")};OutlinedButton(onClick={exporter.launch("EFG-master.wav")},enabled=idle&&audio().isNotEmpty()){Text("Exportar WAV")}};Disclosure("Medição offline do master",true){Text("LUFS integrado com gate e curto (últimos 3 s completos). Pico entre amostras estimado 4x por interpolação cúbica, não True Peak certificado.");OutlinedButton(onClick={analyzeMaster()},enabled=idle&&audio().isNotEmpty()){Text("Medir render atual")};masterMeter?.let{m->fun label(v:Double?)=v?.let{String.format(java.util.Locale.ROOT,"%.1f",it)}?:"—";Text("Integrado: "+label(m.integrated)+" LUFS");Text("Curto: "+label(m.shortTerm)+" LUFS");Text("Pico amostra: "+label(m.samplePeak)+" dBFS");Text("Pico interpolado: "+label(m.estimatedPeak)+" dB");Text("Última medição: render anterior; repita após editar.",fontSize=11.sp)}}}}
+      "Piano Roll"->{NotePatternPanel(projectId,bpm,NotePattern.decode(prefs.getString(projectKey("notePattern"),null)),idle&&lanes.size<32,{s->prefs.edit().putString(projectKey("notePattern"),s.encode()).apply()},{s->createNotes(s);page="Estúdio"},Modifier.weight(1f))}
+      "Master"->{Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){Disclosure("EFG Master · experimental",true){Text("Compressor estéreo e limitador de pico de amostra");Switch(masterOn,{masterOn=it;save()},enabled=canMix);Text("Ganho "+String.format(java.util.Locale.ROOT,"%.1f dB",masterGain));Slider(masterGain,{masterGain=it;save()},valueRange=-12f..12f,enabled=canMix&&masterOn);Text("Teto "+String.format(java.util.Locale.ROOT,"%.1f dBFS",masterCeiling));Slider(masterCeiling,{masterCeiling=it;save()},valueRange=-6f..-.1f,enabled=canMix&&masterOn);Text("Master estéreo ao vivo e no render. Limitação por pico de amostra.");OutlinedButton(onClick={preview()},enabled=idle&&audio().isNotEmpty()){Text("Ouvir master")};OutlinedButton(onClick={exporter.launch("EFG-master.wav")},enabled=idle&&audio().isNotEmpty()){Text("Exportar WAV")}};Disclosure("Medição offline do master",true){Text("LUFS integrado com gate e curto (últimos 3 s completos). Pico entre amostras estimado 4x por interpolação cúbica, não True Peak certificado.");OutlinedButton(onClick={analyzeMaster()},enabled=idle&&audio().isNotEmpty()){Text("Medir render atual")};masterMeter?.let{m->val label:(Double?)->String={v->v?.let{String.format(java.util.Locale.ROOT,"%.1f",it)}?:"—"};Text("Integrado: "+label(m.integrated)+" LUFS");Text("Curto: "+label(m.shortTerm)+" LUFS");Text("Pico amostra: "+label(m.samplePeak)+" dBFS");Text("Pico interpolado: "+label(m.estimatedPeak)+" dB");Text("Última medição: render anterior; repita após editar.",fontSize=11.sp)}}}}
       "Letra"->{
        Column(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
         Text("Letra · "+(projects.firstOrNull{it.id==projectId}?.name?:"Projeto"),fontWeight=FontWeight.Bold,fontSize=17.sp)
