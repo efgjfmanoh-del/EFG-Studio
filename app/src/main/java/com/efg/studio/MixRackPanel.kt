@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -32,7 +33,9 @@ import kotlin.math.*
    val x=size.width/2;val y=(1-value.coerceIn(0f,2f)/2)*size.height
    drawLine(c.outline,Offset(x,0f),Offset(x,size.height),4.dp.toPx())
    drawLine(c.primary,Offset(x,y),Offset(x,size.height),4.dp.toPx())
-   drawRoundRect(c.onSurface,Offset(x-12.dp.toPx(),(y-8.dp.toPx()).coerceIn(0f,(size.height-16.dp.toPx()).coerceAtLeast(0f))),Size(24.dp.toPx(),16.dp.toPx()),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+   val top=(y-8.dp.toPx()).coerceIn(0f,(size.height-16.dp.toPx()).coerceAtLeast(0f))
+   drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFE5EBED),Color(0xFF829097),Color(0xFFC4CED3)),startY=top,endY=top+16.dp.toPx()),Offset(x-12.dp.toPx(),top),Size(24.dp.toPx(),16.dp.toPx()),androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+   drawLine(Color(0xFF38454B),Offset(x-8.dp.toPx(),top+8.dp.toPx()),Offset(x+8.dp.toPx(),top+8.dp.toPx()),1.dp.toPx())
   }
 }
 private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.Locale.ROOT,"%.1f",20*log10(g))
@@ -54,9 +57,9 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
  var renameOpen by remember{mutableStateOf(false)}
  var rename by remember(selected,ch.name){mutableStateOf(ch.name)}
  val scroll=rememberScrollState()
- val stripWidth=if(compact)70.dp else 76.dp
+ val stripWidth=if(compact)72.dp else 78.dp
  val gap=4.dp
- val faderHeight=if(compact)54.dp else 108.dp
+ val faderHeight=if(compact)48.dp else 108.dp
  val colors=listOf(0L,0xFF33D69BL,0xFFF06A70L,0xFFE9B62FL,0xFF4FB0D8L,0xFFB49DF8L)
  fun edit(i:Int,f:(MixRack.Channel)->MixRack.Channel)=change(state.edit(i,f))
  fun route(to:Int,sc:Boolean){try{change(state.connect(selected,to,sc))}catch(e:IllegalArgumentException){routeError=e.message?:"Rota inválida"}}
@@ -71,10 +74,10 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
    Text(rackDb(b.gain)+" dB",fontSize=10.sp)
    Row(verticalAlignment=Alignment.CenterVertically){RackMeter(met,height=faderHeight);RackFader(b.gain,enabled,{v->edit(i){it.copy(gain=v)}},height=faderHeight)}
    Text("GR "+(met?.let{String.format(java.util.Locale.ROOT,"%.1f",it.gr)}?:"—"),fontSize=9.sp,color=c.onSurfaceVariant)
-   Row{listOf("M","S").forEach{label->val active=if(label=="M")b.mute else b.solo;Box(Modifier.weight(1f).height(32.dp).padding(1.dp).background(if(active)c.primary.copy(alpha=.35f)else c.background,RoundedCornerShape(4.dp)).clickable(enabled=enabled&&(label=="M"||i!=0)){edit(i){if(label=="M")it.copy(mute=!it.mute)else it.copy(solo=!it.solo)}},contentAlignment=Alignment.Center){Text(label,fontSize=11.sp)}}}
-   Box(Modifier.fillMaxWidth().height(30.dp).clickable{select(i);fx(i)},contentAlignment=Alignment.Center){Text("FX "+b.inserts.size,fontSize=10.sp,color=c.primary)}
+   Row{listOf("M","S").forEach{label->val active=if(label=="M")b.mute else b.solo;Box(Modifier.weight(1f).height(if(compact)26.dp else 32.dp).padding(1.dp).background(if(active)c.primary.copy(alpha=.35f)else c.background,RoundedCornerShape(4.dp)).clickable(enabled=enabled&&(label=="M"||i!=0)){edit(i){if(label=="M")it.copy(mute=!it.mute)else it.copy(solo=!it.solo)}},contentAlignment=Alignment.Center){Text(label,fontSize=11.sp)}}}
+   Box(Modifier.fillMaxWidth().height(if(compact)24.dp else 30.dp).clickable{select(i);fx(i)},contentAlignment=Alignment.Center){Text("FX "+b.inserts.size,fontSize=10.sp,color=c.primary)}
    Box{
-    Box(Modifier.fillMaxWidth().height(36.dp).clickable(enabled=enabled&&selected!=0&&i!=selected){routeTarget=i}.semantics{contentDescription=if(i==selected)"Origem selecionada" else "Conectar a "+b.name},contentAlignment=Alignment.Center){Text(if(i==selected)"↓" else "↑",fontSize=24.sp,color=if(i==selected||send)c.primary else if(side)Color(0xFFB49DF8)else c.onSurfaceVariant)}
+    Box(Modifier.fillMaxWidth().height(if(compact)28.dp else 36.dp).clickable(enabled=enabled&&selected!=0&&i!=selected){routeTarget=i}.semantics{contentDescription=if(i==selected)"Origem selecionada" else "Conectar a "+b.name},contentAlignment=Alignment.Center){Text(if(i==selected)"↓" else "↑",fontSize=24.sp,color=if(i==selected||send)c.primary else if(side)Color(0xFFB49DF8)else c.onSurfaceVariant)}
     DropdownMenu(routeTarget==i,{routeTarget=-1}){
      DropdownMenuItem(text={Text(if(send)"Remover envio" else "Rotear áudio")},onClick={routeTarget=-1;if(send)edit(selected){it.copy(sends=it.sends-i)}else route(i,false)})
      DropdownMenuItem(text={Text(if(side)"Remover sidechain" else "Sidechain")},onClick={routeTarget=-1;if(side)edit(i){it.copy(sidechain=null)}else route(i,true)})

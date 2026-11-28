@@ -411,24 +411,23 @@ class MainActivity:ComponentActivity(){
        val gestureWindow by rememberUpdatedState(window);val gestureVisible by rememberUpdatedState(visible)
        val gestureCursor by rememberUpdatedState(cursor);val gestureSelection by rememberUpdatedState(clipSelected)
        val seekEnabled=!busy&&!recording&&!monitorOnly
-       Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(TimelineMath.clock(cursor),fontWeight=FontWeight.Bold);Spacer(Modifier.weight(1f));Text(projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",fontSize=12.sp,maxLines=1)}
-       Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={zoom=(zoom/1.5f).coerceAtLeast(1f)}){Text("−")};Text("Zoom "+String.format(java.util.Locale.ROOT,"%.1f×",zoom),fontSize=12.sp);TextButton(onClick={zoom=(zoom*1.5f).coerceAtMost(12f)}){Text("+")};Spacer(Modifier.weight(1f));Text("Arraste a régua",fontSize=10.sp)}
-       Box(Modifier.weight(1f).fillMaxWidth()){
+       StudioMetaBar(TimelineMath.clock(cursor),bpm,songKey,zoom,projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",{page="Projeto"},{factor->zoom=TimelineMath.pinchZoom(zoom,factor)})
+       Box(Modifier.weight(1f).fillMaxWidth().timelinePinch{factor->zoom=TimelineMath.pinchZoom(zoom,factor)}){
         Column(Modifier.fillMaxSize()){
          Row(Modifier.fillMaxWidth().height(36.dp),verticalAlignment=Alignment.CenterVertically){
-          Text("Tempo",modifier=Modifier.width(76.dp).padding(start=4.dp),fontSize=11.sp)
+          Text("Tempo",modifier=Modifier.width(104.dp).padding(start=4.dp),fontSize=11.sp)
           TimelineRuler(window,visible,cursor,seekEnabled,Modifier.weight(1f).fillMaxHeight()){v->clipSelected="";seekTo(v)}
          }
          Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
         lanes.forEachIndexed{i,l->
          val wave=waveforms[l.file]
-         val col=Color(laneColor(l));val fg=MaterialTheme.colorScheme.onSurface
-         if(clipSelected==l.id&&l.frames>0){ClipActions(Modifier.fillMaxWidth().padding(start=76.dp),idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,cursor*48)!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{rename=l.id;title=l.name},{clipSelected=""})}
-         Box(Modifier.fillMaxWidth().height(64.dp)){
-         Row(Modifier.fillMaxWidth().fillMaxHeight().background(if(selected==l.id)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background,RoundedCornerShape(4.dp)),verticalAlignment=Alignment.CenterVertically){
-          Column(Modifier.width(76.dp).clickable{selected=l.id;clipSelected="";save()}.padding(4.dp)){Text("●  "+(i+1),color=col,fontSize=12.sp);Text(l.name,fontSize=11.sp,maxLines=2);Text(if(l.muted)"M" else if(l.solo)"S" else if(l.frames>0)"WAV" else "Vazia",color=col,fontSize=10.sp)}
+         val col=Color(laneColor(l));val fg=StudioTimelineInk.text
+         if(clipSelected==l.id&&l.frames>0){ClipActions(Modifier.fillMaxWidth().padding(start=104.dp),idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,cursor*48)!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{rename=l.id;title=l.name},{clipSelected=""})}
+         Box(Modifier.fillMaxWidth().height(66.dp)){
+         Row(Modifier.fillMaxWidth().fillMaxHeight().background(StudioTimelineInk.background,RoundedCornerShape(8.dp)),verticalAlignment=Alignment.CenterVertically){
+          StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}})
           val liveLane by rememberUpdatedState(l)
-          Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical=5.dp).pointerInput(l.id,seekEnabled){
+          Canvas(Modifier.weight(1f).fillMaxHeight().padding(start=3.dp,end=2.dp,top=4.dp,bottom=4.dp).pointerInput(l.id,seekEnabled){
            detectTapGestures{p->val cur=liveLane;val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);if(cur.frames>0&&TimelineMath.contains(cur.start,length(cur),at)){selected=cur.id;clipSelected=cur.id;save()}else{clipSelected="";if(seekEnabled)seekTo(at)}}
           }.pointerInput(l.id,idle,seekEnabled){
            if(!seekEnabled)return@pointerInput
@@ -451,12 +450,12 @@ class MainActivity:ComponentActivity(){
             }}
            }
           }){
-           for(k in 0..4){val x=size.width*k/4;drawLine(fg.copy(alpha=.12f),Offset(x,0f),Offset(x,size.height))}
+           for(k in 0..4){val x=size.width*k/4;drawLine(StudioTimelineInk.grid,Offset(x,0f),Offset(x,size.height))}
            if(l.frames>0){val x0=size.width*(l.start/48f-window)/visible;val width=size.width*length(l)/48f/visible
             clipRect{
              val top=3.dp.toPx().coerceAtMost(size.height/4);val h=(size.height-2*top).coerceAtLeast(0f)
-             drawRoundRect(col.copy(alpha=.16f),Offset(x0,top),androidx.compose.ui.geometry.Size(width,h),androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
-             drawRoundRect(col.copy(alpha=.55f),Offset(x0,top),androidx.compose.ui.geometry.Size(width,h),androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+             drawRoundRect(col.copy(alpha=.13f),Offset(x0,top),androidx.compose.ui.geometry.Size(width,h),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()))
+             drawRoundRect(col.copy(alpha=.55f),Offset(x0,top),androidx.compose.ui.geometry.Size(width,h),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()),style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
              val columns=wave?.let{Waveform.viewport(it,l.trimIn,l.trimOut,x0,width,ceil(size.width).toInt())}
              if(columns!=null){
               val center=size.height/2;val scale=h*.46f;val last=columns.high.lastIndex
@@ -468,7 +467,7 @@ class MainActivity:ComponentActivity(){
               shape.close();drawPath(shape,col.copy(alpha=.88f))
               drawLine(col.copy(alpha=.35f),Offset(columns.left,center),Offset(columns.right,center),strokeWidth=.65.dp.toPx())
              }
-             if(clipSelected==l.id){drawRect(fg,Offset(x0,1f),androidx.compose.ui.geometry.Size(width,(size.height-2).coerceAtLeast(1f)),style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()));drawCircle(fg,5.dp.toPx(),Offset(x0,size.height/2));drawCircle(fg,5.dp.toPx(),Offset(x0+width,size.height/2))}
+             if(clipSelected==l.id){drawRoundRect(fg,Offset(x0,1f),androidx.compose.ui.geometry.Size(width,(size.height-2).coerceAtLeast(1f)),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()),style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()));drawCircle(fg,5.dp.toPx(),Offset(x0,size.height/2));drawCircle(fg,5.dp.toPx(),Offset(x0+width,size.height/2))}
             }
            }
           }
@@ -478,11 +477,11 @@ class MainActivity:ComponentActivity(){
         OutlinedButton(onClick={trackGroup=null;addDialog=true},enabled=idle&&lanes.size<32,modifier=Modifier.fillMaxWidth()){Text("+ Adicionar pista")}
         Spacer(Modifier.fillMaxWidth().height(8.dp))
          }
-         Box(Modifier.fillMaxWidth().height(28.dp).padding(start=76.dp)){
+         Box(Modifier.fillMaxWidth().height(18.dp).padding(start=104.dp)){
           TimelineScrubArea(cursor,window,visible,seekEnabled,Modifier.fillMaxSize()){v->clipSelected="";seekTo(v)}
          }
         }
-        GlobalPlayhead(Modifier.matchParentSize(),76.dp,anchor)
+        GlobalPlayhead(Modifier.matchParentSize(),104.dp,anchor)
        }
        if(mixOpen&&active!=null&&!rackDock){
         val l=active
@@ -493,7 +492,7 @@ class MainActivity:ComponentActivity(){
         TextButton(onClick={page="Mix"},contentPadding=PaddingValues(horizontal=4.dp)){Text("Expandir",fontSize=11.sp)}
        }
        if(rackDock){
-        MixRackPanel(rack,rackSelected,{rackSelected=it},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1.25f).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(8.dp)).padding(4.dp),{updateRack(it)},{i->fx=MixRack.id(i);fxFrom="Estúdio";page="FX"},compact=true)
+        MixRackPanel(rack,rackSelected,{rackSelected=it},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1.2f).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(14.dp)).padding(4.dp),{updateRack(it)},{i->fx=MixRack.id(i);fxFrom="Estúdio";page="FX"},compact=true)
        }
        if(active!=null){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceEvenly){TextButton(onClick={fx=active.id;fxFrom=page;page="FX"}){Text("FX")};TextButton(onClick={rename=active.id;title=active.name},enabled=idle){Text("Nome")};TextButton(onClick={target=active.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},enabled=idle&&active.frames==0){Text("Importar")};TextButton(onClick={clipSelected=active.id},enabled=active.frames>0){Text("Editar")}}}
       }
@@ -656,7 +655,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.11 STREAMING · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.12 STUDIO LAYOUT · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){

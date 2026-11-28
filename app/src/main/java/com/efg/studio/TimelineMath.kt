@@ -2,6 +2,16 @@ package com.efg.studio
 import kotlin.math.*
 object TimelineMath {
  const val ANCHOR=.38f
+ fun pinchZoom(current:Float,factor:Float):Float {
+  if(!current.isFinite()||!factor.isFinite()||factor<=0f)return current.takeIf{it.isFinite()}?.coerceIn(1f,12f)?:1f
+  return (current*factor).coerceIn(1f,12f)
+ }
+ fun keyLabel(key:String):String=when{
+  key=="Não definida"||key.isBlank()->"—"
+  key.endsWith(" menor")->key.removeSuffix(" menor")+"m"
+  key.endsWith(" maior")->key.removeSuffix(" maior")
+  else->key
+ }
  fun window(cursor:Int,span:Int,anchor:Float=ANCHOR)=cursor-(span*anchor).roundToInt()
  fun atX(x:Float,width:Float,window:Int,span:Int)=(window+x/width.coerceAtLeast(1f)*span).roundToInt().coerceIn(0,599999)
  fun pan(cursor:Int,delta:Float,width:Float,span:Int)=(cursor-delta/width.coerceAtLeast(1f)*span).roundToInt().coerceIn(0,599999)
