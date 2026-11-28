@@ -20,7 +20,7 @@ import java.util.concurrent.*;
 
 final class UpdateCenter {
     static final String REPO="efgjfmanoh-del/EFG-Studio";
-    static final String API="https://api.github.com/repos/"+REPO+"/releases?per_page=20";
+    static final String API="https://api.github.com/repos/"+REPO+"/releases?per_page=100&page=";
     static final String BASE="https://github.com/"+REPO+"/releases/download/";
     static final String APK="EFG-Studio-Lab.apk";
     static final long MAX=512L*1024*1024;
@@ -87,14 +87,13 @@ final class UpdateCenter {
     void check(){
         if(checking||id>=0||verified||!alive)return;checking=true;status="Consultando canal exclusivo Lab…";refresh();
         worker.execute(()->{try{
-            JSONArray releases=new JSONArray(fetch(API,2*1024*1024));long best=installed;String tag=null;
-            for(int i=0;i<releases.length();i++){JSONObject r=releases.getJSONObject(i);String t=r.optString("tag_name");
-                if(r.optBoolean("draft")||!r.optBoolean("prerelease")||!t.matches("studio-lab-v[0-9]{1,10}"))continue;
-                long code=Long.parseLong(t.substring("studio-lab-v".length()));if(code<=best||code>Integer.MAX_VALUE)continue;
-                JSONArray assets=r.optJSONArray("assets");boolean manifest=false,apk=false;
-                if(assets!=null)for(int j=0;j<assets.length();j++){JSONObject z=assets.getJSONObject(j);if(!"uploaded".equals(z.optString("state")))continue;manifest|="update.json".equals(z.optString("name"));apk|=APK.equals(z.optString("name"));}
-                if(manifest&&apk){best=code;tag=t;}
+            String tag=null;boolean complete=false;
+            for(int page=1;page<=10;page++){
+                JSONArray releases=new JSONArray(fetch(API+page,8*1024*1024));
+                tag=LabReleaseCatalog.best(releases,installed,tag);
+                if(releases.length()<100){complete=true;break;}
             }
+            if(!complete)throw new IOException("Limite de páginas do canal");
             Info result=tag==null?null:new Info(new JSONObject(fetch(BASE+tag+"/update.json",65536)),tag);
             if(result!=null){int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES; if(!matches(signatures(a.getPackageManager().getPackageInfo(a.getPackageName(),flags)),result.cert))throw new SecurityException("Certificado incompatível com a instalação atual");}
             ui(()->{checking=false;checkedAt=System.currentTimeMillis();info=result;status=result==null?"Você já está atualizado":"Nova versão "+result.name+" disponível";refresh();});

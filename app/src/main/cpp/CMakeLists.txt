@@ -5,3 +5,7 @@ add_library(efgstudiooboe SHARED studio.cpp)
 target_compile_features(efgstudiooboe PRIVATE cxx_std_17)
 target_compile_options(efgstudiooboe PRIVATE -Wall -Wextra)
 target_link_libraries(efgstudiooboe PRIVATE oboe::oboe)
+
+add_library(efgdsp SHARED dsp_pitch.cpp dsp_jni.cpp)
+target_compile_features(efgdsp PRIVATE cxx_std_17)
+target_compile_options(efgdsp PRIVATE -Wall -Wextra -O2)

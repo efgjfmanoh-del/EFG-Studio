@@ -11,6 +11,19 @@ on:
 permissions:
   contents: read
 jobs:
+  native-dsp:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Native synthetic pitch regression and host benchmark
+        run: |
+          set -o pipefail
+          bash automation/test_native_dsp.sh | tee native-dsp-metrics.txt
+          echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT" > native-dsp-provenance.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-dsp-metrics
+          path: native-dsp-*.txt
   test:
     runs-on: ubuntu-24.04
     steps:
@@ -27,6 +40,7 @@ jobs:
       - run: bash automation/prepare-native-sdk.sh
       - run: python3 automation/test_updater_contract.py
       - run: python3 automation/check_connect_providers.py
+      - run: bash automation/test_native_dsp.sh --jni
       - run: gradle :app:testDebugUnitTest --no-daemon
       - uses: actions/upload-artifact@v4
         if: always()
@@ -34,7 +48,7 @@ jobs:
           name: unit-test-reports
           path: app/build/reports/tests/
   apk:
-    needs: test
+    needs: [test, native-dsp]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -56,14 +70,15 @@ jobs:
       - name: Verify APK and checkpoint
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/EFG-Studio-Lab-0.5.46-dev.apk
-          unzip -l dist/EFG-Studio-Lab-0.5.46-dev.apk | grep "lib/arm64-v8a/libefgstudiooboe.so"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/EFG-Studio-Lab-0.5.46-dev.apk > dist/signature.txt
+          cp app/build/outputs/apk/debug/app-debug.apk dist/EFG-Studio-Lab-0.5.47-dev.apk
+          unzip -l dist/EFG-Studio-Lab-0.5.47-dev.apk | grep "lib/arm64-v8a/libefgstudiooboe.so"
+          unzip -l dist/EFG-Studio-Lab-0.5.47-dev.apk | grep "lib/arm64-v8a/libefgdsp.so"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/EFG-Studio-Lab-0.5.47-dev.apk > dist/signature.txt
           echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT" > dist/provenance.txt
-          (cd dist && sha256sum EFG-Studio-Lab-0.5.46-dev.apk > SHA256SUMS)
+          (cd dist && sha256sum EFG-Studio-Lab-0.5.47-dev.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: EFG-Studio-Lab-0.5.46-dev
+          name: EFG-Studio-Lab-0.5.47-dev
           path: dist/
           if-no-files-found: error
           retention-days: 30
@@ -111,6 +126,7 @@ jobs:
           "$tools/apksigner" sign --ks "$RUNNER_TEMP/studio.p12" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out signed/EFG-Studio-Lab.apk "$RUNNER_TEMP/aligned.apk"
           "$tools/zipalign" -c -P 16 4 signed/EFG-Studio-Lab.apk
           unzip -l signed/EFG-Studio-Lab.apk | grep "lib/arm64-v8a/libefgstudiooboe.so"
+          unzip -l signed/EFG-Studio-Lab.apk | grep "lib/arm64-v8a/libefgdsp.so"
           "$tools/apksigner" verify --verbose --print-certs signed/EFG-Studio-Lab.apk | tee signed/signature.txt
           grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" signed/signature.txt
           grep -Fx "Number of signers: 1" signed/signature.txt

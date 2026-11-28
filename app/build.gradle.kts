@@ -12,8 +12,8 @@ android {
   minSdk = 26
   targetSdk = 35
   externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared","-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON") } }
-  versionCode = 61
-  versionName = "0.5.46-dev"
+  versionCode = 62
+  versionName = "0.5.47-dev"
  }
  buildFeatures { compose = true; prefab = true }
  externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
@@ -31,4 +31,9 @@ dependencies {
  implementation("androidx.compose.ui:ui")
  testImplementation("junit:junit:4.13.2")
  testImplementation("org.json:json:20240303")
+}
+
+// Host tests load the exact native DSP implementation, not a Kotlin substitute.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+ systemProperty("java.library.path", rootProject.file("build/native-host").absolutePath)
 }

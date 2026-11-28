@@ -39,3 +39,7 @@ assert manifest.find("./application").get(ns+"label")=="EFG Studio Lab"
 assert all(p.get(ns+"authorities").startswith("${applicationId}.") for p in manifest.findall("./application/provider"))
 assert not any(x.get(ns+"name")=="com.efg.connect.action.IMPORT_PROJECT" for x in activity.findall("./intent-filter/action"))
 print("Lab isolation contract passed")
+
+assert "per_page=100&page=" in s and "LabReleaseCatalog.best(releases,installed,tag)" in s
+assert "if(!complete)throw new IOException" in s
+print("Lab paginated discovery guard passed")
