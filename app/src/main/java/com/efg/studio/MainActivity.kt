@@ -65,7 +65,7 @@ class MainActivity:ComponentActivity(){
   Palette("EFG Girassol",BrandThemes.GIRASSOL.bg,BrandThemes.GIRASSOL.card,BrandThemes.GIRASSOL.line,BrandThemes.GIRASSOL.text,BrandThemes.GIRASSOL.muted,BrandThemes.GIRASSOL.primary,BrandThemes.GIRASSOL.onAccent)
  )
 
- private data class Lane(val id:String,val name:String,val file:String="",val gain:Float=.7f,val pan:Float=0f,val muted:Boolean=false,val solo:Boolean=false,val start:Int=0,val hp:Boolean=false,val drive:Float=0f,val frames:Int=0,val trimIn:Int=0,val trimOut:Int=0,val sidechain:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null,val color:Long=0L,val icon:String="audio",val clipGainDb:Float=0f,val envelope:ClipEnvelope=ClipEnvelope(),val frozen:Lane?=null,val isBeat:Boolean=BeatImportPolicy.isBeatPreset(name),val trackId:String=id)
+ private data class Lane(val id:String,val name:String,val file:String="",val gain:Float=.7f,val pan:Float=0f,val muted:Boolean=false,val solo:Boolean=false,val start:Int=0,val hp:Boolean=false,val drive:Float=0f,val frames:Int=0,val trimIn:Int=0,val trimOut:Int=0,val sidechain:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null,val color:Long=0L,val icon:String="audio",val clipGainDb:Float=0f,val envelope:ClipEnvelope=ClipEnvelope(),val frozen:Lane?=null,val isBeat:Boolean=BeatImportPolicy.isBeatPreset(name),val trackId:String=id,val tuneSource:String="")
  private val lanes=mutableStateListOf<Lane>()
  private var rack by mutableStateOf(MixRack.State())
  private fun rackLane(i:Int)=rack.channel(i).let{Lane(MixRack.id(i),it.name,inserts=it.inserts)}
@@ -154,7 +154,8 @@ class MainActivity:ComponentActivity(){
  private var masterGain by mutableFloatStateOf(0f)
  private var masterCeiling by mutableFloatStateOf(-1f)
  private fun projectKey(k:String)=if(projectId=="legacy")k else "project."+projectId+"."+k
- private fun master()=Wav.Master(masterOn,masterGain,masterCeiling)
+ private var masterMode by mutableStateOf(MasterDynamics.Mode.LEGACY)
+ private fun master()=Wav.Master(masterOn,masterGain,masterCeiling,masterMode)
  private fun length(l:Lane)=if(l.frames>0)(l.frames-l.trimIn-l.trimOut).coerceAtLeast(1)else 0
  private fun loadProjects(){
   val raw=prefs.getString("projects",null)
@@ -393,6 +394,27 @@ class MainActivity:ComponentActivity(){
    runOnUiThread{if(!closed){busy=false;if(projectId==activeProject&&lanes.any{it==l}){vocalPitch=outcome.getOrNull();vocalPitchLane=l.name;status=outcome.exceptionOrNull()?.let{"Erro: "+it.message}?:"Análise vocal concluída."}}}
   }
  }
+ private fun tuneOriginal(l:Lane):String=if(l.file.startsWith("tune-")&&l.tuneSource.isNotBlank())l.tuneSource else l.file
+ private fun applyTune(settings:TuneCorrection.Settings){
+  if(!idle)return
+  val l=lanes.firstOrNull{it.id==selected&&it.frames>0&&it.frozen==null&&!it.isBeat}?:run{status="Selecione um clipe vocal não congelado.";return}
+  val source=File(filesDir,tuneOriginal(l));val dest=File(filesDir,"tune-"+UUID.randomUUID()+".wav");val project=projectId
+  busy=true;status="EFG Tune: processando voz…"
+  thread{
+   val result=runCatching{TuneCorrection.render(source,dest,l.trimIn,l.trimOut,settings)}
+   runOnUiThread{if(!closed){busy=false;val i=lanes.indexOf(l);val corrected=result.getOrNull()
+    if(corrected!=null&&i>=0&&project==projectId){lanes[i]=l.copy(file=dest.name,tuneSource=source.name);vocalPitch=null;save();status="Afinação aplicada · "+corrected.changedRegions+" regiões · original preservado."}
+    else{dest.delete();status="Erro: "+(result.exceptionOrNull()?.message?:"Sessão alterada.")}
+   }else dest.delete()}
+  }
+ }
+ private fun restoreTune(){
+  if(!idle)return
+  val l=lanes.firstOrNull{it.id==selected&&it.file.startsWith("tune-")&&it.tuneSource.isNotBlank()&&it.frozen==null}?:return
+  val info=runCatching{Wav.info(File(filesDir,l.tuneSource))}.getOrNull()
+  if(info==null||info.frames!=l.frames){status="Erro: original indisponível; correção preservada.";return}
+  change(l.id){it.copy(file=l.tuneSource,tuneSource="")};vocalPitch=null;status="Vocal original restaurado."
+ }
  private var masterMeter by mutableStateOf<MasterMeter.Result?>(null)
  private fun analyzeMaster(){
   if(!idle)return
@@ -485,9 +507,9 @@ class MainActivity:ComponentActivity(){
   }
  }
  private fun renameProject(name:String){if(!idle||name.isBlank())return;val i=projects.indexOfFirst{it.id==projectId};if(i>=0){projects[i]=projects[i].copy(name=name.trim().take(64));saveProjectInfo();save();saveProjects();status="Projeto salvo localmente."}}
- private fun encodeLane(l:Lane):JSONObject=JSONObject().put("id",l.id).put("trackId",l.trackId).put("name",l.name).put("color",l.color).put("icon",l.icon).put("isBeat",l.isBeat).put("clipGainDb",l.clipGainDb.toDouble()).put("fadeInStart",l.envelope.inStart).put("fadeInFrames",l.envelope.inFrames).put("fadeOutEnd",l.envelope.outEnd).put("fadeOutFrames",l.envelope.outFrames).put("file",l.file).put("gain",l.gain.toDouble()).put("pan",l.pan.toDouble()).put("muted",l.muted).put("solo",l.solo).put("start",l.start).put("hp",l.hp).put("drive",l.drive.toDouble()).put("trimIn",l.trimIn).put("trimOut",l.trimOut).put("sidechain",l.sidechain).put("duck",l.duck.toDouble()).put("inserts",encodeSlots(l)).also{j->l.frozen?.let{j.put("frozenSource",encodeLane(it.copy(frozen=null)))}}
+ private fun encodeLane(l:Lane):JSONObject=JSONObject().put("id",l.id).put("trackId",l.trackId).put("tuneSource",l.tuneSource).put("name",l.name).put("color",l.color).put("icon",l.icon).put("isBeat",l.isBeat).put("clipGainDb",l.clipGainDb.toDouble()).put("fadeInStart",l.envelope.inStart).put("fadeInFrames",l.envelope.inFrames).put("fadeOutEnd",l.envelope.outEnd).put("fadeOutFrames",l.envelope.outFrames).put("file",l.file).put("gain",l.gain.toDouble()).put("pan",l.pan.toDouble()).put("muted",l.muted).put("solo",l.solo).put("start",l.start).put("hp",l.hp).put("drive",l.drive.toDouble()).put("trimIn",l.trimIn).put("trimOut",l.trimOut).put("sidechain",l.sidechain).put("duck",l.duck.toDouble()).put("inserts",encodeSlots(l)).also{j->l.frozen?.let{j.put("frozenSource",encodeLane(it.copy(frozen=null)))}}
  private fun decodeLane(o:JSONObject,allowFrozen:Boolean=true):Lane{
-  val l=metadata(Lane(o.getString("id"),o.getString("name"),o.optString("file"),o.optDouble("gain",.7).toFloat(),o.optDouble("pan",0.0).toFloat(),o.optBoolean("muted"),o.optBoolean("solo"),o.optInt("start"),o.optBoolean("hp"),o.optDouble("drive",0.0).toFloat(),trimIn=o.optInt("trimIn"),trimOut=o.optInt("trimOut"),sidechain=o.optString("sidechain"),duck=o.optDouble("duck",0.0).toFloat(),inserts=decodeSlots(o),color=o.optLong("color"),icon=o.optString("icon","audio"),clipGainDb=ClipGain.safe(o.optDouble("clipGainDb",0.0).toFloat()),envelope=ClipEnvelope(o.optInt("fadeInStart").coerceIn(0,Wav.MAX_FRAMES),o.optInt("fadeInFrames").coerceIn(0,480000),o.optInt("fadeOutEnd").coerceIn(0,Wav.MAX_FRAMES),o.optInt("fadeOutFrames").coerceIn(0,480000)),trackId=o.optString("trackId",o.getString("id")).ifBlank{o.getString("id")}))
+  val l=metadata(Lane(o.getString("id"),o.getString("name"),o.optString("file"),o.optDouble("gain",.7).toFloat(),o.optDouble("pan",0.0).toFloat(),o.optBoolean("muted"),o.optBoolean("solo"),o.optInt("start"),o.optBoolean("hp"),o.optDouble("drive",0.0).toFloat(),trimIn=o.optInt("trimIn"),trimOut=o.optInt("trimOut"),sidechain=o.optString("sidechain"),duck=o.optDouble("duck",0.0).toFloat(),inserts=decodeSlots(o),color=o.optLong("color"),icon=o.optString("icon","audio"),clipGainDb=ClipGain.safe(o.optDouble("clipGainDb",0.0).toFloat()),envelope=ClipEnvelope(o.optInt("fadeInStart").coerceIn(0,Wav.MAX_FRAMES),o.optInt("fadeInFrames").coerceIn(0,480000),o.optInt("fadeOutEnd").coerceIn(0,Wav.MAX_FRAMES),o.optInt("fadeOutFrames").coerceIn(0,480000)),trackId=o.optString("trackId",o.getString("id")).ifBlank{o.getString("id")},tuneSource=o.optString("tuneSource").takeIf{File(it).name==it}.orEmpty()))
   val source=if(allowFrozen)o.optJSONObject("frozenSource")?.let{decodeLane(it,false)}else null
   return l.copy(frozen=source?.takeIf{it.id==l.id&&it.file.isNotBlank()&&File(it.file).name==it.file&&it.frames>0},isBeat=o.optBoolean("isBeat",BeatImportPolicy.isBeatPreset(l.name)))
  }
@@ -500,7 +522,7 @@ class MainActivity:ComponentActivity(){
   prefs.edit().putString(projectKey("rack"),JSONObject().put("channels",busJson).put("assign",assign).toString()).apply()
   val arr=JSONArray()
   lanes.forEach{l->arr.put(encodeLane(l))}
-  prefs.edit().putString(projectKey("lanes"),arr.toString()).putString(projectKey("selected"),selected).putBoolean(projectKey("masterOn"),masterOn).putFloat(projectKey("masterGain"),masterGain).putFloat(projectKey("masterCeiling"),masterCeiling).putInt("theme",paletteIndex).putString("motion",motion).apply()
+  prefs.edit().putString(projectKey("lanes"),arr.toString()).putString(projectKey("selected"),selected).putBoolean(projectKey("masterOn"),masterOn).putFloat(projectKey("masterGain"),masterGain).putFloat(projectKey("masterCeiling"),masterCeiling).putString(projectKey("masterMode"),masterMode.name).putInt("theme",paletteIndex).putString("motion",motion).apply()
  }
  private fun load(){
   val originalManifest=prefs.getString(projectKey("connectManifest"),null)
@@ -511,7 +533,7 @@ class MainActivity:ComponentActivity(){
   lyrics=prefs.getString(projectKey("lyrics"),"")?:"";bpm=prefs.getInt(projectKey("bpm"),120).coerceIn(20,300);musicalRuler=prefs.getBoolean(projectKey("musicalRuler"),false);snapMode=MusicalGrid.Snap.parse(prefs.getString(projectKey("snapMode"),"OFF")?:"OFF");metronome=prefs.getBoolean(projectKey("metronome"),false);songKey=prefs.getString(projectKey("songKey"),"Não definida")?:"Não definida";inputChoice=prefs.getString(projectKey("inputChoice"),"")?:"";outputChoice=prefs.getString(projectKey("outputChoice"),"")?:"";latencyMs=prefs.getInt(projectKey("latencyMs"),0).coerceIn(-500,500);autoTakeTiming=prefs.getBoolean(projectKey("autoTakeTiming"),true);takeTimingNote="";bufferFrames=AudioBufferConfig.normalize(prefs.getInt(projectKey("bufferFrames"),0));captureMode=CaptureQuality.mode(prefs.getString(projectKey("captureMode"),"MIC")?:"MIC");audioBackend=AudioBackend.parse(prefs.getString(projectKey("audioBackend"),"STANDARD")?:"STANDARD");capture24=prefs.getBoolean(projectKey("capture24"),false);autoStableBuffer=prefs.getBoolean(projectKey("autoStableBuffer"),false);actualBits=null;actualCapture=null;captureStats=CaptureQuality.Stats();actualBuffer=null;actualIn=null;actualOut=null
   beatImportNote=prefs.getString(projectKey("beatImportNote"),"")?:""
   exactBpm=prefs.getString(projectKey("exactBpm"),null)?.toDoubleOrNull()?.takeIf{it.isFinite()&&it in 20.0..300.0}?:bpm.toDouble();projectMeter=prefs.getInt(projectKey("meter"),4).coerceIn(1,16);firstBarOffset=prefs.getString(projectKey("firstBarOffset"),null)?.toDoubleOrNull()?.takeIf{it.isFinite()&&it in 0.0..600.0}?:0.0
-  masterOn=prefs.getBoolean(projectKey("masterOn"),false);masterGain=prefs.getFloat(projectKey("masterGain"),0f);masterCeiling=prefs.getFloat(projectKey("masterCeiling"),-1f)
+  masterOn=prefs.getBoolean(projectKey("masterOn"),false);masterGain=prefs.getFloat(projectKey("masterGain"),0f);masterCeiling=prefs.getFloat(projectKey("masterCeiling"),-1f);masterMode=MasterDynamics.mode(prefs.getString(projectKey("masterMode"),"LEGACY")?:"LEGACY")
   val raw=prefs.getString(projectKey("lanes"),null)
   if(raw!=null){try{val a=JSONArray(raw);for(i in 0 until a.length()){val o=a.getJSONObject(i)
    lanes.add(decodeLane(o))
@@ -1097,10 +1119,11 @@ class MainActivity:ComponentActivity(){
         alignment?.let{v->Text("Posição sugerida: "+(v.start/48)+" ms · correlação "+String.format(java.util.Locale.ROOT,"%.2f",v.score));Button(onClick={if(lanes.contains(v.target)&&lanes.contains(v.reference)){change(v.target.id){it.copy(start=v.start)};alignment=null}},enabled=idle&&lanes.contains(v.target)&&lanes.contains(v.reference)){Text("Aplicar deslocamento")}}
         Text("Compara até 8 s de envelopes. Não faz warp nem sincroniza sílabas; confirme pelo ouvido.",fontSize=11.sp)
        }
-       VocalPitchPanel(vocalPitch,vocalPitchLane,idle&&lanes.any{it.id==selected&&it.frames>0},{analyzeVocal()},Modifier.weight(1f))
+       val tuneLane=lanes.firstOrNull{it.id==selected}
+       VocalPitchPanel(vocalPitch,vocalPitchLane,idle&&lanes.any{it.id==selected&&it.frames>0},{analyzeVocal()},Modifier.weight(1f),songKey=songKey,clipId=selected,canCorrect=idle&&tuneLane?.let{it.frames>0&&!it.isBeat&&it.frozen==null&&length(it)<=TuneCorrection.MAX_CLIP_FRAMES}==true,canRestore=idle&&tuneLane?.let{it.file.startsWith("tune-")&&it.tuneSource.isNotBlank()&&it.frozen==null}==true,onCorrect={applyTune(it)},onRestore={restoreTune()})
       }}
       "Piano Roll"->{NotePatternPanel(projectId,bpm,NotePattern.decode(prefs.getString(projectKey("notePattern"),null)),idle&&lanes.size<32,{s->prefs.edit().putString(projectKey("notePattern"),s.encode()).apply()},{s->createNotes(s);page="Estúdio"},Modifier.weight(1f))}
-      "Master"->{Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){Disclosure("EFG Master · experimental",true){Text("Compressor estéreo e limitador de pico de amostra");Switch(masterOn,{masterOn=it;save()},enabled=canMix);Text("Ganho "+String.format(java.util.Locale.ROOT,"%.1f dB",masterGain));Slider(masterGain,{masterGain=it;save()},valueRange=-12f..12f,enabled=canMix&&masterOn);Text("Teto "+String.format(java.util.Locale.ROOT,"%.1f dBFS",masterCeiling));Slider(masterCeiling,{masterCeiling=it;save()},valueRange=-6f..-.1f,enabled=canMix&&masterOn);Text("Master estéreo ao vivo e no render. Limitação por pico de amostra.");OutlinedButton(onClick={preview()},enabled=idle&&audio().isNotEmpty()){Text("Ouvir master")};OutlinedButton(onClick={exporter.launch("EFG-master.wav")},enabled=idle&&audio().isNotEmpty()){Text("Exportar WAV")}};Disclosure("Medição offline do master",true){Text("LUFS integrado com gate e curto (últimos 3 s completos). Pico entre amostras estimado 4x por interpolação cúbica, não True Peak certificado.");OutlinedButton(onClick={analyzeMaster()},enabled=idle&&audio().isNotEmpty()){Text("Medir render atual")};masterMeter?.let{m->val label:(Double?)->String={v->v?.let{String.format(java.util.Locale.ROOT,"%.1f",it)}?:"—"};Text("Integrado: "+label(m.integrated)+" LUFS");Text("Curto: "+label(m.shortTerm)+" LUFS");Text("Pico amostra: "+label(m.samplePeak)+" dBFS");Text("Pico interpolado: "+label(m.estimatedPeak)+" dB");Text("Última medição: render anterior; repita após editar.",fontSize=11.sp)}}}}
+      "Master"->{Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){Disclosure("EFG Master · Dinâmica",true){Text("Compressor e limitador estéreo vinculados · sem lookahead");Row(Modifier.horizontalScroll(rememberScrollState())){MasterDynamics.Mode.entries.forEach{mode->FilterChip(selected=masterMode==mode,onClick={masterMode=mode;save()},label={Text(mode.label)},enabled=canMix)}};Switch(masterOn,{masterOn=it;save()},enabled=canMix);Text("Ganho "+String.format(java.util.Locale.ROOT,"%.1f dB",masterGain));Slider(masterGain,{masterGain=it;save()},valueRange=-12f..12f,enabled=canMix&&masterOn);Text("Teto "+String.format(java.util.Locale.ROOT,"%.1f dBFS",masterCeiling));Slider(masterCeiling,{masterCeiling=it;save()},valueRange=-6f..-.1f,enabled=canMix&&masterOn);Text("Master estéreo ao vivo e no render. Modos novos: ataque e soltura suaves, teto por pico de amostra. Não é True Peak.");OutlinedButton(onClick={preview()},enabled=idle&&audio().isNotEmpty()){Text("Ouvir master")};OutlinedButton(onClick={exporter.launch("EFG-master.wav")},enabled=idle&&audio().isNotEmpty()){Text("Exportar WAV")}};Disclosure("Medição offline do master",true){Text("LUFS integrado com gate e curto (últimos 3 s completos). Pico entre amostras estimado 4x por interpolação cúbica, não True Peak certificado.");OutlinedButton(onClick={analyzeMaster()},enabled=idle&&audio().isNotEmpty()){Text("Medir render atual")};masterMeter?.let{m->val label:(Double?)->String={v->v?.let{String.format(java.util.Locale.ROOT,"%.1f",it)}?:"—"};Text("Integrado: "+label(m.integrated)+" LUFS");Text("Curto: "+label(m.shortTerm)+" LUFS");Text("Pico amostra: "+label(m.samplePeak)+" dBFS");Text("Pico interpolado: "+label(m.estimatedPeak)+" dB");Text("Última medição: render anterior; repita após editar.",fontSize=11.sp)}}}}
       "Letra"->{
        Column(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
         Text("Letra · "+(projects.firstOrNull{it.id==projectId}?.name?:"Projeto"),fontWeight=FontWeight.Bold,fontSize=17.sp)
@@ -1252,7 +1275,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.41 · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.42 · Projetos locais");Text("EFG Tune inicial: correção offline não destrutiva; retorno afinado ao vivo ainda pendente.")}
       }
      }
      if(page!="Projetos"){

@@ -34,6 +34,7 @@ object LiveDsp {
   private val missingControl=Control(muted=true)
   private var priorSnapshot:Snapshot?=null
   private var hasSolo=false
+  private val masterDynamics=MasterDynamics.Processor()
   private var masterGain=1f
   private var ceiling=32767f
   private val audible=BooleanArray(ids.size)
@@ -71,6 +72,7 @@ object LiveDsp {
     hasSolo=controls.indices.any{leaders[it]==it&&controls[it].solo&&!controls[it].muted}
     masterGain=10f.pow(snapshot.master.gainDb.coerceIn(-12f,12f)/20f)
     ceiling=32767f*10f.pow(snapshot.master.ceilingDb.coerceIn(-6f,-.1f)/20f)
+    masterDynamics.configure(snapshot.master)
     priorSnapshot=snapshot
    }
    tapId=ids.getOrNull(leaderFor(requestedTap)).orEmpty()
@@ -114,7 +116,9 @@ object LiveDsp {
    var peakOut=0f;var finalL=0f;var finalR=0f;var legacyMinGain=1f
    for(j in 0 until frames){
     var l=rackEngine.left(j);var r=rackEngine.right(j)
-    if(snapshot.master.enabled){
+    if(snapshot.master.enabled&&snapshot.master.mode!=MasterDynamics.Mode.LEGACY){
+     masterDynamics.process(l,r);l=masterDynamics.left;r=masterDynamics.right;legacyMinGain=min(legacyMinGain,masterDynamics.reduction)
+    }else if(snapshot.master.enabled){
      l*=masterGain;r*=masterGain;val peak=max(abs(l),abs(r));val knee=ceiling*.55f
      val compressed=if(peak>knee)knee+(peak-knee)/3f else peak
      val g=if(peak>0f)min(1f,min(ceiling,compressed)/peak)else 1f

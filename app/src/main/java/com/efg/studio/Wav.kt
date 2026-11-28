@@ -53,7 +53,7 @@ object Wav {
    }
   }
  }
- data class Master(val enabled:Boolean=false,val gainDb:Float=0f,val ceilingDb:Float=-1f)
+ data class Master(val enabled:Boolean=false,val gainDb:Float=0f,val ceilingDb:Float=-1f,val mode:MasterDynamics.Mode=MasterDynamics.Mode.LEGACY)
  fun clipLength(frames:Int,trimIn:Int,trimOut:Int):Int {
   require(frames>0 && trimIn>=0 && trimOut>=0 && trimIn.toLong()+trimOut<frames)
   return frames-trimIn-trimOut

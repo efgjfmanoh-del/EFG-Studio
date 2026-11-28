@@ -3,7 +3,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import kotlin.math.*
 
-/** Offline PCM16 48 kHz meter. BS.1770 K-weighting + 400 ms / 100 ms gated blocks.
+/** Offline PCM16/24 48 kHz meter. BS.1770 K-weighting + 400 ms / 100 ms gated blocks.
  * Cubic 4x intersample estimate is NOT a compliant true-peak meter. */
 object MasterMeter {
  data class Result(val integrated:Double?,val shortTerm:Double?,val samplePeak:Double?,val estimatedPeak:Double?,val frames:Int)
@@ -31,11 +31,11 @@ object MasterMeter {
   val hist=Array(channels){DoubleArray(4)};val blocks=ArrayList<Double>();val hundred=4800;val bins=ArrayList<Double>()
   var sum=0.0;var count=0;var sp=0.0;var tp=0.0;var pos=0
   RandomAccessFile(file,"r").use{f->
-   f.seek(info.offset);val data=ByteArray(4096*channels*2)
-   while(pos<info.frames){val n=min(4096,info.frames-pos);f.readFully(data,0,n*channels*2)
+   f.seek(info.offset);val data=ByteArray(4096*info.frameBytes)
+   while(pos<info.frames){val n=min(4096,info.frames-pos);f.readFully(data,0,n*info.frameBytes)
     for(i in 0 until n){
-     for(ch in 0 until channels){val k=(i*channels+ch)*2
-      val x=((data[k].toInt() and 255) or (data[k+1].toInt() shl 8)).toShort()/32768.0
+     for(ch in 0 until channels){val k=(i*channels+ch)*info.sampleBytes
+      val x=PcmSamples.read(data,k,info.bits)/32768.0
       sp=max(sp,abs(x));val h=hist[ch];h[0]=h[1];h[1]=h[2];h[2]=h[3];h[3]=x
       if(pos+i>=3)for(j in 1..3)tp=max(tp,abs(cubic(h[0],h[1],h[2],h[3],j*.25)))
       val y=filters[ch].step(x);sum+=y*y

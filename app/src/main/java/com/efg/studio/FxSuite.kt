@@ -10,7 +10,7 @@ object FxSuite {
   private class Line(val length:Int){
    val data=FloatArray(length);var pos=0;var filtered=0f
    fun comb(input:Float,feedback:Float,damping:Float):Float{val y=data[pos];filtered+=(1-damping)*(y-filtered);data[pos]=input+feedback*filtered;if(++pos==length)pos=0;return y}
-   fun diffuse(input:Float):Float{val y=data[pos];val out=y-input*.5f;data[pos]=input+y*.5f;if(++pos==length)pos=0;return out}
+   fun diffuse(input:Float):Float{val y=data[pos];val out=y-input*.5f;data[pos]=input+out*.5f;if(++pos==length)pos=0;return out}
   }
   private val combs=Array(2){ch->(if(model=="plate")intArrayOf(853,1091,1297,1559,1867,2089,2477,2903)else intArrayOf(1493,1601,1747,1867,1999,2131,2281,2473)).map{Line(it+ch*23)}.toTypedArray()}
   private val allpass=Array(2){ch->intArrayOf(347,113,53).map{Line(it+ch*11)}.toTypedArray()}
@@ -28,7 +28,7 @@ object FxSuite {
   }
  }
  class Processor(private val kind:Inserts.Kind,private val model:String=""){
-  private val size=when(kind){Inserts.Kind.DELAY->96002;Inserts.Kind.REVERB->16384;Inserts.Kind.CHORUS->2402;else->1}
+  private val size=when(kind){Inserts.Kind.DELAY->96002;Inserts.Kind.REVERB->1;Inserts.Kind.CHORUS->2402;else->1}
   private val dl=FloatArray(size);private val dr=FloatArray(size)
   private var pos=0;private var phase=0.0
   private val lo=FloatArray(2);private val hi=FloatArray(2)

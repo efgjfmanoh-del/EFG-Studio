@@ -6,7 +6,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
@@ -14,11 +16,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
 
-@Composable fun VocalPitchPanel(result:VocalPitch.Result?,lane:String,enabled:Boolean,onAnalyze:()->Unit,modifier:Modifier=Modifier){
+@Composable fun VocalPitchPanel(result:VocalPitch.Result?,lane:String,enabled:Boolean,onAnalyze:()->Unit,modifier:Modifier=Modifier,songKey:String="",clipId:String="",canCorrect:Boolean=false,canRestore:Boolean=false,onCorrect:(TuneCorrection.Settings)->Unit={},onRestore:()->Unit={}){
  val c=MaterialTheme.colorScheme
  Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-  Text("EFG Tune · Análise F0",fontSize=20.sp,fontWeight=FontWeight.Bold)
-  Text("Análise monofônica offline da pista selecionada, até 60 s. Não corrige a afinação.",fontSize=12.sp,color=c.onSurfaceVariant)
+  Text("EFG Tune · Vocal",fontSize=20.sp,fontWeight=FontWeight.Bold)
+  var settings by remember(clipId,songKey){mutableStateOf(TuneCorrection.fromKey(songKey))}
+  Text("Correção offline inicial · vocal mono até 60 s · mesma duração e posição · WAV original preservado.",fontSize=12.sp,color=c.onSurfaceVariant)
+  Text("Escala",fontWeight=FontWeight.Bold)
+  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){TuneCorrection.Scale.entries.forEach{scale->FilterChip(selected=settings.scale==scale,onClick={settings=settings.copy(scale=scale)},label={Text(scale.label)},enabled=canCorrect)}}
+  if(settings.scale!=TuneCorrection.Scale.CHROMATIC)Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){TuneCorrection.roots.forEachIndexed{i,n->FilterChip(selected=settings.root==i,onClick={settings=settings.copy(root=i)},label={Text(n)},enabled=canCorrect)}}
+  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+   FilterChip(selected=false,onClick={settings=settings.copy(amount=.55f,speedMs=120f)},label={Text("Natural")},enabled=canCorrect)
+   FilterChip(selected=false,onClick={settings=settings.copy(amount=.85f,speedMs=50f)},label={Text("Melódico")},enabled=canCorrect)
+   FilterChip(selected=false,onClick={settings=settings.copy(amount=1f,speedMs=5f)},label={Text("Rápido")},enabled=canCorrect)
+  }
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){FxKnob("Intensidade",settings.amount*100,0f..100f,"%",canCorrect){settings=settings.copy(amount=it/100)};FxKnob("Resposta",settings.speedMs,5f..250f,"ms",canCorrect){settings=settings.copy(speedMs=it)}}
+  Button(onClick={onCorrect(settings)},enabled=canCorrect&&settings.amount>0f,modifier=Modifier.fillMaxWidth()){Text("Aplicar correção vocal")}
+  if(canRestore)OutlinedButton(onClick=onRestore,modifier=Modifier.fillMaxWidth()){Text("Restaurar áudio original")}
+  Text("Pare a reprodução para aplicar. O retorno ao vivo não recebe este processamento. Não há preservação de formantes certificada.",fontSize=11.sp,color=c.onSurfaceVariant)
+  HorizontalDivider()
   Button(onClick=onAnalyze,enabled=enabled,modifier=Modifier.fillMaxWidth()){Text("Analisar vocal selecionado")}
   result?.let{r->
    Text("Última análise: "+lane+" · "+r.analyzedMs/1000f+" s")
