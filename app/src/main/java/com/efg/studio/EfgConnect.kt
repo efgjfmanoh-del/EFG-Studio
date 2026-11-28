@@ -13,7 +13,7 @@ object EfgConnect {
  const val MAX_BEAT=60L*1024*1024
  const val MAX_MANIFEST=2L*1024*1024
  data class Marker(val id:String,val label:String,val seconds:Double)
- data class Meta(val raw:String,val title:String,val lyrics:String,val bpm:Double,val meter:Int,val offset:Double,val duration:Double,val key:String,val transferId:String,val beatPath:String,val bytes:Long,val sha256:String,val markers:List<Marker>)
+ data class Meta(val raw:String,val title:String,val lyrics:String,val bpm:Double,val meter:Int,val offset:Double,val duration:Double,val key:String,val transferId:String,val beatPath:String,val bytes:Long,val sha256:String,val markers:List<Marker>,val originalName:String,val projectId:String,val revisionId:String,val sourceApp:String)
  private fun finite(v:Double)=v.isFinite()
  private fun uuid(o:JSONObject,k:String):String=UUID.fromString(o.getString(k)).toString().also{require(it.equals(o.getString(k),true))}
  fun parse(raw:String):Meta{
@@ -21,7 +21,7 @@ object EfgConnect {
   val o=JSONObject(raw)
   require(o.getString("schema")=="efg.music-project.v1"&&o.getInt("protocolVersion")==1&&o.getString("direction")=="toStudio")
   require(o.getString("sourceApp") in listOf("com.lyriclab.efg","com.lyriclab.efg.qa"))
-  val transfer=uuid(o,"transferId");uuid(o,"projectId");uuid(o,"revisionId")
+  val transfer=uuid(o,"transferId");val project=uuid(o,"projectId");val revision=uuid(o,"revisionId")
   if(!o.isNull("parentRevisionId"))uuid(o,"parentRevisionId")
   val title=o.getString("title");require(title.isNotBlank()&&title.length<=200)
   val lyrics=o.getString("freeLyrics");require(lyrics.length<=100000)
@@ -53,7 +53,9 @@ object EfgConnect {
   }
   val beat=o.getJSONObject("assets").getJSONObject("beat");val path=beat.getString("path");val bytes=beat.getLong("sizeBytes");val sha=beat.getString("sha256").lowercase(java.util.Locale.ROOT)
   require(path.matches(Regex("beat/audio\\.(wav|mp3|m4a|ogg|flac|aac)"))&&bytes in 1..MAX_BEAT&&sha.matches(Regex("[a-f0-9]{64}"))&&sha.any{it!='0'})
-  return Meta(raw,title,lyrics,bpm,numerator,offset,duration,key,transfer,path,bytes,sha,markers)
+  ConnectLyrics.parse(o)
+  val name=beat.optString("originalName","Instrumental");require(name.length in 1..256)
+  return Meta(raw,title,lyrics,bpm,numerator,offset,duration,key,transfer,path,bytes,sha,markers,name,project,revision,o.getString("sourceApp"))
  }
  private fun copy(input:InputStream,out:OutputStream,limit:Long,digest:MessageDigest?=null):Long{
   val buffer=ByteArray(65536);var size=0L

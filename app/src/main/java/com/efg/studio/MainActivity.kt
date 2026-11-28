@@ -181,10 +181,21 @@ class MainActivity:ComponentActivity(){
  private fun switchProject(id:String){if(!idle||id==projectId||projects.none{it.id==id})return;saveProgress();projectId=id;lanes.clear();load();refreshProjectSummary();saveProjects();status="Projeto aberto."}
  private var incomingConnect by mutableStateOf<android.net.Uri?>(null)
  private var importedConnect by mutableIntStateOf(0)
+ private var connectWorking by mutableStateOf<String?>(null)
+ private fun updateConnectLyrics(raw:String){val next=JSONObject(raw).getString("freeLyrics");if(prefs.edit().putString(projectKey("connectWorking"),raw).putString(projectKey("lyrics"),next).commit()){connectWorking=raw;lyrics=next}else status="Erro: não foi possível salvar a letra."}
+ private fun trustedConnectUri(uri:android.net.Uri):Boolean=runCatching{
+  val authority=uri.authority?:return false
+  val provider=packageManager.resolveContentProvider(authority,0)?:return false
+  val pkg=provider.packageName
+  if(pkg !in listOf("com.lyriclab.efg","com.lyriclab.efg.qa")||authority!=pkg+".connect")return false
+  val info=if(android.os.Build.VERSION.SDK_INT>=28)packageManager.getPackageInfo(pkg,PackageManager.GET_SIGNING_CERTIFICATES)else packageManager.getPackageInfo(pkg,PackageManager.GET_SIGNATURES)
+  val signs=if(android.os.Build.VERSION.SDK_INT>=28)info.signingInfo?.apkContentsSigners else info.signatures
+  signs?.size==1&&java.security.MessageDigest.getInstance("SHA-256").digest(signs[0].toByteArray()).joinToString(""){"%02x".format(it.toInt() and 255)}=="41e11a5e0087719f7fdf3f6854a68759a13a057c6d29a6c2e22be45f7f49dcee"
+ }.getOrDefault(false)
  private fun receiveConnect(i:android.content.Intent?){
   if(i?.action==EfgConnect.ACTION){
    val uri=i.data
-   if(uri?.scheme=="content"&&i.type==EfgConnect.MIME&&incomingConnect==null)incomingConnect=uri
+   if(uri?.scheme=="content"&&i.type==EfgConnect.MIME&&incomingConnect==null&&trustedConnectUri(uri))incomingConnect=uri
    else status="Erro: transferência EFG Connect inválida ou já aguardando confirmação."
   }
  }
@@ -209,13 +220,16 @@ class MainActivity:ComponentActivity(){
     busy=false
     val data=result.getOrNull()
     if(data==null||projectId!=previous||!idle){wav.delete();original.delete();status="Erro: "+(result.exceptionOrNull()?.message?:"Sessão alterada.");return@runOnUiThread}
-    val (meta,frames)=data;val lane=Lane(UUID.randomUUID().toString(),"Instrumental",file=wav.name,frames=frames,gain=1f,color=0xFF4FB0D8L)
+    val (meta,frames)=data
+    if(projects.any{p->prefs.getString("project."+p.id+".connectTransfer",null)==meta.transferId||prefs.getString("project."+p.id+".connectRevision",null)==meta.revisionId}){wav.delete();original.delete();status="Erro: revisão já importada.";return@runOnUiThread}
+    val lane=Lane(UUID.randomUUID().toString(),meta.originalName,file=wav.name,frames=frames,gain=1f,color=0xFF4FB0D8L,isBeat=true)
+    val vocal=Lane(UUID.randomUUID().toString(),"Vocal 1",icon="mic")
     val entry=ProjectLibrary.Entry(id,meta.title.take(64),updated=System.currentTimeMillis(),durationMs=frames/48,audioCount=1)
     val key="project."+id+"."
     val markerJson=JSONArray();meta.markers.forEach{m->markerJson.put(JSONObject().put("id",m.id).put("name",m.label).put("ms",(m.seconds*1000).roundToInt().coerceIn(0,599999)))}
-    val ok=prefs.edit().putString("projects",encodeProjects(projects.toList()+entry)).putString(key+"lanes",JSONArray().put(encodeLane(lane)).toString()).putString(key+"selected",lane.id)
+    val ok=prefs.edit().putString("projects",encodeProjects(projects.toList()+entry)).putString(key+"lanes",JSONArray().put(encodeLane(lane)).put(encodeLane(vocal)).toString()).putString(key+"selected",vocal.id)
       .putString(key+"lyrics",meta.lyrics).putInt(key+"bpm",meta.bpm.roundToInt()).putString(key+"exactBpm",meta.bpm.toString()).putInt(key+"meter",meta.meter).putString(key+"firstBarOffset",meta.offset.toString())
-      .putString(key+"songKey",meta.key).putBoolean(key+"musicalRuler",true).putString(key+"markers",markerJson.toString()).putString(key+"connectManifest",meta.raw).putString(key+"connectOriginal",original.name).commit()
+      .putString(key+"songKey",meta.key).putBoolean(key+"musicalRuler",true).putString(key+"markers",markerJson.toString()).putString(key+"connectManifest",meta.raw).putString(key+"connectWorking",meta.raw).putString(key+"connectTransfer",meta.transferId).putString(key+"connectRevision",meta.revisionId).putString(key+"connectOriginal",original.name).commit()
     if(!ok){wav.delete();original.delete();status="Erro: não foi possível salvar o projeto importado.";return@runOnUiThread}
     projects.add(entry);switchProject(id);importedConnect++;status="Projeto LyricLab importado em nova sessão."
    }
@@ -428,6 +442,7 @@ class MainActivity:ComponentActivity(){
   prefs.edit().putString(projectKey("lanes"),arr.toString()).putString(projectKey("selected"),selected).putBoolean(projectKey("masterOn"),masterOn).putFloat(projectKey("masterGain"),masterGain).putFloat(projectKey("masterCeiling"),masterCeiling).putInt("theme",paletteIndex).putString("motion",motion).apply()
  }
  private fun load(){
+  connectWorking=prefs.getString(projectKey("connectWorking"),prefs.getString(projectKey("connectManifest"),null))
   loadMarkers()
   rack=MixRack.State();prefs.getString(projectKey("rack"),null)?.let{raw->try{val o=JSONObject(raw);val a=o.getJSONArray("channels");require(a.length()==MixRack.COUNT);val channels=List(MixRack.COUNT){i->val c=a.getJSONObject(i);val sends=c.getJSONObject("sends");MixRack.Channel(c.getString("name"),c.optLong("color"),c.optDouble("gain",1.0).toFloat().coerceIn(0f,2f),c.optDouble("pan").takeIf{it.isFinite()}?.toFloat()?.coerceIn(-1f,1f)?:0f,c.optBoolean("mute"),c.optBoolean("solo"),sends.keys().asSequence().associate{it.toInt() to sends.getDouble(it).toFloat()},c.optInt("sidechain",-1).takeIf{it in 1 until MixRack.COUNT},decodeSlots(c).orEmpty().take(MixRack.SLOTS))};val routes=o.getJSONObject("assign");val next=MixRack.State(channels,routes.keys().asSequence().associate{it to routes.getInt(it)});next.order();rack=next}catch(_:Exception){status="Roteamento inválido; usando Master direto."}}
   lyrics=prefs.getString(projectKey("lyrics"),"")?:"";bpm=prefs.getInt(projectKey("bpm"),120).coerceIn(20,300);musicalRuler=prefs.getBoolean(projectKey("musicalRuler"),false);snapMode=MusicalGrid.Snap.parse(prefs.getString(projectKey("snapMode"),"OFF")?:"OFF");metronome=prefs.getBoolean(projectKey("metronome"),false);songKey=prefs.getString(projectKey("songKey"),"Não definida")?:"Não definida";inputChoice=prefs.getString(projectKey("inputChoice"),"")?:"";outputChoice=prefs.getString(projectKey("outputChoice"),"")?:"";latencyMs=prefs.getInt(projectKey("latencyMs"),0).coerceIn(-500,500);bufferFrames=AudioBufferConfig.normalize(prefs.getInt(projectKey("bufferFrames"),0));captureMode=CaptureQuality.mode(prefs.getString(projectKey("captureMode"),"MIC")?:"MIC");audioBackend=AudioBackend.parse(prefs.getString(projectKey("audioBackend"),"STANDARD")?:"STANDARD");actualCapture=null;captureStats=CaptureQuality.Stats();actualBuffer=null;actualIn=null;actualOut=null
@@ -980,7 +995,9 @@ class MainActivity:ComponentActivity(){
        Column(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
         Text("Letra · "+(projects.firstOrNull{it.id==projectId}?.name?:"Projeto"),fontWeight=FontWeight.Bold,fontSize=17.sp)
         Text("Salvamento local automático · "+lyrics.length+" caracteres",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(value=lyrics,onValueChange={lyrics=it.take(100000);saveProjectInfo()},placeholder={Text("Escreva sua letra…")},modifier=Modifier.fillMaxWidth().weight(1f))
+        val raw=connectWorking
+        if(raw!=null)ConnectLyricEditor(raw,cursor,!recording&&!busy&&!monitorOnly,idle,{updateConnectLyrics(it)},{seekTo(it)},Modifier.weight(1f).fillMaxWidth())
+        else OutlinedTextField(value=lyrics,onValueChange={lyrics=it.take(100000);saveProjectInfo()},placeholder={Text("Escreva sua letra…")},modifier=Modifier.fillMaxWidth().weight(1f))
        }
       }
       "Projeto"->{

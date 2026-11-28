@@ -2,6 +2,7 @@
  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+ <queries><package android:name="com.lyriclab.efg"/><package android:name="com.lyriclab.efg.qa"/></queries>
  <application android:label="EFG Studio" android:icon="@drawable/ic_studio" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.NoActionBar">
  <provider android:name="androidx.core.content.FileProvider" android:authorities="com.efg.studio.updates" android:exported="false" android:grantUriPermissions="true">
  <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths"/>
