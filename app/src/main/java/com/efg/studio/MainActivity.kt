@@ -53,7 +53,7 @@ class MainActivity:ComponentActivity(){
  private var knobHaptics by mutableStateOf(true)
  private data class Palette(val name:String,val bg:Long,val card:Long,val line:Long,val fg:Long,val muted:Long,val accent:Long,val onAccent:Long)
  private val palettes=listOf(
-  Palette("Godot Solarized",0xFF0B2530,0xFF103343,0xFF1D4A5E,0xFFE6EFF4,0xFF8FB0C0,0xFF4FB0D8,0xFF000000),
+  Palette("Godot Solarized",0xFF082731,0xFF0B3545,0xFF245D73,0xFFEAF7FC,0xFFA3C3D0,0xFF32C7F2,0xFF000000),
   Palette("Streetwear P&B",0xFF000000,0xFF0D0D0D,0xFF3A3A3A,0xFFFFFFFF,0xFF8C8C8C,0xFFFFFFFF,0xFF000000),
   Palette("Diaro Azul",0xFF000000,0xFF101010,0xFF262626,0xFFFFFFFF,0xFF9A9A9A,0xFF5AB4FF,0xFF000000),
   Palette("Laranja Rua",0xFF0A0A0A,0xFF161616,0xFF2E2E2E,0xFFF5F5F5,0xFF999999,0xFFFF6A1A,0xFF000000),
@@ -803,12 +803,11 @@ class MainActivity:ComponentActivity(){
           Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
         lanes.forEachIndexed{i,l->
          val wave=waveforms[l.file]
-         val col=Color(laneColor(l));val fg=StudioTimelineInk.text
+         val storedColor=laneColor(l);val col=Color(if(paletteIndex==0&&storedColor==0xFF4FB0D8L)0xFF27BFF1L else storedColor);val fg=StudioTimelineInk.text
          if(clipSelected==l.id&&l.frames>0&&l.frozen==null){ClipActions(Modifier.fillMaxWidth(),l.name,col,idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,snapFrame(cursor*48))!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{normalizeClip(l)},{controlLane=l.id;clipControl="Ganho do clipe";editValue=l.clipGainDb},{controlLane=l.id;clipControl="Deslocamento";editValue=l.start/48f},{fadeLane=l.id;fadeInMs=l.envelope.inFrames/48f;fadeOutMs=l.envelope.outFrames/48f},{noiseLane=l.id;noiseStrength=.65f},{clipSelected=""})}
          Box(Modifier.fillMaxWidth().height(StudioLayoutPolicy.trackHeight(androidx.compose.ui.platform.LocalDensity.current.fontScale).dp)){
          Row(Modifier.fillMaxWidth().fillMaxHeight(),verticalAlignment=Alignment.CenterVertically){
-          StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()},{fx=l.id;fxFrom="Estúdio";page="FX"},{selected=l.id;clipSelected=l.id;save()},l.frames>0,panelWidth=headerWidth)
-          TrackPeakStrip(peakFrame.tracks[l.id],metersLive,Modifier.width(StudioLayoutPolicy.METER_WIDTH.dp).fillMaxHeight(),floatStage=true)
+          StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()},{fx=l.id;fxFrom="Estúdio";page="FX"},{selected=l.id;clipSelected=l.id;save()},l.frames>0,panelWidth=panelWidth,peak=peakFrame.tracks[l.id],metersLive=metersLive)
           val liveLane by rememberUpdatedState(l)
           Canvas(Modifier.weight(1f).fillMaxHeight().clipToBounds().pointerInput(l.id,seekEnabled,panelWidth){
            if(!seekEnabled)return@pointerInput
@@ -1068,12 +1067,13 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.28 PEAK METERS · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
+       Disclosure("Sobre",false){Text("EFG Studio 0.5.29 METER DESIGN · Projetos locais");Text("Motor streaming experimental; EFG Tune pendente.")}
       }
      }
      if(page!="Projetos"){
       if(!dismissedStatus&&(busy||status.startsWith("Erro")||status.startsWith("Áudio:")))StudioNotice(status,busy){dismissedStatus=true}
       StudioMonitorDock(monitorOnly||recording&&monitor,monitoring,monitorDry,!busy&&!playing,!busy,playing||recording||monitorOnly,recording||monitorOnly,outputLevel,inputLevel,dropouts,{toggleMonitor()},{dry->monitorDry=dry;live?.snapshot=liveSnapshot()},peaks=peakFrame)
+      StudioMasterDock(peakFrame.master,playing||recording||monitorOnly,peakFrame.output?.alarm==true)
       StudioTransportDock(page=="Estúdio"&&rackDock,!busy&&!recording&&!monitorOnly,!busy&&!recording,!busy&&(playing||recording||monitorOnly),idle&&audio().isNotEmpty(),playing&&!busy,recording,
        {if(page=="Estúdio"){rackDock=!rackDock}else{page="Estúdio";rackDock=true};if(rackDock){mixOpen=false;rackSelected=active?.let{rack.assigned(it.id)}?:0}},
        {seekTo(0)},{requestRecord()},{stopTransport()},{preview()},{pauseTransport()})

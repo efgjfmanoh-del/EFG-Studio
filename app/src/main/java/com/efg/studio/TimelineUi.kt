@@ -222,7 +222,7 @@ object StudioTimelineInk {
   }
  }
 }
-@Composable fun StudioTrackHeader(index:Int,name:String,kind:String,tint:Color,selected:Boolean,muted:Boolean,solo:Boolean,enabled:Boolean,onSelect:()->Unit,onMute:()->Unit,onSolo:()->Unit,canImport:Boolean,onImport:()->Unit,onRename:()->Unit,onMix:()->Unit,onFx:()->Unit,onEdit:()->Unit,canEdit:Boolean,panelWidth:Dp=104.dp){
+@Composable fun StudioTrackHeader(index:Int,name:String,kind:String,tint:Color,selected:Boolean,muted:Boolean,solo:Boolean,enabled:Boolean,onSelect:()->Unit,onMute:()->Unit,onSolo:()->Unit,canImport:Boolean,onImport:()->Unit,onRename:()->Unit,onMix:()->Unit,onFx:()->Unit,onEdit:()->Unit,canEdit:Boolean,panelWidth:Dp=104.dp,peak:PeakMeter.Reading?=null,metersLive:Boolean=false){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(7.dp)
  Row(Modifier.width(panelWidth).clipToBounds().fillMaxHeight().background(c.surface,shape).border(1.dp,if(selected)tint else c.outline,shape).padding(3.dp),verticalAlignment=Alignment.CenterVertically){
@@ -260,5 +260,7 @@ object StudioTimelineInk {
     }
    }
   }
+  Spacer(Modifier.width(2.dp))
+  PlaylistPeakStrip(peak,metersLive,Modifier.width(32.dp).fillMaxHeight())
  }
 }

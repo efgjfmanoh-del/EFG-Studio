@@ -3,6 +3,13 @@ import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.*
 class PeakMeterTest{
+ @Test fun segmentedDisplayNeverLightsAboveMeasuredValue(){
+  assertEquals(0,PeakMeter.segmentCount(0f,20))
+  assertEquals(14,PeakMeter.segmentCount(10f.pow(-18f/20f),20))
+  assertEquals(17,PeakMeter.segmentCount(10f.pow(-8.4f/20f),20))
+  assertEquals(20,PeakMeter.segmentCount(1f,20))
+  assertEquals(20,PeakMeter.segmentCount(2f,20))
+ }
  @Test fun pcmReferenceAndHeldPeak(){
   val m=PeakMeter.Accumulator()
   m.add(32768f*10f.pow(-18f/20f),0f)

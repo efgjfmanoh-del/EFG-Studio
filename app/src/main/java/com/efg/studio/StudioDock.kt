@@ -83,11 +83,30 @@ private fun Modifier.clipDock(shape:RoundedCornerShape,fill:Color,border:Color,e
    }
    Column(horizontalAlignment=Alignment.End){Text("48 kHz",fontSize=10.sp,color=c.onSurfaceVariant);Text("16 bit",fontSize=9.sp,color=c.onSurfaceVariant)}
   }
-  Row(Modifier.fillMaxWidth().height(34.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+  Row(Modifier.fillMaxWidth().height(27.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
    HorizontalPeakReadout("MIC IN",peaks.input,showMeters&&showInput,Modifier.weight(1f),false)
-   HorizontalPeakReadout("MASTER",peaks.master,showMeters,Modifier.weight(1f),false)
    Column(horizontalAlignment=Alignment.End){Text(if(xruns<0)"XRuns —" else "XRuns "+xruns,fontSize=9.sp,color=if(xruns>0)c.error else c.onSurfaceVariant)
     if(peaks.output?.alarm==true)Text("OUT CLIP",fontSize=9.sp,color=c.error)else Text("dBFS",fontSize=9.sp,color=c.onSurfaceVariant)}
+  }
+ }
+}
+
+/** Independent, always visible stereo master display above the transport. */
+@Composable fun StudioMasterDock(reading:PeakMeter.Reading?,live:Boolean,outputClip:Boolean){
+ val c=MaterialTheme.colorScheme;val clip=reading?.alarm==true;val held=reading?.held?:0f
+ val value=if(reading==null)"—" else PeakMeter.label(if(live)reading.peak else held)
+ Row(Modifier.fillMaxWidth().heightIn(min=48.dp).background(c.surface,RoundedCornerShape(12.dp)).border(1.dp,c.outline,RoundedCornerShape(12.dp)).padding(horizontal=7.dp,vertical=5.dp).semantics{contentDescription="Master estéreo dBFS";stateDescription=value+"; pico "+PeakMeter.label(held)+(if(clip||outputClip)"; clipping"else "")},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+  DockGlyph("mix",c.primary,Modifier.size(18.dp))
+  Text("Master",fontWeight=FontWeight.Bold,fontSize=12.sp,color=c.onSurface)
+  Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
+   for(i in 0..1){Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
+    Text(if(i==0)"L"else "R",fontSize=9.sp,color=c.onSurfaceVariant)
+    SegmentedPeakBar(if(live)(if(i==0)reading?.left else reading?.right)?:0f else 0f,held,Modifier.weight(1f).height(7.dp),segments=30,alerted=clip)
+   }}
+  }
+  Column(Modifier.width(65.dp),horizontalAlignment=Alignment.End){
+   Text(if(clip)"CLIP "+value else value+" dBFS",fontSize=10.sp,fontWeight=FontWeight.Bold,color=if(clip)c.error else c.onSurface,maxLines=1)
+   Text(if(outputClip)"OUT CLIP"else "PK "+(reading?.let{PeakMeter.label(it.held)}?:"—"),fontSize=8.sp,color=if(outputClip||clip)c.error else c.onSurfaceVariant,maxLines=1)
   }
  }
 }
