@@ -46,16 +46,20 @@ import androidx.compose.ui.unit.sp
 @Composable fun TimelineScrubArea(cursor:Int,window:Int,span:Int,enabled:Boolean,modifier:Modifier=Modifier,onSeek:(Int)->Unit){
  ScrubLayer(cursor,window,span,enabled,modifier,onSeek)
 }
-@Composable fun TimelineRuler(window:Int,span:Int,cursor:Int,enabled:Boolean,modifier:Modifier=Modifier,onSeek:(Int)->Unit){
+@Composable fun TimelineRuler(window:Int,span:Int,cursor:Int,enabled:Boolean,modifier:Modifier=Modifier,musicalBpm:Int?=null,onSeek:(Int)->Unit){
  val c=MaterialTheme.colorScheme
  Box(modifier.background(StudioTimelineInk.ruler,RoundedCornerShape(6.dp))){
   Canvas(Modifier.fillMaxSize()){
-   for(i in 0..40){val x=size.width*i/40;val ms=window+span*i/40
+   if(musicalBpm!=null){MusicalGrid.ticks(window,span,musicalBpm).forEach{tick->val x=((tick.ms-window)/span*size.width).toFloat();drawLine(StudioTimelineInk.muted,Offset(x,size.height-if(tick.bar)14.dp.toPx()else 6.dp.toPx()),Offset(x,size.height),1.dp.toPx())}}else for(i in 0..40){val x=size.width*i/40;val ms=window+span*i/40
     if(ms>=0)drawLine(StudioTimelineInk.muted,Offset(x,size.height-if(i%10==0)12.dp.toPx()else 5.dp.toPx()),Offset(x,size.height),1.dp.toPx())
    }
   }
-  Row(Modifier.fillMaxWidth().padding(horizontal=2.dp,vertical=3.dp),horizontalArrangement=Arrangement.SpaceBetween){
+  if(musicalBpm==null)Row(Modifier.fillMaxWidth().padding(horizontal=2.dp,vertical=3.dp),horizontalArrangement=Arrangement.SpaceBetween){
    for(i in 0..4){val ms=window+span*i/4;Text(if(ms<0)"" else String.format(java.util.Locale.ROOT,"%02d:%02d",ms/60000,ms/1000%60),fontSize=9.sp,color=StudioTimelineInk.muted)}
+  }else BoxWithConstraints(Modifier.fillMaxWidth().padding(top=3.dp)){
+   val ticks=MusicalGrid.ticks(window,span,musicalBpm).filter{it.bar};val interval=240000.0/musicalBpm
+   val stride=kotlin.math.ceil(36.0/maxOf(1.0,maxWidth.value*interval/span)).toLong().coerceAtLeast(1)
+   ticks.filter{it.beat/4%stride==0L}.forEach{tick->Text((tick.beat/4+1).toString(),modifier=Modifier.offset(x=maxWidth*((tick.ms-window)/span).toFloat()),fontSize=9.sp,color=StudioTimelineInk.muted,maxLines=1)}
   }
   ScrubLayer(cursor,window,span,enabled,Modifier.matchParentSize(),onSeek)
  }
