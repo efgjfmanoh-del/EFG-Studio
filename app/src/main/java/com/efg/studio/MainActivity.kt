@@ -346,6 +346,16 @@ class MainActivity:ComponentActivity(){
    }catch(e:Exception){dest.delete();runOnUiThread{if(!closed){busy=false;status="Erro: "+e.message}}}finally{inputFile.delete()}}
   }
  }
+ private val stemsExporter=registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")){uri->
+  if(uri!=null&&idle){
+   val tracks=lanes.filter{it.frames>0}.map{Wav.Track(path(it),1f,0f,it.start,trimIn=it.trimIn,trimOut=it.trimOut,id=it.name,clipGainDb=it.clipGainDb,envelope=it.envelope)}
+   if(tracks.isNotEmpty()){
+    val archive=File(cacheDir,"stems-"+UUID.randomUUID()+".zip");val temp=File(cacheDir,"stem-"+UUID.randomUUID()+".wav")
+    busy=true;status="Exportando stems secos…"
+    thread{try{StemExport.render(tracks,archive,temp);contentResolver.openOutputStream(uri,"w")!!.use{out->archive.inputStream().use{it.copyTo(out)}};runOnUiThread{if(!closed){busy=false;status="Stems exportados."}}}catch(e:Exception){runOnUiThread{if(!closed){busy=false;status="Erro: "+e.message}}}finally{archive.delete();temp.delete()}}
+   }
+  }
+ }
  private val exporter=registerForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")){uri->
   if(uri!=null&&idle){val tracks=audio();val mastering=master();val routing=rack;busy=true;status="Exportando…";thread{try{Wav.mix(tracks,mix,mastering,routing);contentResolver.openOutputStream(uri,"w")!!.use{out->mix.inputStream().use{it.copyTo(out)}};runOnUiThread{if(!closed){busy=false;status="Mix exportado."}}}catch(e:Exception){runOnUiThread{if(!closed){busy=false;status="Erro: "+e.message}}}}}
  }
@@ -824,6 +834,7 @@ class MainActivity:ComponentActivity(){
   if(saveDialog)AlertDialog(onDismissRequest={saveDialog=false},title={Text("Salvar projeto / exportar")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
    OutlinedTextField(saveName,{saveName=it.take(64)},label={Text("Nome do projeto")},singleLine=true)
    Text("Projeto salvo neste aparelho. Exportação cria um arquivo de áudio separado.",fontSize=12.sp)
+   OutlinedButton(onClick={renameProject(saveName);saveDialog=false;stemsExporter.launch(saveName.trim().replace('/','_')+"-stems.zip")},enabled=idle&&lanes.any{it.frames>0}&&saveName.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Stems WAV secos · ZIP")}
    OutlinedButton(onClick={renameProject(saveName);saveDialog=false;exporter.launch(saveName.trim().replace('/','_')+".wav")},enabled=idle&&audio().isNotEmpty()&&saveName.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Exportar WAV · 48 kHz / 16 bit")}
   }},confirmButton={TextButton(onClick={renameProject(saveName);saveProgress();saveDialog=false;leaveStudio()},enabled=idle&&saveName.isNotBlank()){Text("Salvar e sair")}},dismissButton={TextButton(onClick={saveDialog=false}){Text("Cancelar")}})
   if(noiseLane.isNotEmpty()){
