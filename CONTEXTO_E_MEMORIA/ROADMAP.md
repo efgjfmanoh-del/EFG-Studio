@@ -181,3 +181,7 @@ Base v58. Compensação manual em zero agora trim não destrutivo; se deslocamen
 
 ### v60 / 0.5.45-dev — correção de prioridade da compensação (preview)
 Auditoria v59 encontrou que Zerar/slider deixavam a calibração do perfil ativa mesmo após ajuste manual, bloqueando timestamps e adaptação. Override explícito persistido por projeto; perfil global preservado, botão para restaurar calibração, identificação de estado e regressão unitária incluindo calibração válida de 0 ms. Sem modificar WAV, saves existentes, assinatura ou publicação oficial. Regressão integral requerida neste SHA; validação física USB permanece pendente. Skill CI Recovery consultada.
+
+
+### v60 — autorização de entrega da base preservada
+Usuário autorizou disponibilizar as melhorias acumuladas v57–60 no aplicativo original antes de prosseguir com Lab. Código e versionCode v60 preservados; snapshot stable/frozen-v60 mantém SHA 483d204. Este commit aciona assinatura e publicação QA pelo gate já existente, com regressão integral do novo SHA. Falha HTTP 403 de releases nos v57–59 é bloqueio de acesso, não falha de assinatura; não repetir jobs determinísticos nem contornar permissões. Lab separado em dev/native-audio-lab, pacote distinto; nenhuma mudança experimental entra nesta base. Sem publicação oficial de produção.
