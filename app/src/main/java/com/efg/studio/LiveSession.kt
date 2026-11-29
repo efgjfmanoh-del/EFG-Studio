@@ -99,20 +99,25 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      var candidate:AudioRecord?=null
      try{
       val rec=AudioRecord(source,Wav.RATE,AudioFormat.CHANNEL_IN_MONO,inputEncoding,maxOf(min,AudioBufferConfig.requested(requestedBuffer)*(if(bits==24)4 else 2)))
-      candidate=rec;check(rec.state==AudioRecord.STATE_INITIALIZED&&rec.audioFormat==inputEncoding){"Formato de captura não inicializou"}
+      candidate=rec;check(rec.state==AudioRecord.STATE_INITIALIZED&&rec.audioFormat==inputEncoding&&rec.sampleRate==Wav.RATE&&rec.channelCount==1){"Formato/taxa/canal de captura não inicializou"}
       input=rec;actualCapture=mode;actualBits=bits;break
      }catch(e:Exception){failure=e;candidate?.release()}
     }
-    val rec=input?:throw IllegalStateException("Nenhuma fonte de captura disponível",failure)
+    val rec=input?:throw IllegalStateException("Fonte de captura solicitada indisponível; MIC compatibilidade só por seleção manual.",failure)
     if(preferredIn!=null)check(rec.setPreferredDevice(preferredIn)){"Android recusou a entrada solicitada"}
-    // USB is a music input: disable any controllable speech-processing effects on this session.
-    if(preferredIn?.let{UsbAudioHardware.usb(it)}==true){
-     val session=rec.audioSessionId
-     fun disable(factory:()->android.media.audiofx.AudioEffect?){runCatching{factory()?.let{effect->captureEffects.add(effect);effect.setEnabled(false)}}}
-     disable{android.media.audiofx.AutomaticGainControl.create(session)}
-     disable{android.media.audiofx.NoiseSuppressor.create(session)}
-     disable{android.media.audiofx.AcousticEchoCanceler.create(session)}
+    // All Android Standard routes are music inputs, not only USB. Never intentionally retain speech DSP.
+    // The HAL may still contain hidden processing; this only handles exposed session effects.
+    val session=rec.audioSessionId
+    fun disable(name:String,factory:()->android.media.audiofx.AudioEffect?){
+     val effect=runCatching{factory()}.getOrNull()?:return
+     captureEffects.add(effect)
+     runCatching{effect.setEnabled(false)}
+     val active=runCatching{effect.enabled}.getOrNull()
+     check(active!=true){"Processamento de entrada ativo ($name); gravação interrompida para preservar o take cru."}
     }
+    disable("AGC"){android.media.audiofx.AutomaticGainControl.create(session)}
+    disable("NS"){android.media.audiofx.NoiseSuppressor.create(session)}
+    disable("AEC"){android.media.audiofx.AcousticEchoCanceler.create(session)}
     if(take!=null){val file=RandomAccessFile(take,"rw");dry=file;file.setLength(0);Wav.header(file,1,0,bits)}
     rec.startRecording();check(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING){"Microfone não iniciou"}
    }
@@ -148,7 +153,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      val routed=if(oboe!=null)preferredIn else rec?.routedDevice;actualInput=routed?.let{AudioRoutes.label(it)}
      if(preferredIn!=null){check(routed?.id==preferredIn.id || (routed==null&&inputChecks<40)){"Entrada solicitada não é a rota real; captura interrompida"}}
      var peak=0f
-     for(j in 0 until n){val v=if(bits==24)floatMic[j].takeIf{it.isFinite()}?.coerceIn(-1f,1f)?.times(32768f)?:0f else mic[j].toFloat();floatMic[j]=v;PcmSamples.write(rawMic,j*(bits/8),v,bits);peak=max(peak,abs(v))}
+     for(j in 0 until n){val v=if(bits==24)floatMic[j].also{check(it.isFinite()){"PCM Float inválido; captura interrompida sem substituir amostras por silêncio"}}.coerceIn(-1f,1f)*32768f else mic[j].toFloat();floatMic[j]=v;PcmSamples.write(rawMic,j*(bits/8),v,bits);peak=max(peak,abs(v))}
      if(preferredIn!=null&&routed==null){inputChecks++;check(inputChecks<40){"Entrada não confirmada"};continue}
      for(j in 0 until n){val v=floatMic[j];micPeaks.add(v,v)}
      if(bits==24)diagnostic.captureFloat(floatMic,n)else diagnostic.capture(mic,n)
