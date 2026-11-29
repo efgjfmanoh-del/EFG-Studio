@@ -986,9 +986,13 @@ class MainActivity:ComponentActivity(){
       "Estúdio"->{
        val visible=(min(duration(),30000)/zoom).toInt().coerceAtLeast(1000)
        var viewport by remember(projectId){mutableIntStateOf(TimelineMath.followWindow(0,cursor,visible))}
-       LaunchedEffect(cursor,visible){viewport=TimelineMath.followWindow(viewport,cursor,visible)}
+       var followPlayhead by remember(projectId){mutableStateOf(true)}
+       val navigationDuration=duration()
+       LaunchedEffect(cursor,visible,navigationDuration,followPlayhead){viewport=TimelineMath.viewportForCursor(viewport,cursor,visible,navigationDuration,followPlayhead)}
+       fun browse(to:Int){followPlayhead=false;viewport=to}
+       fun seekTimeline(to:Int){clipSelected="";followPlayhead=true;seekTo(to)}
        val window=viewport;val anchor=TimelineMath.playheadFraction(cursor,window,visible)
-       val gestureWindow by rememberUpdatedState(window);val gestureVisible by rememberUpdatedState(visible)
+       val gestureWindow by rememberUpdatedState(window);val gestureVisible by rememberUpdatedState(visible);val gestureDuration by rememberUpdatedState(navigationDuration)
        val gestureCursor by rememberUpdatedState(cursor);val gestureSelection by rememberUpdatedState(clipSelected)
        val seekEnabled=!busy&&!recording
        StudioMetaBar(TimelineMath.clock(cursor),bpm,songKey,zoom,projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",{tempoText=exactBpm.toString();tempoDialog=true},{factor->zoom=TimelineMath.pinchZoom(zoom,factor)},idle&&undoHistory.isNotEmpty(),idle&&redoHistory.isNotEmpty(),{editHistory(false);clipSelected=""},{editHistory(true);clipSelected=""},rhythmEnabled=idle,metronome=metronome,snapMode=snapMode,musicalRuler=musicalRuler,onMetronome={if(idle){metronome=!metronome;saveProjectInfo()}},onSnap={mode->if(idle){snapMode=mode;saveProjectInfo()}},onRuler={if(idle){musicalRuler=!musicalRuler;saveProjectInfo()}},meter=projectMeter,wide=wide,onKey={keyDialog=true})
@@ -1005,13 +1009,13 @@ class MainActivity:ComponentActivity(){
           SongArrangement.ordered(markers).forEach{mark->FilterChip(selected=kotlin.math.abs(cursor-mark.ms)<100,onClick={seekTo(mark.ms)},enabled=seekEnabled,label={Text(mark.name,fontSize=10.sp)})}
          }
          Row(Modifier.fillMaxWidth().height(44.dp),verticalAlignment=Alignment.CenterVertically){
-           Row(Modifier.width(panelWidth),verticalAlignment=Alignment.CenterVertically){StudioAddTrack(idle&&lanes.size<32,buttonSize=44.dp){trackGroup=null;addDialog=true};Text(if(musicalRuler)"Compasso · "+projectMeter+"/4" else "Tempo",modifier=Modifier.weight(1f),maxLines=1,fontSize=10.sp,color=MaterialTheme.colorScheme.onBackground)}
-          TimelineRuler(window,visible,cursor,seekEnabled,Modifier.weight(1f).fillMaxHeight(),if(musicalRuler)bpm else null,exactBpm,projectMeter,firstBarOffset){v->clipSelected="";seekTo(v)}
+           Row(Modifier.width(panelWidth),verticalAlignment=Alignment.CenterVertically){StudioAddTrack(idle&&lanes.size<32,buttonSize=44.dp){trackGroup=null;addDialog=true};Text(if(!followPlayhead)"Seguir ▶" else if(musicalRuler)"Compasso · "+projectMeter+"/4" else "Tempo",modifier=Modifier.weight(1f).clickable{followPlayhead=true;viewport=TimelineMath.viewportForCursor(viewport,cursor,visible,navigationDuration,true)},maxLines=1,fontSize=10.sp,color=if(followPlayhead)MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.primary)}
+          TimelineRuler(window,visible,cursor,seekEnabled,Modifier.weight(1f).fillMaxHeight(),if(musicalRuler)bpm else null,exactBpm,projectMeter,firstBarOffset,duration=navigationDuration,onPan={browse(it)},onSeek={seekTimeline(it)})
          }
          // The black editing viewport alone receives timeline gestures. The blue
          // track panel shares vertical scroll but never moves horizontally.
          Box(Modifier.weight(1f).fillMaxWidth()){
-          TimelineScrubArea(cursor,window,visible,seekEnabled,Modifier.matchParentSize().padding(start=panelWidth)){v->clipSelected="";seekTo(v)}
+          TimelineScrubArea(window,visible,navigationDuration,seekEnabled,Modifier.matchParentSize().padding(start=panelWidth),onPan={browse(it)},onSeek={seekTimeline(it)})
           Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
         lanes.groupBy{it.trackId}.values.forEachIndexed{i,group->
          val l=group.firstOrNull{it.id==clipSelected}?:group.firstOrNull{it.id==selected}?:group.first()
@@ -1023,7 +1027,7 @@ class MainActivity:ComponentActivity(){
           val liveLane by rememberUpdatedState(l);val liveGroup by rememberUpdatedState(group)
           Canvas(Modifier.weight(1f).fillMaxHeight().clipToBounds().pointerInput(l.id,seekEnabled,panelWidth){
            if(busy)return@pointerInput
-           detectTapGestures(onLongPress={p->val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);val cur=liveGroup.lastOrNull{it.frames>0&&TimelineMath.contains(it.start,length(it),at)};if(cur!=null){selected=cur.id;clipSelected=cur.id;save()}},onTap={p->val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);val cur=liveGroup.lastOrNull{it.frames>0&&TimelineMath.contains(it.start,length(it),at)};if(cur!=null){selected=cur.id;clipSelected=cur.id;save()}else{clipSelected="";if(seekEnabled)seekTo(at)}})
+           detectTapGestures(onLongPress={p->val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);val cur=liveGroup.lastOrNull{it.frames>0&&TimelineMath.contains(it.start,length(it),at)};if(cur!=null){selected=cur.id;clipSelected=cur.id;save()}},onTap={p->val at=TimelineMath.atX(p.x,size.width.toFloat(),gestureWindow,gestureVisible);val cur=liveGroup.lastOrNull{it.frames>0&&TimelineMath.contains(it.start,length(it),at)};if(cur!=null){selected=cur.id;clipSelected=cur.id;save()}else{clipSelected="";if(seekEnabled)seekTimeline(at)}})
           }.pointerInput(l.id,idle,seekEnabled,panelWidth){
            if(!seekEnabled)return@pointerInput
            var original:Lane?=null;var delta=0f;var mode=0;var span=1;var origin=0
@@ -1037,7 +1041,7 @@ class MainActivity:ComponentActivity(){
             if(original!=null){selected=cur.id}
            },onDragEnd={save()},onDragCancel={save()}){c,dx->
             val base=original;c.consume();delta+=dx
-            if(base==null){clipSelected="";viewport=TimelineMath.pan(origin,delta,size.width.toFloat(),span);return@detectHorizontalDragGestures}
+            if(base==null){clipSelected="";browse(TimelineMath.browseWindow(origin,delta,size.width.toFloat(),span,gestureDuration));return@detectHorizontalDragGestures}
             val shift=(delta*span/size.width.coerceAtLeast(1)*48).roundToInt()
             change(base.id,false){when(mode){
              1->{val shiftSafe=(snapFrame(base.start+shift)-base.start).coerceIn(-min(base.trimIn,base.start),length(base)-1);it.copy(start=base.start+shiftSafe,trimIn=base.trimIn+shiftSafe)}
@@ -1433,14 +1437,14 @@ class MainActivity:ComponentActivity(){
   }
   if(projectDialog)AlertDialog(onDismissRequest={projectDialog=false},title={Text("Novo projeto")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
    OutlinedTextField(projectTitle,{projectTitle=it.take(64)},label={Text("Nome do projeto")},singleLine=true)
-   Button(onClick={projectDialog=false;chooseNewBeat(projectTitle)},enabled=idle&&projectTitle.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Começar com beat")}
-   Text("Analisa BPM e tom antes de abrir o projeto.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+   Button(onClick={projectDialog=false;chooseNewBeat(projectTitle)},enabled=idle&&projectTitle.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Importar instrumental")}
+   Text("Importa um áudio existente e analisa BPM e tom antes de abrir o projeto.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
    OutlinedButton(onClick={newProject(projectTitle);zoom=1f;page="Estúdio";projectDialog=false},enabled=idle&&projectTitle.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Começar vazio")}
   }},confirmButton={TextButton(onClick={projectDialog=false}){Text("Cancelar")}})
   if(calibrationConfirm)AlertDialog(onDismissRequest={calibrationConfirm=false},title={Text("Confirmar loopback físico")},text={Text("Confirme que a saída de linha USB está conectada à entrada de linha compatível, ganho baixo, phantom power e monitoramento direto desligados, sem fones ou alto-falantes. O teste usa um sinal baixo por 4 segundos; não grava no projeto.")},confirmButton={TextButton(onClick={calibrationConfirm=false;startCalibration()}){Text("Iniciar teste")}},dismissButton={TextButton(onClick={calibrationConfirm=false}){Text("Cancelar")}})
   if(addDialog)AlertDialog(onDismissRequest={addDialog=false},title={Text(trackGroup?:"Adicionar pista")},text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())){
-   if(trackGroup==null){TrackIdentity.groups.keys.forEach{group->TextButton(onClick={trackGroup=group},modifier=Modifier.fillMaxWidth()){Row(verticalAlignment=Alignment.CenterVertically){StudioGlyph(when(group){"Vocal"->"mic";"Percussão"->"wave";"Instrumento"->"eq";else->"wave"},MaterialTheme.colorScheme.primary);Spacer(Modifier.width(8.dp));Text(group+"  ›")}}}}
-   else{TextButton(onClick={trackGroup=null}){Text("‹ Categorias")};TrackIdentity.groups[trackGroup].orEmpty().forEach{preset->TextButton(onClick={add(preset.name,preset.color,preset.icon);addDialog=false},modifier=Modifier.fillMaxWidth()){Row(verticalAlignment=Alignment.CenterVertically){StudioGlyph(if(preset.icon=="mic")"mic"else "wave",Color(preset.color));Spacer(Modifier.width(8.dp));Text(preset.name);Spacer(Modifier.weight(1f));Text("+")}}};if(trackGroup=="Beat / Áudio")TextButton(onClick={addDialog=false;directBeatPicker.launch(arrayOf("audio/*","application/octet-stream"))}){Text("Importar beat")}}
+   if(trackGroup==null){TrackIdentity.studioGroups.keys.forEach{group->TextButton(onClick={trackGroup=group},modifier=Modifier.fillMaxWidth()){Row(verticalAlignment=Alignment.CenterVertically){StudioGlyph(when(group){"Vocal"->"mic";"Percussão"->"wave";"Instrumento"->"eq";else->"wave"},MaterialTheme.colorScheme.primary);Spacer(Modifier.width(8.dp));Text(group+"  ›")}}}}
+   else{TextButton(onClick={trackGroup=null}){Text("‹ Categorias")};TrackIdentity.studioGroups[trackGroup].orEmpty().forEach{preset->TextButton(onClick={add(preset.name,preset.color,preset.icon);addDialog=false},modifier=Modifier.fillMaxWidth()){Row(verticalAlignment=Alignment.CenterVertically){StudioGlyph(if(preset.icon=="mic")"mic"else "wave",Color(preset.color));Spacer(Modifier.width(8.dp));Text(preset.name);Spacer(Modifier.weight(1f));Text("+")}}};if(trackGroup=="Beat / Áudio")TextButton(onClick={addDialog=false;directBeatPicker.launch(arrayOf("audio/*","application/octet-stream"))}){Text("Importar beat")}}
   }},confirmButton={TextButton(onClick={addDialog=false}){Text("Fechar")}})
   if(tempoDialog){val value=tempoText.replace(',','.').toDoubleOrNull()?.takeIf{it.isFinite()&&it in 20.0..300.0}
    AlertDialog(onDismissRequest={tempoDialog=false},title={Text("BPM")},text={Column{OutlinedTextField(tempoText,{tempoText=it.take(8)},singleLine=true,isError=value==null);Row(Modifier.horizontalScroll(rememberScrollState())){listOf(80,90,100,120,140,150).forEach{v->TextButton(onClick={tempoText=v.toString()}){Text(v.toString())}}}}},confirmButton={TextButton(enabled=value!=null&&canMix,onClick={value?.let{exactBpm=it;bpm=it.roundToInt();saveProjectInfo();live?.snapshot=liveSnapshot()};tempoDialog=false}){Text("Aplicar")}},dismissButton={TextButton(onClick={tempoDialog=false}){Text("Cancelar")}})

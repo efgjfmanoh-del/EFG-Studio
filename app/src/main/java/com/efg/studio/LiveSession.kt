@@ -50,6 +50,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   val ids=clips.map{it.id}+listOfNotNull(micId)
   val micIndex=if(micId==null)-1 else ids.lastIndex
   val files=ArrayList<RandomAccessFile>()
+  val captureEffects=mutableListOf<android.media.audiofx.AudioEffect>()
   var output:AudioTrack?=null;var input:AudioRecord?=null;var native:OboeIo?=null;var dry:RandomAccessFile?=null
   var captured=0;var error:String?=null
   var readFrames=0L;var firstSavedInputFrame=-1L;val offsets=ArrayList<Int>(9);var lastTimestampCheck=0L;val nativeClock=TakeTiming.ClockDiagnostics()
@@ -97,6 +98,14 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     }
     val rec=input?:throw IllegalStateException("Nenhuma fonte de captura disponível",failure)
     if(preferredIn!=null)check(rec.setPreferredDevice(preferredIn)){"Android recusou a entrada solicitada"}
+    // USB is a music input: disable any controllable speech-processing effects on this session.
+    if(preferredIn?.let{UsbAudioHardware.usb(it)}==true){
+     val session=rec.audioSessionId
+     fun disable(factory:()->android.media.audiofx.AudioEffect?){runCatching{factory()?.let{effect->captureEffects.add(effect);effect.setEnabled(false)}}}
+     disable{android.media.audiofx.AutomaticGainControl.create(session)}
+     disable{android.media.audiofx.NoiseSuppressor.create(session)}
+     disable{android.media.audiofx.AcousticEchoCanceler.create(session)}
+    }
     if(take!=null){val file=RandomAccessFile(take,"rw");dry=file;file.setLength(0);Wav.header(file,1,0,bits)}
     rec.startRecording();check(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING){"Microfone não iniciou"}
    }
@@ -212,7 +221,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    monitorActive=false;livePitch=null
    try{ownedMixer?.close()}catch(_:Exception){}
    try{native?.let{underruns=it.info()[5]}}catch(_:Exception){};try{native?.close()}catch(_:Exception){}
-   try{input?.stop()}catch(_:Exception){};try{input?.release()}catch(_:Exception){}
+   try{input?.stop()}catch(_:Exception){};captureEffects.forEach{runCatching{it.release()}};try{input?.release()}catch(_:Exception){}
    try{output?.pause();output?.flush()}catch(_:Exception){};try{output?.release()}catch(_:Exception){}
    try{dry?.let{Wav.header(it,1,captured,bits);PcmSamples.pad(it,captured,bits/8);it.fd.sync()}}catch(e:Exception){error="Falha ao finalizar take: "+e.message;captured=0}
    try{dry?.close()}catch(_:Exception){}

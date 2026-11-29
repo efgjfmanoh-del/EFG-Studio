@@ -14,6 +14,9 @@ object TimelineMath {
  }
  fun window(cursor:Int,span:Int,anchor:Float=ANCHOR)=cursor-(span*anchor).roundToInt()
  fun followWindow(current:Int,cursor:Int,span:Int):Int{val width=span.coerceAtLeast(1);return if(cursor<current||cursor>=current+width)(cursor/width*width).coerceAtLeast(0)else current.coerceAtLeast(0)}
+ /** Manual navigation changes only the viewport, never the transport. */
+ fun browseWindow(origin:Int,delta:Float,width:Float,span:Int,duration:Int):Int=pan(origin,delta,width,span).coerceIn(0,(duration-span.coerceAtLeast(1)).coerceAtLeast(0))
+ fun viewportForCursor(current:Int,cursor:Int,span:Int,duration:Int,following:Boolean):Int=(if(following)followWindow(current,cursor,span)else current).coerceIn(0,(duration-span.coerceAtLeast(1)).coerceAtLeast(0))
  fun playheadFraction(cursor:Int,window:Int,span:Int)=(cursor-window).toFloat()/span.coerceAtLeast(1)
  fun atX(x:Float,width:Float,window:Int,span:Int)=(window+x/width.coerceAtLeast(1f)*span).roundToInt().coerceIn(0,599999)
  fun surfaceAnchorX(width:Float,header:Float,anchor:Float=ANCHOR):Float{

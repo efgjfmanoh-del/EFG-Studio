@@ -38,17 +38,16 @@ import androidx.compose.ui.unit.sp
   drawCircle(tint,2.dp.toPx(),Offset(x,(size.height-tip).coerceAtLeast(tip)))
  }
 }
-@Composable private fun ScrubLayer(cursor:Int,window:Int,span:Int,enabled:Boolean,modifier:Modifier,header:Dp=0.dp,onSeek:(Int)->Unit){
- val cur by rememberUpdatedState(cursor);val win by rememberUpdatedState(window);val range by rememberUpdatedState(span);val seek by rememberUpdatedState(onSeek)
+/** A tap explicitly seeks; a drag only moves the visible timeline. */
+@Composable fun TimelineScrubArea(window:Int,span:Int,duration:Int,enabled:Boolean,modifier:Modifier=Modifier,header:Dp=0.dp,onPan:(Int)->Unit,onSeek:(Int)->Unit){
+ val win by rememberUpdatedState(window);val range by rememberUpdatedState(span);val limit by rememberUpdatedState(duration)
+ val pan by rememberUpdatedState(onPan);val seek by rememberUpdatedState(onSeek)
  Box(modifier.pointerInput(enabled,header){if(enabled)detectTapGestures{p->seek(TimelineMath.surfaceAtX(p.x,size.width.toFloat(),header.toPx(),win,range))}}
   .pointerInput(enabled,header){if(enabled){var delta=0f;var origin=0;var width=1f;var n=1
-   detectHorizontalDragGestures(onDragStart={origin=cur;delta=0f;width=size.width.toFloat();n=range}){c,dx->c.consume();delta+=dx;seek(TimelineMath.surfacePan(origin,delta,width,header.toPx(),n))}
+   detectHorizontalDragGestures(onDragStart={origin=win;delta=0f;width=TimelineMath.surfaceWidth(size.width.toFloat(),header.toPx());n=range}){c,dx->c.consume();delta+=dx;pan(TimelineMath.browseWindow(origin,delta,width,n,limit))}
   }})
 }
-@Composable fun TimelineScrubArea(cursor:Int,window:Int,span:Int,enabled:Boolean,modifier:Modifier=Modifier,header:Dp=0.dp,onSeek:(Int)->Unit){
- ScrubLayer(cursor,window,span,enabled,modifier,header,onSeek)
-}
-@Composable fun TimelineRuler(window:Int,span:Int,cursor:Int,enabled:Boolean,modifier:Modifier=Modifier,musicalBpm:Int?=null,exactBpm:Double=musicalBpm?.toDouble()?:120.0,meter:Int=4,offsetSeconds:Double=0.0,onSeek:(Int)->Unit){
+@Composable fun TimelineRuler(window:Int,span:Int,cursor:Int,enabled:Boolean,modifier:Modifier=Modifier,musicalBpm:Int?=null,exactBpm:Double=musicalBpm?.toDouble()?:120.0,meter:Int=4,offsetSeconds:Double=0.0,duration:Int=600000,onPan:(Int)->Unit,onSeek:(Int)->Unit){
  val c=MaterialTheme.colorScheme
  Box(modifier.clipToBounds()){
   Canvas(Modifier.fillMaxSize()){
@@ -67,7 +66,7 @@ import androidx.compose.ui.unit.sp
    val stride=kotlin.math.ceil(36.0/maxOf(1.0,maxWidth.value*interval/span)).toLong().coerceAtLeast(1)
    ticks.filter{it.beat/meter%stride==0L}.forEach{tick->Text((tick.beat/meter+1).toString(),modifier=Modifier.offset(x=maxWidth*((tick.ms-window)/span).toFloat()),fontSize=9.sp,color=StudioTimelineInk.muted,maxLines=1)}
   }
-  ScrubLayer(cursor,window,span,enabled,Modifier.matchParentSize(),onSeek=onSeek)
+  TimelineScrubArea(window,span,duration,enabled,Modifier.matchParentSize(),onPan=onPan,onSeek=onSeek)
  }
 }
 @Composable fun StudioGlyph(kind:String,ink:Color,modifier:Modifier=Modifier){
