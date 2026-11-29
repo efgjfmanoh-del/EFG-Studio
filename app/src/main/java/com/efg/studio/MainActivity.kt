@@ -114,6 +114,11 @@ class MainActivity:ComponentActivity(){
  private var oboeBlockedRoute by mutableStateOf("")
  private var activeRouteIds=emptySet<Int>()
  private var routeInterrupted=false
+ private val diagnostics by lazy{AudioDiagnostics.get(this)}
+ private var diagnosticSession=""
+ private var diagnosticLastTick=0L
+ private var diagnosticMessage by mutableStateOf("")
+ private fun diagnosticMark(){diagnostics.event("audible_artifact_marker","session" to diagnosticSession,"position_ms" to cursor,"backend" to (actualBackend?:plannedBackend()).name,"xruns" to dropouts);diagnosticMessage="Ocorrência marcada no histórico."}
  private var actualBuffer by mutableStateOf<AudioBufferConfig.Actual?>(null)
  private var captureMode by mutableStateOf(CaptureQuality.Mode.MIC)
  private var capture24 by mutableStateOf(false)
@@ -149,7 +154,7 @@ class MainActivity:ComponentActivity(){
   val next=(AudioRoutes.devices(audioManager,true)+AudioRoutes.devices(audioManager,false)).distinctBy{it.id}
   val oldIds=audioDevices.filter{UsbAudioHardware.usb(it)}.map{it.id}.toSet()
   val newIds=next.filter{UsbAudioHardware.usb(it)}.map{it.id}.toSet()
-  if(oldIds!=newIds){oboeBlockedRoute="";if(idle){actualIn=null;actualOut=null;actualBackend=null;actualBuffer=null}}
+  if(oldIds!=newIds){diagnostics.event("usb_route_change","inputs" to next.count{it.isSource&&UsbAudioHardware.usb(it)},"outputs" to next.count{it.isSink&&UsbAudioHardware.usb(it)},"during_session" to (live!=null));oboeBlockedRoute="";if(idle){actualIn=null;actualOut=null;actualBackend=null;actualBuffer=null}}
   audioDevices=next;refreshUsbHardware()
   if(live!=null&&activeRouteIds.any{id->next.none{it.id==id}}&&!routeInterrupted){
    routeInterrupted=true;recordAfterStop=null;playbackAfterStop=null;monitorAfterStop=false;monitor=false
@@ -651,6 +656,8 @@ class MainActivity:ComponentActivity(){
   val stableKey="usb-stable:"+JSONArray(listOf(routing.first?.let{AudioRoutes.key(it)}.orEmpty(),routing.second?.let{AudioRoutes.key(it)}.orEmpty(),chosenBackend.name,source.name,capture24.toString())).toString()
   val stable=AudioBufferConfig.adaptiveAllowed(autoStableBuffer,bufferFrames,routing.second?.let{UsbAudioHardware.usb(it)}==true,offset,fixedTiming)
   val sessionBuffer=if(stable)AudioBufferConfig.nextStable(prefs.getInt(stableKey,256),0)else bufferFrames
+  val logId=UUID.randomUUID().toString();diagnosticSession=logId;diagnosticLastTick=0
+  diagnostics.event("session_start","session" to logId,"backend" to chosenBackend.name,"input_type" to routing.first?.type,"output_type" to routing.second?.type,"buffer_requested" to sessionBuffer,"source" to source.name,"wav_bits" to if(capture24)24 else 16,"recording" to (micId!=null&&!listenOnly),"monitor" to listenOnly,"position_ms" to at)
   val session=LiveSession(clips,at*48,micId,file,initial,routing.first,routing.second,sessionBuffer,source,supportsRaw(),backend=chosenBackend,capture24=capture24,clickBpm=if(metronome&&(!listenOnly||playWithMonitor))bpm else 0,clickExactBpm=exactBpm,clickMeter=projectMeter,clickOffset=firstBarOffset,monitorPlayback=playWithMonitor){result->
    runOnUiThread{
     val finalCursor=live?.positionMs?:cursor
@@ -662,6 +669,8 @@ class MainActivity:ComponentActivity(){
     val fallbackReason=live?.backendFallback
     val lost=live?.actualBuffer?.lostCaptureFrames?:0
     val interrupted=routeInterrupted
+    diagnostics.event("session_end","session" to logId,"backend" to finishedBackend.name,"position_ms" to finalCursor,"frames" to result.frames,"xruns" to result.xruns,"fifo_loss" to lost,"error_kind" to AudioDiagnosticPolicy.errorKind(result.error),"fallback_kind" to AudioDiagnosticPolicy.errorKind(fallbackReason),"disconnected" to interrupted,"p95_ms" to result.quality.p95Ms,"p99_ms" to result.quality.p99Ms,"max_ms" to result.quality.maxMs,"over_budget" to result.quality.overBudget,"blocks" to result.quality.blocks,"clipped" to result.quality.clipped,"peak" to result.quality.peak,"signals" to AudioDiagnosticPolicy.signals(result.xruns,lost,result.quality.overBudget,result.quality.blocks,result.quality.clipped).joinToString(","))
+    diagnosticSession=""
     live?.let{finished->peakFrame=finished.peakFrame;actualIn=finished.actualInput;actualOut=finished.actualOutput;actualBuffer=finished.actualBuffer;actualBits=finished.actualBits}
     if(automaticAudio&&chosenBackend==AudioBackend.OBOE&&sessionRouteKey.isNotEmpty()&&sessionRouteKey==usbRouteKey()&&(fallbackReason!=null||result.error!=null&&!interrupted||AudioBackend.unstable(result.xruns,lost)))oboeBlockedRoute=sessionRouteKey
     activeRouteIds=emptySet();routeInterrupted=false;actualBackend=if(interrupted)null else finishedBackend
@@ -760,6 +769,9 @@ class MainActivity:ComponentActivity(){
    }
   }
  }
+ private val diagnosticExporter=registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){uri->
+  if(uri!=null)diagnostics.export({contentResolver.openOutputStream(uri,"w")}){ok->runOnUiThread{diagnosticMessage=if(ok)"Relatório exportado. Compartilhe o arquivo para análise." else "Falha ao exportar relatório."}}
+ }
  private val exporter=registerForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")){uri->
   if(uri!=null&&idle){val tracks=audio();val mastering=master();val routing=TuneInsert.rack(DelaySync.rack(rack,exactBpm),songKey);busy=true;status="Exportando…";thread{try{Wav.mix(tracks,mix,mastering,routing);contentResolver.openOutputStream(uri,"w")!!.use{out->mix.inputStream().use{it.copyTo(out)}};runOnUiThread{if(!closed){busy=false;status="Mix exportado."}}}catch(e:Exception){runOnUiThread{if(!closed){busy=false;status="Erro: "+e.message}}}}}
  }
@@ -815,7 +827,7 @@ class MainActivity:ComponentActivity(){
  }
  private fun prepareRecord(){startLive(target)}
  override fun onCreate(savedInstanceState:Bundle?){
-  super.onCreate(savedInstanceState);refreshDevices();audioManager.registerAudioDeviceCallback(deviceCallback,Handler(Looper.getMainLooper()));paletteIndex=prefs.getInt("theme",0).coerceIn(palettes.indices);motion=prefs.getString("motion","Suave")?:"Suave";knobHaptics=prefs.getBoolean("knobHaptics",true);loadProjects();load();refreshProjectSummary()
+  super.onCreate(savedInstanceState);diagnostics.event("app_open");refreshDevices();audioManager.registerAudioDeviceCallback(deviceCallback,Handler(Looper.getMainLooper()));paletteIndex=prefs.getInt("theme",0).coerceIn(palettes.indices);motion=prefs.getString("motion","Suave")?:"Suave";knobHaptics=prefs.getBoolean("knobHaptics",true);loadProjects();load();refreshProjectSummary()
   updates=UpdateCenter(this){label->updateLabel=label}
   if(savedInstanceState==null)receiveConnect(intent)
   setContent {
@@ -949,7 +961,9 @@ class MainActivity:ComponentActivity(){
   var reveal by remember{mutableStateOf(false)}
   val progress by animateFloatAsState(if(reveal)1f else 0f,tween(1400),label="intro")
   LaunchedEffect(Unit){if(intro){delay(200);reveal=true;delay(2400);intro=false}}
-  LaunchedEffect(playing,recording,monitorOnly){while(playing||recording||monitorOnly){live?.let{if(!monitorOnly)cursor=it.positionMs;inputLevel=it.inputPeak;outputLevel=it.outputPeak;peakFrame=it.peakFrame;monitoring=it.monitorActive;dropouts=it.underruns;actualIn=it.actualInput;actualOut=it.actualOutput;actualBackend=it.actualBackend;actualBuffer=it.actualBuffer;actualCapture=it.actualCapture;actualBits=it.actualBits;captureStats=it.quality;livePitch=if(livePitchEnabled)it.livePitch else null};delay(60)}}
+  LaunchedEffect(playing,recording,monitorOnly){while(playing||recording||monitorOnly){live?.let{if(!monitorOnly)cursor=it.positionMs;inputLevel=it.inputPeak;outputLevel=it.outputPeak;peakFrame=it.peakFrame;monitoring=it.monitorActive;dropouts=it.underruns;actualIn=it.actualInput;actualOut=it.actualOutput;actualBackend=it.actualBackend;actualBuffer=it.actualBuffer;actualCapture=it.actualCapture;actualBits=it.actualBits;captureStats=it.quality;livePitch=if(livePitchEnabled)it.livePitch else null
+    val now=SystemClock.elapsedRealtime();if(now-diagnosticLastTick>=2000L){diagnosticLastTick=now;val q=it.quality;val b=it.actualBuffer;diagnostics.event("audio_snapshot","session" to diagnosticSession,"position_ms" to it.positionMs,"backend" to it.actualBackend.name,"source" to it.actualCapture?.name,"wav_bits" to it.actualBits,"xruns" to it.underruns,"input_xruns" to b?.inputXruns,"fifo_loss" to b?.lostCaptureFrames,"input_queue" to b?.captureQueued,"output_queue" to b?.queued,"input_buffer" to b?.input,"output_buffer" to b?.output,"block" to b?.block,"sample_rate" to b?.rate,"p95_ms" to q.p95Ms,"p99_ms" to q.p99Ms,"max_ms" to q.maxMs,"over_budget" to q.overBudget,"blocks" to q.blocks,"clipped" to q.clipped,"peak" to q.peak,"signals" to AudioDiagnosticPolicy.signals(it.underruns,b?.lostCaptureFrames?:0,q.overBudget,q.blocks,q.clipped).joinToString(","))}
+   };delay(60)}}
   LaunchedEffect(page,fx,meterSlot,floatingSlot,playing,recording,monitorOnly){
    spectrum=null;inputSpectrum=null;preLevel=null;postLevel=null;reductions=emptyMap()
    val session=live
@@ -1039,7 +1053,7 @@ class MainActivity:ComponentActivity(){
        val gestureWindow by rememberUpdatedState(window);val gestureVisible by rememberUpdatedState(visible);val gestureDuration by rememberUpdatedState(navigationDuration)
        val gestureCursor by rememberUpdatedState(cursor);val gestureSelection by rememberUpdatedState(clipSelected)
        val seekEnabled=!busy&&!recording
-       StudioMetaBar(TimelineMath.clock(cursor),bpm,songKey,zoom,projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",{tempoText=exactBpm.toString();tempoDialog=true},{factor->zoom=TimelineMath.pinchZoom(zoom,factor)},idle&&undoHistory.isNotEmpty(),idle&&redoHistory.isNotEmpty(),{editHistory(false);clipSelected=""},{editHistory(true);clipSelected=""},rhythmEnabled=idle,metronome=metronome,snapMode=snapMode,musicalRuler=musicalRuler,onMetronome={if(idle){metronome=!metronome;saveProjectInfo()}},onSnap={mode->if(idle){snapMode=mode;saveProjectInfo()}},onRuler={if(idle){musicalRuler=!musicalRuler;saveProjectInfo()}},meter=projectMeter,wide=wide,onKey={keyDialog=true})
+       StudioMetaBar(TimelineMath.clock(cursor),bpm,songKey,zoom,projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",{tempoText=exactBpm.toString();tempoDialog=true},{factor->zoom=TimelineMath.pinchZoom(zoom,factor)},idle&&undoHistory.isNotEmpty(),idle&&redoHistory.isNotEmpty(),{editHistory(false);clipSelected=""},{editHistory(true);clipSelected=""},rhythmEnabled=idle,metronome=metronome,snapMode=snapMode,musicalRuler=musicalRuler,onMetronome={if(idle){metronome=!metronome;saveProjectInfo()}},onSnap={mode->if(idle){snapMode=mode;saveProjectInfo()}},onRuler={if(idle){musicalRuler=!musicalRuler;saveProjectInfo()}},meter=projectMeter,wide=wide,onKey={keyDialog=true},onIncident=if(playing||recording||monitorOnly)({diagnosticMark()})else null)
        val headerWidth=StudioLayoutPolicy.trackPanelWidth(rackDock).dp
        val panelWidth=headerWidth+StudioLayoutPolicy.METER_WIDTH.dp
        val metersLive=playing||recording||monitorOnly
@@ -1288,6 +1302,14 @@ class MainActivity:ComponentActivity(){
           Text("Máximo "+ms(captureStats.maxMs)+" · acima do orçamento: "+captureStats.overBudget+"/"+captureStats.blocks,fontSize=11.sp)
           Text("Mede leitura de arquivos, processamento e análise, excluindo espera de captura e escrita bloqueante na saída. Percentis aproximados (0,1 ms, teto 100 ms); não são latência física.",fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
          }
+        }
+        Disclosure("Diagnóstico de áudio · caixa-preta",true){
+         Text("Registro local automático de sessões, rotas, XRuns, filas, sobrecarga, clipping e encerramentos. Não grava voz, letras ou nomes de projetos.",fontSize=11.sp)
+         val signals=AudioDiagnosticPolicy.signals(dropouts,actualBuffer?.lostCaptureFrames?:0,captureStats.overBudget,captureStats.blocks,captureStats.clipped)
+         Text(if(signals.isEmpty())"Sem indicadores de falha nos dados disponíveis." else "Indicadores: "+signals.joinToString(", "),fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
+         Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){OutlinedButton(onClick={diagnosticMark()}){Text("Marcar chiado/estalo",fontSize=11.sp)};OutlinedButton(onClick={diagnosticExporter.launch("EFG-audio-diagnostics.jsonl")}){Text("Exportar relatório",fontSize=11.sp)}}
+         if(diagnosticMessage.isNotBlank())Text(diagnosticMessage,fontSize=11.sp)
+         Text("O relatório pode identificar causas prováveis; ruído físico sem erro digital pode não gerar indicador. Envie o arquivo ao ChatGPT para análise.",fontSize=10.sp)
         }
         Disclosure("Motor de áudio · Buffer Size",true){
          Row(verticalAlignment=Alignment.CenterVertically){Text((actualBackend?:plannedBackend()).label,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));HelpDot("Buffer Size","Buffer menor pode reduzir atraso de monitoramento, mas exige processamento mais rápido. Se houver estalos ou XRuns, aumente o tamanho. O Android pode aplicar um tamanho diferente.")}

@@ -179,7 +179,7 @@ object StudioTimelineInk {
  }
 }
 
-@Composable fun StudioMetaBar(clock:String,bpm:Int,key:String,zoom:Float,project:String,onMusic:()->Unit,onZoom:(Float)->Unit,canUndo:Boolean,canRedo:Boolean,onUndo:()->Unit,onRedo:()->Unit,rhythmEnabled:Boolean,metronome:Boolean,snapMode:MusicalGrid.Snap,musicalRuler:Boolean,onMetronome:()->Unit,onSnap:(MusicalGrid.Snap)->Unit,onRuler:()->Unit,meter:Int=4,wide:Boolean=false,onKey:()->Unit=onMusic){
+@Composable fun StudioMetaBar(clock:String,bpm:Int,key:String,zoom:Float,project:String,onMusic:()->Unit,onZoom:(Float)->Unit,canUndo:Boolean,canRedo:Boolean,onUndo:()->Unit,onRedo:()->Unit,rhythmEnabled:Boolean,metronome:Boolean,snapMode:MusicalGrid.Snap,musicalRuler:Boolean,onMetronome:()->Unit,onSnap:(MusicalGrid.Snap)->Unit,onRuler:()->Unit,meter:Int=4,wide:Boolean=false,onKey:()->Unit=onMusic,onIncident:(()->Unit)?=null){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(12.dp)
  @Composable fun MusicBar(modifier:Modifier){
@@ -199,6 +199,7 @@ object StudioTimelineInk {
   Row(modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
    StudioIconButton("undo","Desfazer edição",canUndo,onUndo)
    StudioIconButton("redo","Refazer edição",canRedo,onRedo)
+   if(onIncident!=null)StudioIconButton("noise","Marcar chiado ou estalo",true,onIncident)
    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
     RhythmShortcut(if(metronome)"Metr. ON" else "Metr. OFF","Metrônomo",metronome,rhythmEnabled,Role.Switch,onMetronome)
     var snapOpen by remember{mutableStateOf(false)}

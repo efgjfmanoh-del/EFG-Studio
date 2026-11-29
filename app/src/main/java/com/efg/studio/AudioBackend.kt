@@ -7,7 +7,7 @@ enum class AudioBackend(val label:String){
   fun parse(s:String)=entries.firstOrNull{it.name==s}?:STANDARD
   fun routeAllowed(usb:Boolean,hasOutput:Boolean,recording:Boolean,hasInput:Boolean)=usb&&hasOutput&&(!recording||hasInput)
   fun automatic(usbInput:Boolean,usbOutput:Boolean,recording:Boolean,nativeAvailable:Boolean,blocked:Boolean=false)=if(nativeAvailable&&!blocked&&usbOutput&&(!recording||usbInput))OBOE else STANDARD
-  fun effective(requested:AudioBackend,automatic:Boolean,usbInput:Boolean,usbOutput:Boolean,recording:Boolean,nativeAvailable:Boolean,blocked:Boolean)=if(automatic)automatic(usbInput,usbOutput,recording,nativeAvailable,blocked)else if(requested==OBOE&&usbOutput&&(!recording||usbInput)&&nativeAvailable)OBOE else STANDARD
+  fun effective(requested:AudioBackend,automatic:Boolean,usbInput:Boolean,usbOutput:Boolean,recording:Boolean,nativeAvailable:Boolean,blocked:Boolean)=if(automatic)AudioBackend.automatic(usbInput,usbOutput,recording,nativeAvailable,blocked)else if(requested==OBOE&&usbOutput&&(!recording||usbInput)&&nativeAvailable)OBOE else STANDARD
   fun unstable(xruns:Int,lost:Int)=xruns>=3||lost>0
  }
 }
