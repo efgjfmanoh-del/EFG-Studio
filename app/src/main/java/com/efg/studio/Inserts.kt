@@ -48,6 +48,7 @@ object Inserts {
    val analog=if(analogCompressor(kind))AnalogCompressor.Processor(kind) else null
    val opto=if(kind==Kind.OPTO)OptoCompressor.Processor() else null
    val multi=if(kind==Kind.MULTI_EQ)MultiEq.Processor() else null
+   var eqSlot:Slot?=null;var eqBands:List<MultiEq.Band> = emptyList()
    val suite=if(kind in listOf(Kind.FILTER,Kind.EQ,Kind.PARAMETRIC,Kind.MULTI_EQ,Kind.COMP,Kind.OPTO,Kind.FET,Kind.VCA,Kind.VARIMU,Kind.DRIVE,Kind.TUNE))null else FxSuite.Processor(kind,model)
    val tune=if(kind==Kind.TUNE)TuneInsert.Processor() else null
    fun close(){tune?.close()}
@@ -81,7 +82,7 @@ object Inserts {
       for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i];state.low[k]=lo*state.low[k]+(1-lo)*x;state.high[k]=hi*state.high[k]+(1-hi)*x
        val y=state.low[k]*gl+(state.high[k]-state.low[k])*gm+(x-state.high[k])*gh;buf[i]=if(s.model=="console")AnalogColor.sample(y/32768f,1.15f,4)*32768f else y}
      }
-     Kind.MULTI_EQ->state.multi!!.process(s.bands,left,right,n)
+     Kind.MULTI_EQ->{if(PluginVariants.analog(s)){if(state.eqSlot!==s){state.eqSlot=s;state.eqBands=PluginVariants.effective(s)};state.multi!!.process(state.eqBands,left,right,n);val g=db(s.a.coerceIn(-12f,12f));for(i in 0 until n){left[i]*=g;right[i]*=g}}else state.multi!!.process(s.bands,left,right,n)}
      Kind.PARAMETRIC->{val b=FxAnalysis.bell(s.a,s.b,s.c)
       for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i].toDouble();val y=b.b0*x+state.z1[k];state.z1[k]=b.b1*x-b.a1*y+state.z2[k];state.z2[k]=b.b2*x-b.a2*y;buf[i]=y.toFloat()}
      }

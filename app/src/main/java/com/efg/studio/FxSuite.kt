@@ -37,6 +37,7 @@ object FxSuite {
   private val damp=FloatArray(2)
   private val roomNetwork=if(kind==Inserts.Kind.REVERB)StereoRoom(model)else null
   private var delaySmoothed=0f
+  private val character=if(model in PluginVariants.names&&kind in listOf(Inserts.Kind.SATURATOR,Inserts.Kind.CHORUS))CharacterDsp.Processor(model)else null
   private val gains=FloatArray(3){1f}
   private var env=1f;private var hold=0;private var gateOpen=false
   var reduction=0f;private set
@@ -49,6 +50,7 @@ object FxSuite {
   fun process(s:Inserts.Slot,l:FloatArray,r:FloatArray,n:Int){
    val wet=s.mix.coerceIn(0f,1f);val attack=smoothing(s.attack.coerceIn(.1f,100f));val release=smoothing(s.release.coerceIn(10f,1000f))
    reduction=0f
+   if(character!=null){character.process(s,l,r,n);return}
    when(kind){
     Inserts.Kind.DYNAMIC_EQ,Inserts.Kind.DEESSER->{
      val hz=s.a.coerceIn(20f,18000f);val q=if(kind==Inserts.Kind.DEESSER)1.4f else s.c.coerceIn(.1f,12f)

@@ -46,5 +46,5 @@ import kotlin.math.*
    for(i in state.inserts.size until MixRack.SLOTS){Row(Modifier.fillMaxWidth().height(36.dp).border(1.dp,c.outline.copy(alpha=.45f),RoundedCornerShape(5.dp)).clickable(enabled=enabled){library=true}.padding(6.dp),verticalAlignment=Alignment.CenterVertically){Text("Slot "+(i+1),fontSize=11.sp,modifier=Modifier.weight(1f),color=c.onSurfaceVariant);Text("+",color=c.primary)}}
   }
  }
- if(library)AlertDialog(onDismissRequest={library=false},title={Text("Plugins · "+state.name)},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())){ThemedPluginLibrary(category,{category=it},enabled&&state.inserts.size<MixRack.SLOTS,allowTune=channel!=0){kind->edit{it+Inserts.newSlot(java.util.UUID.randomUUID().toString(),kind)};library=false}}},confirmButton={TextButton(onClick={library=false}){Text("Fechar")}})
+ if(library)AlertDialog(onDismissRequest={library=false},title={Text("Plugins · "+state.name)},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())){ThemedPluginLibrary(category,{category=it},enabled&&state.inserts.size<MixRack.SLOTS,allowTune=channel!=0){kind,model->edit{it+PluginVariants.create(java.util.UUID.randomUUID().toString(),kind,model)};library=false}}},confirmButton={TextButton(onClick={library=false}){Text("Fechar")}})
 }

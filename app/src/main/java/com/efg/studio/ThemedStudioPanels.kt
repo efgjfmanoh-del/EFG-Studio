@@ -38,7 +38,7 @@ import kotlin.math.roundToInt
 }
 
 private fun pluginGlyph(category:String)=when(category){"Equalizadores"->"eq";"Compressores"->"compress";"Saturação"->"wave";"Ambiência"->"echo";"Modulação"->"wave";"Limpeza de áudio"->"noise";else->"gain"}
-@Composable fun ThemedPluginLibrary(expanded:String,onExpand:(String)->Unit,enabled:Boolean,allowTune:Boolean=true,onAdd:(Inserts.Kind)->Unit){
+@Composable fun ThemedPluginLibrary(expanded:String,onExpand:(String)->Unit,enabled:Boolean,allowTune:Boolean=true,onAdd:(Inserts.Kind,String)->Unit){
  val c=MaterialTheme.colorScheme
  Inserts.Kind.entries.filter{allowTune||it!=Inserts.Kind.TUNE}.groupBy{it.category}.forEach{(category,kinds)->
   val open=expanded==category
@@ -49,9 +49,10 @@ private fun pluginGlyph(category:String)=when(category){"Equalizadores"->"eq";"C
     Column(Modifier.weight(1f)){Text(category,fontWeight=FontWeight.SemiBold,fontSize=14.sp);Text(kinds.size.toString()+" efeitos",fontSize=11.sp,color=c.onSurfaceVariant)}
     Text(if(open)"▾" else "›",fontSize=20.sp,color=c.primary)
    }
+   if(open)PluginVariants.choices(category).forEach{(kind,model)->TextButton(onClick={onAdd(kind,model)},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text(PluginVariants.names[model]?:model)}}
    if(open)kinds.forEach{k->
     HorizontalDivider(color=c.outline.copy(alpha=.6f))
-    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(enabled=enabled){onAdd(k)}.padding(horizontal=4.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(enabled=enabled){onAdd(k,"")}.padding(horizontal=4.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
      Box(Modifier.size(34.dp).background(c.background,RoundedCornerShape(7.dp)),contentAlignment=Alignment.Center){StudioGlyph(pluginGlyph(category),if(enabled)c.primary else c.onSurfaceVariant)}
      Spacer(Modifier.width(8.dp))
      Column(Modifier.weight(1f)){Text(k.label,fontSize=12.sp,color=c.onSurface);Text(category,fontSize=10.sp,color=c.onSurfaceVariant)}

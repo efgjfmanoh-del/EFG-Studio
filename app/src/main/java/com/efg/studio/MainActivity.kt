@@ -945,6 +945,7 @@ class MainActivity:ComponentActivity(){
           if(s.kind in listOf(Inserts.Kind.FILTER,Inserts.Kind.EQ,Inserts.Kind.PARAMETRIC,Inserts.Kind.DRIVE))FxGraph(s,post,canMix&&s.enabled){f,g->editSlot(lane.id,s.id){it.copy(a=f,b=g)}}
           if(s.kind in listOf(Inserts.Kind.DEESSER,Inserts.Kind.DYNAMIC_EQ))FrequencyDynamicsPanel(s,pre,post,if(analyzing)reductions[s.id]else null)
           if(s.kind in listOf(Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS,Inserts.Kind.LIMITER,Inserts.Kind.SATURATOR,Inserts.Kind.WIDTH,Inserts.Kind.TUNE))PluginSignalCard(s,if(analyzing)preLevel else null,if(analyzing)postLevel else null)
+          if(s.model in PluginVariants.names){VariantPanel(s,if(analyzing)postLevel else null,canMix&&s.enabled){f->editSlot(lane.id,s.id,f)};return}
           when(s.kind){
            Inserts.Kind.MULTI_EQ->MultiEqPanel(s,pre,post,canMix&&s.enabled,bandReduction=reductions,output=if(analyzing)postLevel else null){v->editSlot(lane.id,s.id){it.copy(bands=v.take(MultiEq.MAX_BANDS))}}
            Inserts.Kind.FILTER->FxSlider("Corte",s.a,20f..500f,"Hz",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
@@ -1115,7 +1116,7 @@ class MainActivity:ComponentActivity(){
          }}}
          StudioSectionLabel("Biblioteca de plugins","${Inserts.Kind.values().size} efeitos")
          OutlinedButton(onClick={addFx=!addFx},enabled=canMix&&slots(lane).size<limit,modifier=Modifier.fillMaxWidth()){Text(if(addFx)"− Fechar biblioteca" else "+ Adicionar efeito")}
-          if(addFx)ThemedPluginLibrary(fxCategory,{fxCategory=it},canMix&&slots(lane).size<limit,allowTune=(busIndex!=0&&!lane.isBeat)){k->editSlots(lane.id){it+Inserts.newSlot(UUID.randomUUID().toString(),k)};addFx=false}
+          if(addFx)ThemedPluginLibrary(fxCategory,{fxCategory=it},canMix&&slots(lane).size<limit,allowTune=(busIndex!=0&&!lane.isBeat)){k,model->editSlots(lane.id){it+PluginVariants.create(UUID.randomUUID().toString(),k,model)};addFx=false}
          if(busIndex==null)Disclosure("Sidechain · roteamento individual",false){
           TextButton(onClick={change(lane.id){it.copy(sidechain="")}},enabled=canMix){Text(if(lane.sidechain.isEmpty())"✓ Desligado" else "Desligar")}
           lanes.filter{it.id!=lane.id}.forEach{source->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(lane.sidechain==source.id,{change(lane.id){it.copy(sidechain=source.id)}},enabled=canMix);Text(source.name)}}
@@ -1376,7 +1377,7 @@ class MainActivity:ComponentActivity(){
    fun applyPreset(value:Inserts.Slot){editSlots(laneId){list->list.map{if(it.id==slot.id)FxPresets.apply(it,value)else it}};presetTarget=null}
    AlertDialog(onDismissRequest={presetTarget=null},title={Text("Presets · "+FxPresets.label(slot))},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())){
     Text("De fábrica",fontWeight=FontWeight.Bold)
-    FxPresets.factory(slot.kind).forEach{p->TextButton(onClick={applyPreset(p.slot)},modifier=Modifier.fillMaxWidth()){Text(p.name)}}
+    FxPresets.forSlot(slot).forEach{p->TextButton(onClick={applyPreset(p.slot)},modifier=Modifier.fillMaxWidth()){Text(p.name)}}
     Text("Meus presets",fontWeight=FontWeight.Bold)
     for(i in 0 until saved.length()){val entry=saved.optJSONObject(i)?:continue;val value=decodeSlots(entry)?.firstOrNull()?:continue;TextButton(onClick={applyPreset(value)},modifier=Modifier.fillMaxWidth()){Text(entry.optString("name"))}}
     OutlinedTextField(presetName,{presetName=it.take(64)},label={Text("Nome do preset")},singleLine=true)

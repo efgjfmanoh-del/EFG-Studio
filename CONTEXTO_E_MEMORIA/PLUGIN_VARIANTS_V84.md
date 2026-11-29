@@ -1,0 +1,3 @@
+# Lab v84 — variantes DSP
+Referências: https://www.w3.org/TR/audio-eq-cookbook/ ; https://www.soundtoys.com/product/decapitator/ ; https://www.fabfilter.com/help/saturn/using/bandcontrols ; https://docs.slatedigital.com/FreshAir/Fresh%20Air.html
+Implementações próprias: EQ passivo e gráfico, três saturadores de caráter, multibanda três regiões, excitador de brilho dinâmico, cinco modulações. Codec existente preserva model/bands. Sem oversampling, sem emulação proprietária. Painéis nativos iniciais; fidelidade visual, escuta e desempenho físico pendentes. Regressão unitária e build Lab obrigatórias. Não publicar produção.

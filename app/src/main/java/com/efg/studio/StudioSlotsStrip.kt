@@ -62,6 +62,6 @@ import kotlin.math.*
    }
   }
  }
- if(library)AlertDialog(onDismissRequest={library=false},title={Text("Plugins · "+state.name)},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())){ThemedPluginLibrary(category,{category=it},enabled&&state.inserts.size<MixRack.SLOTS,allowTune=channel!=0){kind->edit{all->if(all.size<MixRack.SLOTS)all+Inserts.newSlot(java.util.UUID.randomUUID().toString(),kind)else all};library=false}}},confirmButton={TextButton(onClick={library=false}){Text("Fechar")}})
+ if(library)AlertDialog(onDismissRequest={library=false},title={Text("Plugins · "+state.name)},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())){ThemedPluginLibrary(category,{category=it},enabled&&state.inserts.size<MixRack.SLOTS,allowTune=channel!=0){kind,model->edit{all->if(all.size<MixRack.SLOTS)all+PluginVariants.create(java.util.UUID.randomUUID().toString(),kind,model)else all};library=false}}},confirmButton={TextButton(onClick={library=false}){Text("Fechar")}})
  levelId?.let{id->state.inserts.firstOrNull{it.id==id}?.let{s->AlertDialog(onDismissRequest={levelId=null},title={Text(FxPresets.label(s))},text={Column{Text("Intensidade: "+(Inserts.intensity(s)*100).roundToInt()+"%");Slider(Inserts.intensity(s).coerceIn(0f,1f),{value->edit{all->all.map{if(it.id==id)Inserts.intensity(it,value)else it}}},enabled=enabled&&s.enabled)}},confirmButton={TextButton(onClick={levelId=null}){Text("Concluir")}})}}
 }
