@@ -16,6 +16,12 @@ int main(){
  std::thread capture([&]{for(int i=0;i<monoCount;++i){int16_t p=static_cast<int16_t>(i%30000);while(!input.push(&p,1))std::this_thread::yield();}});
  for(int i=0;i<monoCount;){int16_t p[13];const auto n=input.pop(p,13);if(!n){std::this_thread::yield();continue;}for(unsigned j=0;j<n;++j,++i)check(p[j]==i%30000);}
  capture.join();check(input.queued()==0);std::cout<<"Capture FIFO regression: 100000 mono frames ordered; overflow/partial/wrap passed\n";
+ efg::StereoQueue<8,1,float> hi;
+ const float f[]={-1.0f,-1.0f/8388608,1.0f/8388608,0.1234567f,8388607.0f/8388608,0.0f};
+ float out[8]{};
+ check(hi.push(f,6)==6);check(hi.pop(out,5)==5);for(int i=0;i<5;++i)check(out[i]==f[i]);
+ check(hi.push(f,6)==6);check(hi.pop(out,8)==7);check(out[0]==f[5]);for(int i=0;i<6;++i)check(out[i+1]==f[i]);check(out[7]==0.0f);
+ std::cout<<"Float32 capture FIFO: PCM24 LSB, full scale, wrap and zero-fill preserved\n";
  efg::StereoQueue<256> s;constexpr int count=200000;
  std::thread producer([&]{for(int i=0;i<count;++i){int16_t p[]={static_cast<int16_t>(i%30000),static_cast<int16_t>(-(i%30000))};while(!s.push(p,1,128))std::this_thread::yield();}});
  for(int i=0;i<count;){int16_t p[14];unsigned n=s.pop(p,7);if(!n){std::this_thread::yield();continue;}for(unsigned j=0;j<n;++j,++i){check(p[2*j]==i%30000&&p[2*j+1]==-(i%30000));}for(unsigned j=2*n;j<14;++j)check(p[j]==0);}

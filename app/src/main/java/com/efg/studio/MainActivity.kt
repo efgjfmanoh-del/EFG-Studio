@@ -1202,8 +1202,8 @@ class MainActivity:ComponentActivity(){
          Row(verticalAlignment=Alignment.CenterVertically){Text("Retorno limpo (sem FX)",modifier=Modifier.weight(1f));Switch(monitorDry,{monitorDry=it;live?.snapshot=liveSnapshot()},enabled=!busy)}
         }
         Disclosure("Qualidade da captura",true){
-         Row(verticalAlignment=Alignment.CenterVertically){Text("Captura WAV 24 bits · experimental",modifier=Modifier.weight(1f));Switch(capture24,{capture24=it;restoreCalibration();actualBits=null;saveProjectInfo()},enabled=idle&&audioBackend==AudioBackend.STANDARD)}
-         Text("Android Standard: solicita PCM Float e grava WAV PCM24 sem passar por PCM16. Não comprova resolução do conversor/driver. Oboe permanece PCM16; mix final WAV permanece PCM16.",fontSize=11.sp)
+         Row(verticalAlignment=Alignment.CenterVertically){Text("Captura WAV 24 bits · experimental",modifier=Modifier.weight(1f));Switch(capture24,{capture24=it;restoreCalibration();actualBits=null;saveProjectInfo()},enabled=idle)}
+         Text("Android Standard e Oboe: solicitam PCM Float e gravam WAV PCM24 sem passar por PCM16. Se o formato não abrir, a sessão falha sem reduzir a resolução silenciosamente. Não comprova resolução do conversor/driver. Saída e mix final WAV permanecem PCM16.",fontSize=11.sp)
          Text("Formato aberto: "+(actualBits?.let{"WAV $it bits"}?:"aguardando REC"),fontSize=12.sp)
          ProjectChoice("Fonte solicitada",captureMode.name,CaptureQuality.Mode.entries.map{it.name to it.label},idle){v->captureMode=CaptureQuality.mode(v);restoreCalibration();actualCapture=null;captureStats=CaptureQuality.Stats();saveProjectInfo()}
          Text("UNPROCESSED anunciado pelo Android: "+if(supportsRaw())"sim" else "não",fontSize=12.sp)
@@ -1225,7 +1225,7 @@ class MainActivity:ComponentActivity(){
         }
         Disclosure("Motor de áudio · Buffer Size",true){
          Row(verticalAlignment=Alignment.CenterVertically){Text(audioBackend.label,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));HelpDot("Buffer Size","Buffer menor pode reduzir atraso de monitoramento, mas exige processamento mais rápido. Se houver estalos ou XRuns, aumente o tamanho. O Android pode aplicar um tamanho diferente.")}
-         ProjectChoice("Motor selecionado",audioBackend.name,AudioBackend.entries.map{it.name to it.label},idle){v->audioBackend=AudioBackend.parse(v);if(audioBackend==AudioBackend.OBOE)capture24=false;restoreCalibration();actualBuffer=null;actualIn=null;actualOut=null;dropouts=0;saveProjectInfo()}
+         ProjectChoice("Motor selecionado",audioBackend.name,AudioBackend.entries.map{it.name to it.label},idle){v->audioBackend=AudioBackend.parse(v);restoreCalibration();actualBuffer=null;actualIn=null;actualOut=null;dropouts=0;saveProjectInfo()}
          if(audioBackend==AudioBackend.OBOE)Text("Experimental: selecione saída USB explícita e entrada USB para REC/monitor. Mantém o DSP atual. Se falhar, selecione Android Standard; não troca rotas automaticamente. A redução de latência ainda não foi comprovada.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
          ProjectChoice("Buffer solicitado",bufferFrames.toString(),AudioBufferConfig.choices.map{v->v.toString() to if(v==0)"Automático" else "$v frames · "+String.format(java.util.Locale.ROOT,"%.2f ms",AudioBufferConfig.milliseconds(v))},idle){v->bufferFrames=AudioBufferConfig.normalize(v.toIntOrNull()?:0);restoreCalibration();actualBuffer=null;saveProjectInfo()}
          Row(verticalAlignment=Alignment.CenterVertically){Text("Buffer adaptativo USB",modifier=Modifier.weight(1f));Switch(autoStableBuffer,{autoStableBuffer=it;saveProjectInfo()},enabled=idle)}

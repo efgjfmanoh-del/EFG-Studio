@@ -64,10 +64,9 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val end=sessionLimit?.coerceIn(1,Wav.MAX_FRAMES)?:if(micId!=null&&!monitorPlayback)Wav.MAX_FRAMES else ((clips.indices.maxOfOrNull{clips[it].start+lengths[it]}?:startFrame)+max(snapshot.channels.values.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0,snapshot.rack.tailFrames())).coerceAtMost(Wav.MAX_FRAMES)
    require(startFrame in 0..Wav.MAX_FRAMES)
    if(backend==AudioBackend.OBOE){
-    require(bits==16){"Captura 24 bits disponível no Android Standard experimental; Oboe continua PCM16."}
-    native=OboeIo(preferredIn,preferredOut,micId!=null,requestedBuffer,captureMode,rawSupported)
+    native=OboeIo(preferredIn,preferredOut,micId!=null,requestedBuffer,captureMode,rawSupported,bits==24)
     actualOutput=preferredOut?.let{AudioRoutes.label(it)};actualInput=preferredIn?.let{AudioRoutes.label(it)}
-    if(micId!=null){actualCapture=captureMode;actualBits=16;if(take!=null){val file=RandomAccessFile(take,"rw");dry=file;file.setLength(0);Wav.header(file,1,0,bits)}}
+    if(micId!=null){actualCapture=captureMode;actualBits=bits;if(take!=null){val file=RandomAccessFile(take,"rw");dry=file;file.setLength(0);Wav.header(file,1,0,bits)}}
    }else{
    val outMin=AudioTrack.getMinBufferSize(Wav.RATE,AudioFormat.CHANNEL_OUT_STEREO,AudioFormat.ENCODING_PCM_16BIT)
    require(outMin>0){"Saída de áudio indisponível"}
@@ -124,7 +123,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     val rec=input
     var workStart=System.nanoTime()
     if(rec!=null||oboe!=null&&micId!=null){
-     val read=if(oboe!=null)oboe.read(mic,n)else if(bits==24)rec!!.read(floatMic,0,n,AudioRecord.READ_BLOCKING)else rec!!.read(mic,0,n,AudioRecord.READ_BLOCKING)
+     val read=if(oboe!=null){if(bits==24)oboe.readFloat(floatMic,n)else oboe.read(mic,n)}else if(bits==24)rec!!.read(floatMic,0,n,AudioRecord.READ_BLOCKING)else rec!!.read(mic,0,n,AudioRecord.READ_BLOCKING)
      check(read>=0){"Captura interrompida: $read"};if(read==0){if(oboe!=null)check(++readTimeouts<20){"Oboe: entrada sem resposta"};continue};readTimeouts=0;n=read;readFrames+=n;workStart=System.nanoTime()
      val routed=if(oboe!=null)preferredIn else rec?.routedDevice;actualInput=routed?.let{AudioRoutes.label(it)}
      if(preferredIn!=null){check(routed?.id==preferredIn.id || (routed==null&&inputChecks<40)){"Entrada solicitada não é a rota real; captura interrompida"}}
