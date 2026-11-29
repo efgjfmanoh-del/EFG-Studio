@@ -437,37 +437,6 @@ class MainActivity:ComponentActivity(){
    runOnUiThread{if(!closed){busy=false;masterMeter=outcome.getOrNull();status=outcome.exceptionOrNull()?.let{"Erro: "+it.message}?:"Medição do render concluída."}}
   }
  }
- private fun createDrums(settings:DrumSettings){
-  val pattern=settings.pattern;val bars=settings.bars
-  if(!idle||lanes.size>=32)return
-  val tempo=bpm;val frames=DrumPattern.frames(tempo,bars);val at=cursor*48
-  if(at.toLong()+frames>Wav.MAX_FRAMES){status="Erro: bateria excede a duração da sessão.";return}
-  val activeProject=projectId;val name="drums-"+UUID.randomUUID()+".wav";val file=File(filesDir,name)
-  busy=true;status="Gerando bateria…"
-  thread{
-   val result=runCatching{DrumPattern.render(pattern,tempo,bars,file,settings.swing,settings.velocity)}
-   runOnUiThread{if(!closed){busy=false
-    if(result.isSuccess&&activeProject==projectId&&lanes.size<32){
-     val lane=Lane(UUID.randomUUID().toString(),"Bateria · "+tempo+" BPM",file=name,frames=frames,start=at,color=0xFFE1A54AL)
-     lanes.add(lane);selected=lane.id;save();status="Pista de bateria criada."
-    }else{file.delete();status="Erro: "+(result.exceptionOrNull()?.message?:"Sessão alterada")}
-   }else file.delete()}
-  }
- }
- private fun createNotes(settings:NotePattern.State){
-  if(!idle||lanes.size>=32)return
-  val tempo=bpm;val at=cursor*48;val frames=DrumPattern.frames(tempo,settings.bars)
-  if(at.toLong()+frames>Wav.MAX_FRAMES){status="Erro: instrumento excede duração da sessão.";return}
-  val activeProject=projectId;val file=File(filesDir,"notes-"+UUID.randomUUID()+".wav")
-  busy=true;status="Gerando instrumento…"
-  thread{
-   val result=runCatching{NotePattern.render(settings,tempo,file)}
-   runOnUiThread{if(!closed){busy=false
-    if(result.isSuccess&&activeProject==projectId&&lanes.size<32){val l=Lane(UUID.randomUUID().toString(),"Instrumento · "+tempo+" BPM",file=file.name,frames=frames,start=at,color=0xFFB578E8L);lanes.add(l);selected=l.id;save();status="Pista de instrumento criada."}
-    else{file.delete();status="Erro: "+(result.exceptionOrNull()?.message?:"Sessão alterada.")}
-   }else file.delete()}
-  }
- }
  private fun freezeLane(l:Lane){
   if(lanes.count{it.trackId==l.trackId}>1){status="Erro: congelamento de pista com múltiplos clipes ainda não disponível.";return}
   if(!idle||l.frames<=0||l.frozen!=null)return
@@ -927,7 +896,7 @@ class MainActivity:ComponentActivity(){
    ChannelTimelinePreview(rack.channel(rackSelected).name,linked,cursor,!busy&&!recording,{seekTo(it)})
   }
   val pages=listOf("Estúdio","Mix","Letra","Projeto")
-  val menuGroups=listOf("Sessão" to listOf("Estúdio","Mix","Letra","Projeto","Projetos"),"Produção" to listOf("Master","Bateria","Piano Roll","Análise Vocal","Arranjo"),"Aplicativo" to listOf("Importar EFG Connect","Personalizar","Atualizações"))
+  val menuGroups=listOf("Sessão" to listOf("Estúdio","Mix","Letra","Projeto","Projetos"),"Produção" to listOf("Master","Análise Vocal","Arranjo"),"Aplicativo" to listOf("Importar EFG Connect","Personalizar","Atualizações"))
   @Composable fun PageTabs(modifier:Modifier){
    Row(modifier.fillMaxWidth().padding(vertical=if(wide)0.dp else 4.dp).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(8.dp)),horizontalArrangement=Arrangement.spacedBy(3.dp)){pages.forEach{p->
     val activePage=page==p
@@ -1121,7 +1090,6 @@ class MainActivity:ComponentActivity(){
        }
       }
       "Arranjo"->{ArrangementPanel(markers,cursor,idle,{name->markers=SongArrangement.add(markers,UUID.randomUUID().toString(),name,cursor);saveMarkers()},{id,name->markers=SongArrangement.rename(markers,id,name);saveMarkers()},{ms->seekTo(ms);page="Estúdio"},{id->markers=markers.filterNot{it.id==id};saveMarkers()},Modifier.weight(1f))}
-      "Bateria"->{DrumPatternPanel(bpm,idle&&lanes.size<32,projectId,DrumSettings.decode(prefs.getString(projectKey("drumPattern"),null)),{settings->prefs.edit().putString(projectKey("drumPattern"),settings.encode()).apply()},{settings->createDrums(settings);page="Estúdio"},Modifier.weight(1f))}
       "Análise Vocal"->{Column(Modifier.weight(1f)){
         Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={page=tuneFrom}){Text("← Voltar")};Text("Afinação vocal",fontWeight=FontWeight.Bold)}
        var refId by remember(projectId,selected){mutableStateOf("")}
@@ -1138,7 +1106,6 @@ class MainActivity:ComponentActivity(){
        val tuneLane=lanes.firstOrNull{it.id==selected}
        VocalPitchPanel(vocalPitch,vocalPitchLane,idle&&lanes.any{it.id==selected&&it.frames>0},{analyzeVocal()},Modifier.weight(1f),songKey=songKey,clipId=selected,canCorrect=idle&&tuneLane?.let{it.frames>0&&!it.isBeat&&it.frozen==null&&length(it)<=TuneCorrection.MAX_CLIP_FRAMES}==true,canRestore=idle&&tuneLane?.let{it.file.startsWith("tune-")&&it.tuneSource.isNotBlank()&&it.frozen==null}==true,onCorrect={applyTune(it)},onRestore={restoreTune()},liveEnabled=livePitchEnabled,liveReading=livePitch,onLiveEnabled={livePitchEnabled=it;live?.livePitchEnabled=it;if(!it&&!liveTuneEnabled)livePitch=null},liveTuneEnabled=liveTuneEnabled,canToggleLiveTune=idle,onLiveTuneEnabled={liveTuneEnabled=it},onLiveSettings={liveTuneSettings=it;live?.liveTuneSettings=it.takeIf{liveTuneEnabled}},activeTarget=liveTarget,initialLiveSettings=liveTuneSettings)
       }}
-      "Piano Roll"->{NotePatternPanel(projectId,bpm,NotePattern.decode(prefs.getString(projectKey("notePattern"),null)),idle&&lanes.size<32,{s->prefs.edit().putString(projectKey("notePattern"),s.encode()).apply()},{s->createNotes(s);page="Estúdio"},Modifier.weight(1f))}
       "Master"->{Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){Disclosure("EFG Master · Dinâmica",true){Text("Compressor e limitador estéreo vinculados · sem lookahead");Row(Modifier.horizontalScroll(rememberScrollState())){MasterDynamics.Mode.entries.forEach{mode->FilterChip(selected=masterMode==mode,onClick={masterMode=mode;save()},label={Text(mode.label)},enabled=canMix)}};Switch(masterOn,{masterOn=it;save()},enabled=canMix);Text("Ganho "+String.format(java.util.Locale.ROOT,"%.1f dB",masterGain));Slider(masterGain,{masterGain=it;save()},valueRange=-12f..12f,enabled=canMix&&masterOn);Text("Teto "+String.format(java.util.Locale.ROOT,"%.1f dBFS",masterCeiling));Slider(masterCeiling,{masterCeiling=it;save()},valueRange=-6f..-.1f,enabled=canMix&&masterOn);Text("Master estéreo ao vivo e no render. Coesão/Presença: detector RMS e joelho suave. Teto por pico de amostra. Não é True Peak.");OutlinedButton(onClick={preview()},enabled=idle&&audio().isNotEmpty()){Text("Ouvir master")};OutlinedButton(onClick={exporter.launch("EFG-master.wav")},enabled=idle&&audio().isNotEmpty()){Text("Exportar WAV")}};Disclosure("Medição offline do master",true){Text("LUFS integrado com gate e curto (últimos 3 s completos). Pico entre amostras estimado 4x por interpolação cúbica, não True Peak certificado.");OutlinedButton(onClick={analyzeMaster()},enabled=idle&&audio().isNotEmpty()){Text("Medir render atual")};masterMeter?.let{m->val label:(Double?)->String={v->v?.let{String.format(java.util.Locale.ROOT,"%.1f",it)}?:"—"};Text("Integrado: "+label(m.integrated)+" LUFS");Text("Curto: "+label(m.shortTerm)+" LUFS");Text("Pico amostra: "+label(m.samplePeak)+" dBFS");Text("Pico interpolado: "+label(m.estimatedPeak)+" dB");Text("Última medição: render anterior; repita após editar.",fontSize=11.sp)}}}}
       "Letra"->{
        Column(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
@@ -1165,7 +1132,7 @@ class MainActivity:ComponentActivity(){
           Text("Pontuação ritmo: "+String.format(java.util.Locale.ROOT,"%.2f",result.tempoScore)+" · margem tonal: "+String.format(java.util.Locale.ROOT,"%.2f",result.keyScore)+". BPM pode estar em metade/dobro; confirme pelo ouvido.",fontSize=11.sp)
           Row{TextButton(onClick={result.bpm?.let{bpm=it;exactBpm=it.toDouble();tempo=it.toString();saveProjectInfo()}},enabled=idle&&result.bpm!=null){Text("Aplicar BPM")};TextButton(onClick={result.key?.let{songKey=it;saveProjectInfo()}},enabled=idle&&result.key!=null){Text("Aplicar tom")}}
          }
-         Text("Grade: "+exactBpm+" BPM · "+projectMeter+"/4 · início "+firstBarOffset+" s. Bateria, Piano Roll e delay ainda usam BPM inteiro. O beat não é transposto.",fontSize=11.sp)
+         Text("Grade: "+exactBpm+" BPM · "+projectMeter+"/4 · início "+firstBarOffset+" s. Delay sincronizado usa BPM inteiro. O beat importado não é transposto.",fontSize=11.sp)
          if(prefs.contains(projectKey("connectManifest")))Text("Origem: LyricLab · manifesto original, compassos, letra livre e intervalos preservados localmente.",fontSize=11.sp)
          ProjectChoice("Tonalidade",songKey,listOf("Não definida" to "Não definida")+listOf("C","C♯","D","E♭","E","F","F♯","G","A♭","A","B♭","B").flatMap{k->listOf("$k maior" to "$k maior","$k menor" to "$k menor")},true){songKey=it;saveProjectInfo()}
         }

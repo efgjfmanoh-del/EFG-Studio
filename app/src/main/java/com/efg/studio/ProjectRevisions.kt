@@ -5,6 +5,7 @@ import java.util.UUID
 import org.json.JSONObject
 /** Explicit saves are immutable metadata snapshots; source audio remains in filesDir. */
 object ProjectRevisions {
+ // Legacy pattern keys remain opaque metadata for historical revisions; no generator reads them.
  val keys=setOf("markers","lyrics","bpm","exactBpm","meter","firstBarOffset","musicalRuler","snapMode","metronome","songKey","beatImportNote","inputChoice","outputChoice","latencyMs","autoTakeTiming","bufferFrames","captureMode","audioBackend","capture24","autoStableBuffer","cursor","connectWorking","connectOriginal","rack","lanes","selected","masterOn","masterGain","masterCeiling","masterMode","connectManifest","drumPattern","notePattern")
  data class Entry(val file:File,val created:Long,val name:String)
  fun key(project:String,key:String)=if(project=="legacy")key else "project."+project+"."+key
