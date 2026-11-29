@@ -34,12 +34,12 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_efg_studio_NativeDsp_createLiveShift
  return reinterpret_cast<jlong>(new(std::nothrow) efg::LiveShift());
 }
 extern "C" JNIEXPORT void JNICALL Java_com_efg_studio_NativeDsp_resetLiveShift(JNIEnv*,jclass,jlong handle){if(auto* p=liveShift(handle))p->reset();}
-extern "C" JNIEXPORT jboolean JNICALL Java_com_efg_studio_NativeDsp_processLiveShift(JNIEnv* env,jclass,jlong handle,jfloatArray input,jfloatArray output,jint offset,jint count,jdouble hz,jdouble semitones,jfloat speed){
+extern "C" JNIEXPORT jboolean JNICALL Java_com_efg_studio_NativeDsp_processLiveShift(JNIEnv* env,jclass,jlong handle,jfloatArray input,jfloatArray output,jint offset,jint count,jdouble hz,jdouble semitones,jfloat speed,jboolean preserve){
  auto* p=liveShift(handle);
  if(!p||!input||!output||env->IsSameObject(input,output)||offset<0||count<=0||count>256||offset>env->GetArrayLength(input)-count||offset>env->GetArrayLength(output)-count)return JNI_FALSE;
  std::array<float,256> a{},b{};
  env->GetFloatArrayRegion(input,offset,count,a.data());if(env->ExceptionCheck())return JNI_FALSE;
- p->process(a.data(),b.data(),count,hz,semitones,speed);
+ p->process(a.data(),b.data(),count,hz,semitones,speed,preserve==JNI_TRUE);
  env->SetFloatArrayRegion(output,offset,count,b.data());
  return env->ExceptionCheck()?JNI_FALSE:JNI_TRUE;
 }

@@ -27,9 +27,25 @@ int main(){
  }
  p.reset();std::fill(x.begin(),x.end(),0);x[10]=std::numeric_limits<float>::quiet_NaN();
  p.process(x.data(),y.data(),x.size(),0,0,60);check(std::all_of(y.begin(),y.end(),[](float a){return a==0;}),"nan/reset");
+ // Controlled envelope coloration: low/high balance must move toward dry.
+ LiveEnvelope eq;
+ for(size_t i=0;i<x.size();++i){
+  const double low=std::sin(2*pi*220*i/48000),high=std::sin(2*pi*3520*i/48000);
+  x[i]=float(1000*low+500*high);y[i]=float(500*low+1000*high);
+  z[i]=float(eq.process(x[i],y[i],1));
+ }
+ const double before=power(y,220)/power(y,3520),after=power(z,220)/power(z,3520);
+ check(after>before*1.05&&after<4.,"envelope spectral direction");
+ std::cout<<"envelope low/high power ratio before="<<before<<" after="<<after<<'\n';
+ p.reset();p.process(x.data(),y.data(),x.size(),220,0,60,true);
+ for(size_t i=LiveShift::delay;i<x.size();++i)check(y[i]==x[i-LiveShift::delay],"envelope zero shift identity");
+ p.reset();p.process(x.data(),y.data(),x.size(),220,1,5,true);
+ p.reset();for(size_t at=0;at<x.size();){const auto n=std::min<size_t>(137,x.size()-at);p.process(x.data()+at,z.data()+at,n,220,1,5,true);at+=n;}
+ check(y==z,"envelope block invariance");
+ check(std::all_of(y.begin(),y.end(),[](float a){return std::isfinite(a)&&a>=-32768&&a<=32767;}),"envelope finite");
  std::vector<double> times;times.reserve(2000);
  for(int i=0;i<256;++i)x[i]=float(8000*std::sin(2*pi*220*i/48000));
- p.reset();for(int i=0;i<2000;++i){const auto a=std::chrono::steady_clock::now();p.process(x.data(),y.data(),256,220,1,5);const auto b=std::chrono::steady_clock::now();times.push_back(std::chrono::duration<double,std::milli>(b-a).count());}
+ p.reset();for(int i=0;i<2000;++i){const auto a=std::chrono::steady_clock::now();p.process(x.data(),y.data(),256,220,1,5,true);const auto b=std::chrono::steady_clock::now();times.push_back(std::chrono::duration<double,std::milli>(b-a).count());}
  std::sort(times.begin(),times.end());const double p99=times[1979];check(p99<2.0,"host block budget");
  std::cout<<"live_shift host_p99_ms="<<p99<<" block_frames=256 nominal_delay_frames="<<LiveShift::delay<<" block_invariance=passed\n";
 }

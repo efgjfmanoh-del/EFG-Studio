@@ -16,5 +16,6 @@ import androidx.compose.ui.unit.sp
  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){TuneCorrection.Scale.entries.forEach{scale->FilterChip(set.scale==scale,{change{it.copy(b=scale.ordinal.toFloat())}},{Text(scale.label)},enabled=on&&!auto)}}
  if(set.scale!=TuneCorrection.Scale.CHROMATIC)Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){TuneCorrection.roots.forEachIndexed{i,label->FilterChip(set.root==i,{change{it.copy(a=i.toFloat())}},{Text(label)},enabled=on&&!auto)}}
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){FxKnob("Intensidade",s.mix*100,0f..100f,"%",on){v->change{it.copy(mix=v/100)}};FxKnob("Resposta",s.attack,5f..250f,"ms",on){v->change{it.copy(attack=v)}}}
- Text("Voz monofônica · arquivo original seco · atraso nominal 16 ms. Compensação nominal na reprodução/exportação; retorno REC sem PDC. Formantes live pendentes.",fontSize=11.sp)
+ Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Preservar timbre · experimental");Text("Compensação suave do envelope espectral",fontSize=11.sp)};Switch(s.extra>=.5f,{v->change{it.copy(extra=if(v)1f else 0f)}},enabled=on)}
+ Text("Voz monofônica · WAV original seco · atraso nominal 16 ms. Compensação nominal na reprodução/exportação; retorno REC sem PDC. Preservação precisa de formantes ainda em validação.",fontSize=11.sp)
 }

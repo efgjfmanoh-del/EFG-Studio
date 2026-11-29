@@ -7,6 +7,6 @@ final class NativeDsp {
  static native boolean formantDelta(float[] dry,float[] wet,float[] delta);
  static native long createLiveShift();
  static native void resetLiveShift(long handle);
- static native boolean processLiveShift(long handle,float[] input,float[] output,int offset,int count,double hz,double semitones,float speedMs);
+ static native boolean processLiveShift(long handle,float[] input,float[] output,int offset,int count,double hz,double semitones,float speedMs,boolean preserve);
  static native void destroyLiveShift(long handle);
 }

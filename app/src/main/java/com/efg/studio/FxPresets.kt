@@ -26,5 +26,5 @@ object FxPresets {
  }
  fun models(kind:Inserts.Kind)=factory(kind).filter{it.slot.model.isNotBlank()}
  fun label(s:Inserts.Slot)=models(s.kind).firstOrNull{it.slot.model==s.model}?.let{"EFG "+it.name}?:s.kind.label
- fun apply(current:Inserts.Slot,preset:Inserts.Slot):Inserts.Slot{require(current.kind==preset.kind);return preset.copy(id=current.id,enabled=current.enabled)}
+ fun apply(current:Inserts.Slot,preset:Inserts.Slot):Inserts.Slot{require(current.kind==preset.kind);return if(current.kind==Inserts.Kind.TUNE)preset.copy(id=current.id,enabled=current.enabled,a=current.a,b=current.b,c=current.c,extra=current.extra)else preset.copy(id=current.id,enabled=current.enabled)}
 }
