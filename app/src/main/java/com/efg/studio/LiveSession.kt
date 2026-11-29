@@ -227,7 +227,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   finally{
    monitorActive=false;livePitch=null
    try{ownedMixer?.close()}catch(_:Exception){}
-   try{native?.let{underruns=it.info()[5]}}catch(_:Exception){};try{native?.close()}catch(_:Exception){}
+   try{native?.let{val v=it.info();underruns=v[5];actualBuffer=actualBuffer?.copy(queued=v[6].takeIf{q->q in 0..v[7]},inputXruns=v[8].takeIf{q->q>=0},lostCaptureFrames=v[9],captureQueued=v[10].takeIf{q->q>=0})}}catch(_:Exception){};try{native?.close()}catch(_:Exception){}
    try{input?.stop()}catch(_:Exception){};captureEffects.forEach{runCatching{it.release()}};try{input?.release()}catch(_:Exception){}
    try{output?.pause();output?.flush()}catch(_:Exception){};try{output?.release()}catch(_:Exception){}
    try{dry?.let{Wav.header(it,1,captured,bits);PcmSamples.pad(it,captured,bits/8);it.fd.sync()}}catch(e:Exception){error="Falha ao finalizar take: "+e.message;captured=0}

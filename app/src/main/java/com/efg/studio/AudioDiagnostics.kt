@@ -3,6 +3,9 @@ package com.efg.studio
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 import java.io.File
 import java.io.OutputStream
@@ -18,27 +21,40 @@ internal class AudioDiagnostics private constructor(private val directory:File,p
  private val current=File(directory,"audio-events.jsonl")
  private val previous=File(directory,"audio-events.previous.jsonl")
  private val crash=File(directory,"last-java-crash.jsonl")
- private val executor=ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,ArrayBlockingQueue<Runnable>(128),ThreadFactory{r->Thread(r,"EFG-diagnostic-io").apply{isDaemon=true}},ThreadPoolExecutor.DiscardPolicy())
- private fun line(kind:String,fields:Map<String,Any?>):String=JSONObject().put("utc_ms",System.currentTimeMillis()).put("version",version).put("event",kind).apply{fields.forEach{(k,v)->put(k,v?:JSONObject.NULL)}}.toString()+"\n"
- fun event(kind:String,vararg fields:Pair<String,Any?>){
-  val data=fields.toMap()
-  executor.execute{runCatching{synchronized(lock){
-   directory.mkdirs()
-   if(current.length()>=512*1024){previous.delete();if(!current.renameTo(previous))current.delete()}
-   current.appendText(line(kind,data))
-  }}}
+ private val incidents=File(directory,"audio-incidents.jsonl")
+ private val oldIncidents=File(directory,"audio-incidents.previous.jsonl")
+ private val recent=ArrayDeque<String>(64)
+ private val dropped=AtomicLong()
+ private val executor=ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,ArrayBlockingQueue<Runnable>(128),ThreadFactory{r->Thread(r,"EFG-diagnostic-io").apply{isDaemon=true}},ThreadPoolExecutor.AbortPolicy())
+ private fun line(kind:String,fields:Map<String,Any?>,utc:Long=System.currentTimeMillis(),mono:Long=SystemClock.elapsedRealtime()):String=JSONObject().put("utc_ms",utc).put("elapsed_ms",mono).put("version",version).put("event",kind).apply{fields.forEach{(k,v)->put(k,v?:JSONObject.NULL)}}.toString()+"\n"
+ private fun rotate(file:File,old:File,max:Long){if(file.length()>=max){old.delete();if(!file.renameTo(old))file.delete()}}
+ fun event(kind:String,vararg fields:Pair<String,Any?>)=enqueue(kind,fields.toMap(),false)
+ fun incident(kind:String,vararg fields:Pair<String,Any?>)=enqueue(kind,fields.toMap(),true)
+ private fun enqueue(kind:String,data:Map<String,Any?>,incident:Boolean){
+  val utc=System.currentTimeMillis();val mono=SystemClock.elapsedRealtime()
+  try{executor.execute{runCatching{synchronized(lock){
+   directory.mkdirs();rotate(current,previous,512*1024)
+   val entry=line(kind,data,utc,mono)
+   if(incident){
+    rotate(incidents,oldIncidents,256*1024)
+    val context=recent.takeLast(32)
+    incidents.appendText(line("incident_context_begin",mapOf("trigger" to kind,"count" to context.size),utc,mono)+context.joinToString("")+entry+line("incident_context_end",emptyMap(),utc,mono))
+   }
+   current.appendText(entry)
+   if(recent.size>=64)recent.removeFirst();recent.addLast(entry)
+  }}.onFailure{dropped.incrementAndGet()}}}catch(_:RejectedExecutionException){dropped.incrementAndGet()}
  }
  fun export(open:()->OutputStream?,finished:(Boolean)->Unit){
-  executor.execute{
+  try{executor.execute{
    val success=runCatching{synchronized(lock){
     val target=open()?:error("Output unavailable")
     target.use{out->
-     out.write(line("report",mapOf("schema" to 1,"android_sdk" to Build.VERSION.SDK_INT,"privacy" to "no audio content")).toByteArray())
-     for(file in listOf(previous,current,crash))if(file.isFile)file.inputStream().use{it.copyTo(out)}
+     out.write(line("report",mapOf("schema" to 2,"android_sdk" to Build.VERSION.SDK_INT,"privacy" to "no audio content","diagnostic_dropped" to dropped.get())).toByteArray())
+     for(file in listOf(oldIncidents,incidents,previous,current,crash))if(file.isFile)file.inputStream().use{it.copyTo(out)}
     }
    }}.isSuccess
    finished(success)
-  }
+  }}catch(_:RejectedExecutionException){finished(false)}
  }
  private fun installCrashHandler(){
   val delegate=Thread.getDefaultUncaughtExceptionHandler()
@@ -59,7 +75,7 @@ internal class AudioDiagnostics private constructor(private val directory:File,p
    val last=prefs.getLong("exit_seen",0L)
    val am=context.getSystemService(ActivityManager::class.java)
    val exits=am.getHistoricalProcessExitReasons(context.packageName,0,8).filter{it.timestamp>last}.sortedBy{it.timestamp}
-   for(e in exits)event("process_exit","exit_utc_ms" to e.timestamp,"reason_code" to e.reason,"status_code" to e.status,"importance" to e.importance)
+   for(e in exits)event("process_exit","exit_utc_ms" to e.timestamp,"reason_code" to e.reason,"status_code" to e.status,"importance" to e.importance,"pss_kb" to e.pss,"rss_kb" to e.rss)
    exits.lastOrNull()?.let{prefs.edit().putLong("exit_seen",it.timestamp).apply()}
   }}
  }

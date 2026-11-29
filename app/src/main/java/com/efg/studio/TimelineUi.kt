@@ -28,6 +28,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+@Composable fun ReturnPointLine(modifier:Modifier,header:Dp,fraction:Float){
+ Canvas(modifier){if(fraction !in 0f..1f)return@Canvas;val x=TimelineMath.surfaceAnchorX(size.width,header.toPx(),fraction);val ink=Color(0xFFFFCE70);drawLine(ink,Offset(x,0f),Offset(x,size.height),1.4.dp.toPx(),pathEffect=androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(),4.dp.toPx())));drawCircle(ink,3.dp.toPx(),Offset(x,4.dp.toPx()))}
+}
 @Composable fun GlobalPlayhead(modifier:Modifier=Modifier,header:Dp=76.dp,anchor:Float=TimelineMath.ANCHOR){
  val tint=Color(0xFFF2F5F7)
  Canvas(modifier){
@@ -76,6 +79,7 @@ import androidx.compose.ui.unit.sp
    fun rect(x:Float,y:Float,X:Float,Y:Float)=drawRoundRect(ink,Offset(x*w,y*h),androidx.compose.ui.geometry.Size((X-x)*w,(Y-y)*h),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),style=androidx.compose.ui.graphics.drawscope.Stroke(stroke))
    fun circle(x:Float,y:Float,r:Float)=drawCircle(ink,r*w,Offset(x*w,y*h),style=androidx.compose.ui.graphics.drawscope.Stroke(stroke))
    when(kind){
+    "lock","unlock"->{rect(.22f,.43f,.78f,.91f);if(kind=="lock"){drawArc(ink,180f,180f,false,Offset(.32f*w,.12f*h),androidx.compose.ui.geometry.Size(.36f*w,.54f*h),style=androidx.compose.ui.graphics.drawscope.Stroke(stroke))}else{drawArc(ink,180f,180f,false,Offset(.38f*w,.07f*h),androidx.compose.ui.geometry.Size(.36f*w,.45f*h),style=androidx.compose.ui.graphics.drawscope.Stroke(stroke));line(.38f,.29f,.38f,.43f)};circle(.5f,.65f,.04f)}
     "cut"->{circle(.22f,.74f,.14f);circle(.72f,.74f,.14f);line(.31f,.63f,.82f,.13f);line(.63f,.63f,.12f,.13f)}
     "copy"->{rect(.12f,.12f,.65f,.65f);rect(.37f,.37f,.88f,.88f)}
     "trash"->{line(.17f,.25f,.83f,.25f);line(.35f,.12f,.65f,.12f);rect(.26f,.29f,.74f,.9f);line(.42f,.4f,.42f,.77f);line(.58f,.4f,.58f,.77f)}
@@ -179,12 +183,15 @@ object StudioTimelineInk {
  }
 }
 
-@Composable fun StudioMetaBar(clock:String,bpm:Int,key:String,zoom:Float,project:String,onMusic:()->Unit,onZoom:(Float)->Unit,canUndo:Boolean,canRedo:Boolean,onUndo:()->Unit,onRedo:()->Unit,rhythmEnabled:Boolean,metronome:Boolean,snapMode:MusicalGrid.Snap,musicalRuler:Boolean,onMetronome:()->Unit,onSnap:(MusicalGrid.Snap)->Unit,onRuler:()->Unit,meter:Int=4,wide:Boolean=false,onKey:()->Unit=onMusic,onIncident:(()->Unit)?=null){
+@Composable fun StudioMetaBar(clock:String,bpm:Int,key:String,zoom:Float,project:String,onMusic:()->Unit,onZoom:(Float)->Unit,canUndo:Boolean,canRedo:Boolean,onUndo:()->Unit,onRedo:()->Unit,rhythmEnabled:Boolean,metronome:Boolean,snapMode:MusicalGrid.Snap,musicalRuler:Boolean,onMetronome:()->Unit,onSnap:(MusicalGrid.Snap)->Unit,onRuler:()->Unit,meter:Int=4,wide:Boolean=false,onKey:()->Unit=onMusic,onIncident:(()->Unit)?=null,returnPoint:Int?=null,returnEnabled:Boolean=true,onReturnToggle:()->Unit={}){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(12.dp)
  @Composable fun MusicBar(modifier:Modifier){
   Row(modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
-   Text(clock,fontWeight=FontWeight.Bold,fontSize=15.sp,maxLines=1,modifier=Modifier.weight(1f))
+   Column(Modifier.weight(1f).clickable(enabled=returnEnabled,onClick=onReturnToggle).semantics{contentDescription=if(returnPoint==null)"Fixar ponto de retorno em $clock" else "Liberar ponto de retorno";stateDescription=returnPoint?.let{TimelineMath.clock(it)}?:"Livre"}){
+    Row(verticalAlignment=Alignment.CenterVertically){Text(clock,fontWeight=FontWeight.Bold,fontSize=14.sp,maxLines=1,modifier=Modifier.weight(1f));StudioGlyph(if(returnPoint!=null)"lock" else "unlock",if(returnPoint!=null)Color(0xFFFFCE70) else c.onSurfaceVariant,Modifier.size(15.dp))}
+    if(returnPoint!=null)Text("Retorno "+TimelineMath.clock(returnPoint),fontSize=9.sp,maxLines=1,color=Color(0xFFFFCE70))
+   }
    listOf("BPM $bpm","Tom "+TimelineMath.keyLabel(key)).forEachIndexed{i,label->
     Box(Modifier.border(1.dp,c.outline,shape).background(c.surface,shape).clickable(onClick=if(i==0)onMusic else onKey).padding(horizontal=8.dp,vertical=8.dp),contentAlignment=Alignment.Center){Text(label,fontSize=11.sp,maxLines=1,color=c.onSurface)}
    }

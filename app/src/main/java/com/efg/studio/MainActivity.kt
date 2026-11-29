@@ -117,8 +117,9 @@ class MainActivity:ComponentActivity(){
  private val diagnostics by lazy{AudioDiagnostics.get(this)}
  private var diagnosticSession=""
  private var diagnosticLastTick=0L
+ private var diagnosticCounters=AudioIncidentCounters()
  private var diagnosticMessage by mutableStateOf("")
- private fun diagnosticMark(){diagnostics.event("audible_artifact_marker","session" to diagnosticSession,"position_ms" to cursor,"backend" to (actualBackend?:plannedBackend()).name,"xruns" to dropouts);diagnosticMessage="Ocorrência marcada no histórico."}
+ private fun diagnosticMark(){diagnostics.incident("audible_artifact_marker","session" to diagnosticSession,"position_ms" to cursor,"backend" to (actualBackend?:plannedBackend()).name,"xruns" to dropouts);diagnosticMessage="Ocorrência marcada no histórico."}
  private var actualBuffer by mutableStateOf<AudioBufferConfig.Actual?>(null)
  private var captureMode by mutableStateOf(CaptureQuality.Mode.MIC)
  private var capture24 by mutableStateOf(false)
@@ -561,6 +562,7 @@ class MainActivity:ComponentActivity(){
   prefs.edit().putString(projectKey("lanes"),arr.toString()).putString(projectKey("selected"),selected).putBoolean(projectKey("masterOn"),masterOn).putFloat(projectKey("masterGain"),masterGain).putFloat(projectKey("masterCeiling"),masterCeiling).putString(projectKey("masterMode"),masterMode.name).putInt("theme",paletteIndex).putString("motion",motion).apply()
  }
  private fun load(){
+  returnPoint=TransportReturn.decode(prefs.getInt(projectKey("returnPoint"),-1))
   val originalManifest=prefs.getString(projectKey("connectManifest"),null)
   connectWorking=prefs.getString(projectKey("connectWorking"),originalManifest?.takeIf{runCatching{JSONObject(it).getString("freeLyrics")==prefs.getString(projectKey("lyrics"),"")}.getOrDefault(false)})
   returnTransfer=prefs.getString(projectKey("returnTransfer"),"")?:"";returnRevision=prefs.getString(projectKey("returnRevision"),"")?:"";returnConfirmed=false
@@ -625,8 +627,11 @@ class MainActivity:ComponentActivity(){
  private var playbackAfterStop:Int?=null
  private var monitorAfterStop=false
  private var rewindAfterStop=false
+ private var returnPoint by mutableStateOf<Int?>(null)
+ private fun toggleReturnPoint(){if(busy||recording)return;returnPoint=TransportReturn.toggle(returnPoint,cursor);prefs.edit().putInt(projectKey("returnPoint"),returnPoint?:-1).apply()}
+ private fun rewindTransport(){seekTo(TransportReturn.target(returnPoint))}
  private fun stopPlayer(){recordAfterStop=null;playbackAfterStop=null;monitorAfterStop=false;live?.stop()}
- private fun stopTransport(){if(busy)return;rewindAfterStop=true;if(live!=null)stopPlayer()else{cursor=0;rewindAfterStop=false}}
+ private fun stopTransport(){if(busy)return;rewindAfterStop=true;if(live!=null)stopPlayer()else{cursor=TransportReturn.target(returnPoint);rewindAfterStop=false}}
  private fun pauseTransport(){if(playing){rewindAfterStop=false;if(monitor){monitorAfterStop=true;live?.stop()}else stopPlayer()}}
  private fun seekTo(ms:Int){if(recording||busy)return;val at=ms.coerceIn(0,599999);if(playing){live?.seek(at);cursor=at}else cursor=at}
  private fun startLive(micId:String?,listenOnly:Boolean=false,playWithMonitor:Boolean=false){
@@ -656,12 +661,12 @@ class MainActivity:ComponentActivity(){
   val stableKey="usb-stable:"+JSONArray(listOf(routing.first?.let{AudioRoutes.key(it)}.orEmpty(),routing.second?.let{AudioRoutes.key(it)}.orEmpty(),chosenBackend.name,source.name,capture24.toString())).toString()
   val stable=AudioBufferConfig.adaptiveAllowed(autoStableBuffer,bufferFrames,routing.second?.let{UsbAudioHardware.usb(it)}==true,offset,fixedTiming)
   val sessionBuffer=if(stable)AudioBufferConfig.nextStable(prefs.getInt(stableKey,256),0)else bufferFrames
-  val logId=UUID.randomUUID().toString();diagnosticSession=logId;diagnosticLastTick=0
+  val logId=UUID.randomUUID().toString();diagnosticSession=logId;diagnosticLastTick=0;diagnosticCounters=AudioIncidentCounters()
   diagnostics.event("session_start","session" to logId,"backend" to chosenBackend.name,"input_type" to routing.first?.type,"output_type" to routing.second?.type,"buffer_requested" to sessionBuffer,"source" to source.name,"wav_bits" to if(capture24)24 else 16,"recording" to (micId!=null&&!listenOnly),"monitor" to listenOnly,"position_ms" to at)
   val session=LiveSession(clips,at*48,micId,file,initial,routing.first,routing.second,sessionBuffer,source,supportsRaw(),backend=chosenBackend,capture24=capture24,clickBpm=if(metronome&&(!listenOnly||playWithMonitor))bpm else 0,clickExactBpm=exactBpm,clickMeter=projectMeter,clickOffset=firstBarOffset,monitorPlayback=playWithMonitor){result->
    runOnUiThread{
     val finalCursor=live?.positionMs?:cursor
-    if(!listenOnly||playWithMonitor)cursor=libraryPreviewCursor?:if(rewindAfterStop)0 else finalCursor
+    if(!listenOnly||playWithMonitor)cursor=libraryPreviewCursor?:TransportReturn.afterStop(returnPoint,rewindAfterStop,finalCursor)
     libraryPreviewCursor=null
     rewindAfterStop=false
     captureStats=result.quality;actualCapture=result.source;dropouts=result.xruns;livePitch=null
@@ -670,6 +675,7 @@ class MainActivity:ComponentActivity(){
     val lost=live?.actualBuffer?.lostCaptureFrames?:0
     val interrupted=routeInterrupted
     diagnostics.event("session_end","session" to logId,"backend" to finishedBackend.name,"position_ms" to finalCursor,"frames" to result.frames,"xruns" to result.xruns,"fifo_loss" to lost,"error_kind" to AudioDiagnosticPolicy.errorKind(result.error),"fallback_kind" to AudioDiagnosticPolicy.errorKind(fallbackReason),"disconnected" to interrupted,"p95_ms" to result.quality.p95Ms,"p99_ms" to result.quality.p99Ms,"max_ms" to result.quality.maxMs,"over_budget" to result.quality.overBudget,"blocks" to result.quality.blocks,"clipped" to result.quality.clipped,"peak" to result.quality.peak,"signals" to AudioDiagnosticPolicy.signals(result.xruns,lost,result.quality.overBudget,result.quality.blocks,result.quality.clipped).joinToString(","))
+    if(result.error!=null||interrupted||fallbackReason!=null)diagnostics.incident("session_failure","session" to logId,"position_ms" to finalCursor,"error_kind" to AudioDiagnosticPolicy.errorKind(result.error),"fallback_kind" to AudioDiagnosticPolicy.errorKind(fallbackReason),"xruns" to result.xruns,"fifo_loss" to lost)
     diagnosticSession=""
     live?.let{finished->peakFrame=finished.peakFrame;actualIn=finished.actualInput;actualOut=finished.actualOutput;actualBuffer=finished.actualBuffer;actualBits=finished.actualBits}
     if(automaticAudio&&chosenBackend==AudioBackend.OBOE&&sessionRouteKey.isNotEmpty()&&sessionRouteKey==usbRouteKey()&&(fallbackReason!=null||result.error!=null&&!interrupted||AudioBackend.unstable(result.xruns,lost)))oboeBlockedRoute=sessionRouteKey
@@ -962,7 +968,7 @@ class MainActivity:ComponentActivity(){
   val progress by animateFloatAsState(if(reveal)1f else 0f,tween(1400),label="intro")
   LaunchedEffect(Unit){if(intro){delay(200);reveal=true;delay(2400);intro=false}}
   LaunchedEffect(playing,recording,monitorOnly){while(playing||recording||monitorOnly){live?.let{if(!monitorOnly)cursor=it.positionMs;inputLevel=it.inputPeak;outputLevel=it.outputPeak;peakFrame=it.peakFrame;monitoring=it.monitorActive;dropouts=it.underruns;actualIn=it.actualInput;actualOut=it.actualOutput;actualBackend=it.actualBackend;actualBuffer=it.actualBuffer;actualCapture=it.actualCapture;actualBits=it.actualBits;captureStats=it.quality;livePitch=if(livePitchEnabled)it.livePitch else null
-    val now=SystemClock.elapsedRealtime();if(now-diagnosticLastTick>=2000L){diagnosticLastTick=now;val q=it.quality;val b=it.actualBuffer;diagnostics.event("audio_snapshot","session" to diagnosticSession,"position_ms" to it.positionMs,"backend" to it.actualBackend.name,"source" to it.actualCapture?.name,"wav_bits" to it.actualBits,"xruns" to it.underruns,"input_xruns" to b?.inputXruns,"fifo_loss" to b?.lostCaptureFrames,"input_queue" to b?.captureQueued,"output_queue" to b?.queued,"input_buffer" to b?.input,"output_buffer" to b?.output,"block" to b?.block,"sample_rate" to b?.rate,"p95_ms" to q.p95Ms,"p99_ms" to q.p99Ms,"max_ms" to q.maxMs,"over_budget" to q.overBudget,"blocks" to q.blocks,"clipped" to q.clipped,"peak" to q.peak,"signals" to AudioDiagnosticPolicy.signals(it.underruns,b?.lostCaptureFrames?:0,q.overBudget,q.blocks,q.clipped).joinToString(","))}
+    val now=SystemClock.elapsedRealtime();val q=it.quality;val b=it.actualBuffer;val changes=diagnosticCounters.observe(it.underruns,b?.lostCaptureFrames?:0,q.overBudget,q.blocks,q.clipped,now);if(changes.isNotEmpty())diagnostics.incident("audio_incident","session" to diagnosticSession,"position_ms" to it.positionMs,"backend" to it.actualBackend.name,"signals" to changes.joinToString(","),"xruns" to it.underruns,"fifo_loss" to b?.lostCaptureFrames,"input_queue" to b?.captureQueued,"output_queue" to b?.queued,"max_ms" to q.maxMs,"over_budget" to q.overBudget,"clipped" to q.clipped);if(now-diagnosticLastTick>=2000L||changes.isNotEmpty()){diagnosticLastTick=now;diagnostics.event("audio_snapshot","session" to diagnosticSession,"position_ms" to it.positionMs,"backend" to it.actualBackend.name,"source" to it.actualCapture?.name,"wav_bits" to it.actualBits,"xruns" to it.underruns,"input_xruns" to b?.inputXruns,"fifo_loss" to b?.lostCaptureFrames,"input_queue" to b?.captureQueued,"output_queue" to b?.queued,"input_buffer" to b?.input,"output_buffer" to b?.output,"block" to b?.block,"sample_rate" to b?.rate,"p95_ms" to q.p95Ms,"p99_ms" to q.p99Ms,"max_ms" to q.maxMs,"over_budget" to q.overBudget,"blocks" to q.blocks,"clipped" to q.clipped,"peak" to q.peak,"signals" to AudioDiagnosticPolicy.signals(it.underruns,b?.lostCaptureFrames?:0,q.overBudget,q.blocks,q.clipped).joinToString(","))}
    };delay(60)}}
   LaunchedEffect(page,fx,meterSlot,floatingSlot,playing,recording,monitorOnly){
    spectrum=null;inputSpectrum=null;preLevel=null;postLevel=null;reductions=emptyMap()
@@ -1053,7 +1059,7 @@ class MainActivity:ComponentActivity(){
        val gestureWindow by rememberUpdatedState(window);val gestureVisible by rememberUpdatedState(visible);val gestureDuration by rememberUpdatedState(navigationDuration)
        val gestureCursor by rememberUpdatedState(cursor);val gestureSelection by rememberUpdatedState(clipSelected)
        val seekEnabled=!busy&&!recording
-       StudioMetaBar(TimelineMath.clock(cursor),bpm,songKey,zoom,projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",{tempoText=exactBpm.toString();tempoDialog=true},{factor->zoom=TimelineMath.pinchZoom(zoom,factor)},idle&&undoHistory.isNotEmpty(),idle&&redoHistory.isNotEmpty(),{editHistory(false);clipSelected=""},{editHistory(true);clipSelected=""},rhythmEnabled=idle,metronome=metronome,snapMode=snapMode,musicalRuler=musicalRuler,onMetronome={if(idle){metronome=!metronome;saveProjectInfo()}},onSnap={mode->if(idle){snapMode=mode;saveProjectInfo()}},onRuler={if(idle){musicalRuler=!musicalRuler;saveProjectInfo()}},meter=projectMeter,wide=wide,onKey={keyDialog=true},onIncident=if(playing||recording||monitorOnly)({diagnosticMark()})else null)
+       StudioMetaBar(TimelineMath.clock(cursor),bpm,songKey,zoom,projects.firstOrNull{it.id==projectId}?.name?:"Sessão local",{tempoText=exactBpm.toString();tempoDialog=true},{factor->zoom=TimelineMath.pinchZoom(zoom,factor)},idle&&undoHistory.isNotEmpty(),idle&&redoHistory.isNotEmpty(),{editHistory(false);clipSelected=""},{editHistory(true);clipSelected=""},rhythmEnabled=idle,metronome=metronome,snapMode=snapMode,musicalRuler=musicalRuler,onMetronome={if(idle){metronome=!metronome;saveProjectInfo()}},onSnap={mode->if(idle){snapMode=mode;saveProjectInfo()}},onRuler={if(idle){musicalRuler=!musicalRuler;saveProjectInfo()}},meter=projectMeter,wide=wide,onKey={keyDialog=true},onIncident=if(playing||recording||monitorOnly)({diagnosticMark()})else null,returnPoint=returnPoint,returnEnabled=seekEnabled,onReturnToggle={toggleReturnPoint()})
        val headerWidth=StudioLayoutPolicy.trackPanelWidth(rackDock).dp
        val panelWidth=headerWidth+StudioLayoutPolicy.METER_WIDTH.dp
        val metersLive=playing||recording||monitorOnly
@@ -1136,6 +1142,7 @@ class MainActivity:ComponentActivity(){
           }
          }
          }
+         returnPoint?.let{point->ReturnPointLine(Modifier.matchParentSize(),panelWidth,TimelineMath.playheadFraction(point,window,visible))}
          GlobalPlayhead(Modifier.matchParentSize(),panelWidth,anchor)
        }
        if(mixOpen&&active!=null&&!rackDock){
@@ -1304,7 +1311,7 @@ class MainActivity:ComponentActivity(){
          }
         }
         Disclosure("Diagnóstico de áudio · caixa-preta",true){
-         Text("Registro local automático de sessões, rotas, XRuns, filas, sobrecarga, clipping e encerramentos. Não grava voz, letras ou nomes de projetos.",fontSize=11.sp)
+         Text("Caixa-preta 2: registros por evento e histórico anterior a incidentes, além de sessões, rotas, XRuns, filas, sobrecarga, clipping e encerramentos. Não grava voz, letras ou nomes de projetos.",fontSize=11.sp)
          val signals=AudioDiagnosticPolicy.signals(dropouts,actualBuffer?.lostCaptureFrames?:0,captureStats.overBudget,captureStats.blocks,captureStats.clipped)
          Text(if(signals.isEmpty())"Sem indicadores de falha nos dados disponíveis." else "Indicadores: "+signals.joinToString(", "),fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
          Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){OutlinedButton(onClick={diagnosticMark()}){Text("Marcar chiado/estalo",fontSize=11.sp)};OutlinedButton(onClick={diagnosticExporter.launch("EFG-audio-diagnostics.jsonl")}){Text("Exportar relatório",fontSize=11.sp)}}
@@ -1384,7 +1391,7 @@ class MainActivity:ComponentActivity(){
      if(page!="Projetos"){
       if(!dismissedStatus&&(busy||status.startsWith("Erro")||status.startsWith("Áudio:")))StudioNotice(status,busy){dismissedStatus=true}
       @Composable fun Transport(modifier:Modifier){StudioTransportDock(page=="Mix"||page=="Estúdio"&&rackDock,!busy&&!recording,!busy&&!recording,!busy&&(playing||recording||monitorOnly),!busy&&!recording&&!playing&&audio().isNotEmpty(),playing&&!busy,recording,
-       {openMix()},{seekTo(0)},{requestRecord()},{stopTransport()},{preview()},{pauseTransport()},monitorRequested=monitor,monitorActive=monitoring,canMonitor=!busy,onMonitor={toggleMonitor()},modifier=modifier)}
+       {openMix()},{rewindTransport()},{requestRecord()},{stopTransport()},{preview()},{pauseTransport()},monitorRequested=monitor,monitorActive=monitoring,canMonitor=!busy,onMonitor={toggleMonitor()},modifier=modifier)}
       if(wide)Row(Modifier.fillMaxWidth().padding(bottom=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
        StudioMasterDock(peakFrame.master,playing||recording||monitorOnly,peakFrame.output?.alarm==true,Modifier.weight(.85f));Transport(Modifier.weight(1.15f))
       }else{StudioMasterDock(peakFrame.master,playing||recording||monitorOnly,peakFrame.output?.alarm==true);Transport(Modifier.fillMaxWidth())}
@@ -1419,15 +1426,14 @@ class MainActivity:ComponentActivity(){
        HorizontalDivider()
        val end=(lanes.maxOfOrNull{it.start+length(it)}?:0).div(48).coerceIn(1,599999)
        var seeking by remember{mutableStateOf<Float?>(null)}
-       var positionLocked by remember(owner,sid){mutableStateOf(false)}
-       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(TimelineMath.clock((seeking?.toInt()?:cursor)),fontSize=11.sp,color=theme.primary);Text(if(positionLocked)"Tempo protegido · desbloquear" else "Travar tempo",Modifier.clickable{positionLocked=!positionLocked;seeking=null}.padding(4.dp),fontSize=10.sp,color=theme.primary);Text(TimelineMath.clock(end),fontSize=11.sp)}
-       Slider((seeking?:cursor.toFloat()).coerceIn(0f,end.toFloat()),{seeking=it},enabled=!positionLocked&&!busy&&!recording,valueRange=0f..end.toFloat(),onValueChangeFinished={seeking?.let{seekTo(it.toInt())};seeking=null},modifier=Modifier.fillMaxWidth().height(30.dp))
+       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(TimelineMath.clock((seeking?.toInt()?:cursor)),fontSize=11.sp,color=theme.primary);Text(returnPoint?.let{"Retorno "+TimelineMath.clock(it)}?:"Fixar retorno",Modifier.clickable(enabled=!busy&&!recording){toggleReturnPoint()}.padding(4.dp),fontSize=10.sp,color=if(returnPoint!=null)Color(0xFFFFCE70) else theme.primary);Text(TimelineMath.clock(end),fontSize=11.sp)}
+       Slider((seeking?:cursor.toFloat()).coerceIn(0f,end.toFloat()),{seeking=it},enabled=!busy&&!recording,valueRange=0f..end.toFloat(),onValueChangeFinished={seeking?.let{seekTo(it.toInt())};seeking=null},modifier=Modifier.fillMaxWidth().height(30.dp))
        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
-        TextButton(onClick={seekTo(0)},enabled=!positionLocked&&!busy&&!recording,contentPadding=PaddingValues(2.dp)){Text("|◀")}
-        TextButton(onClick={seekTo((cursor-5000).coerceAtLeast(0))},enabled=!positionLocked&&!busy&&!recording,contentPadding=PaddingValues(2.dp)){Text("−5s")}
+        TextButton(onClick={rewindTransport()},enabled=!busy&&!recording,contentPadding=PaddingValues(2.dp)){Text("|◀")}
+        TextButton(onClick={seekTo((cursor-5000).coerceAtLeast(0))},enabled=!busy&&!recording,contentPadding=PaddingValues(2.dp)){Text("−5s")}
         TextButton(onClick={if(playing)pauseTransport()else preview()},enabled=!busy&&!recording&&(playing||audio().isNotEmpty()),contentPadding=PaddingValues(2.dp)){Text(if(playing)"Ⅱ" else "▶",fontSize=22.sp,color=theme.primary)}
         TextButton(onClick={stopTransport()},enabled=!busy&&(playing||recording||monitorOnly),contentPadding=PaddingValues(2.dp)){Text("■")}
-        TextButton(onClick={seekTo((cursor+5000).coerceAtMost(end))},enabled=!positionLocked&&!busy&&!recording,contentPadding=PaddingValues(2.dp)){Text("+5s")}
+        TextButton(onClick={seekTo((cursor+5000).coerceAtMost(end))},enabled=!busy&&!recording,contentPadding=PaddingValues(2.dp)){Text("+5s")}
        }
       }
      }
