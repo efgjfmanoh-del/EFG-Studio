@@ -31,9 +31,13 @@ import kotlin.math.*
    FilterChip(selected=false,onClick={settings=settings.copy(amount=1f,speedMs=5f)},label={Text("Rápido")},enabled=canCorrect)
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){FxKnob("Intensidade",settings.amount*100,0f..100f,"%",canCorrect){settings=settings.copy(amount=it/100)};FxKnob("Resposta",settings.speedMs,5f..250f,"ms",canCorrect){settings=settings.copy(speedMs=it)}}
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+   Column(Modifier.weight(1f)){Text("Preservar formantes");Text("Compensação espectral experimental",fontSize=11.sp,color=c.onSurfaceVariant)}
+   Switch(checked=settings.preserveFormants,onCheckedChange={settings=settings.copy(preserveFormants=it)},enabled=canCorrect)
+  }
   Button(onClick={onCorrect(settings)},enabled=canCorrect&&settings.amount>0f,modifier=Modifier.fillMaxWidth()){Text("Aplicar correção vocal")}
   if(canRestore)OutlinedButton(onClick=onRestore,modifier=Modifier.fillMaxWidth()){Text("Restaurar áudio original")}
-  Text("Pare a reprodução para aplicar. O retorno ao vivo não recebe este processamento. Não há preservação de formantes certificada.",fontSize=11.sp,color=c.onSurfaceVariant)
+  Text("Pare a reprodução para aplicar. O retorno ao vivo não recebe este processamento. Preservação de formantes experimental; compare com o original.",fontSize=11.sp,color=c.onSurfaceVariant)
   HorizontalDivider()
   Button(onClick=onAnalyze,enabled=enabled,modifier=Modifier.fillMaxWidth()){Text("Analisar vocal selecionado")}
   result?.let{r->

@@ -13,7 +13,7 @@ object TuneCorrection {
  enum class Scale(val label:String,val steps:Set<Int>){
   CHROMATIC("Cromática",(0..11).toSet()),MAJOR("Maior",setOf(0,2,4,5,7,9,11)),MINOR("Menor natural",setOf(0,2,3,5,7,8,10))
  }
- data class Settings(val root:Int=0,val scale:Scale=Scale.CHROMATIC,val amount:Float=.8f,val speedMs:Float=60f)
+ data class Settings(val root:Int=0,val scale:Scale=Scale.CHROMATIC,val amount:Float=.8f,val speedMs:Float=60f,val preserveFormants:Boolean=true)
  data class Result(val frames:Int,val voicedWindows:Int,val changedRegions:Int)
  fun fromKey(key:String):Settings{
   val k=key.trim().replace("♭","b").replace("♯","#")
@@ -25,6 +25,30 @@ object TuneCorrection {
  fun targetMidi(midi:Double,s:Settings):Int{
   val center=midi.roundToInt()
   return (center-12..center+12).filter{Math.floorMod(it-s.root,12) in s.scale.steps}.minByOrNull{abs(it-midi)}?:center
+ }
+ private const val FORMANT_N=2048
+ private const val FORMANT_HOP=512
+ /** Windowed native envelope delta, only inside corrected voiced regions.
+  * Reuses PSOLA scratch buffers; no extra clip-sized allocations. */
+ private fun preserveEnvelope(input:FloatArray,output:FloatArray,from:Int,to:Int,accum:FloatArray,weight:FloatArray){
+  if(to-from<FORMANT_N)return
+  accum.fill(0f);weight.fill(0f)
+  val dry=FloatArray(FORMANT_N);val wet=FloatArray(FORMANT_N);val delta=FloatArray(FORMANT_N)
+  val window=FloatArray(FORMANT_N){(.5-.5*cos(2*PI*it/(FORMANT_N-1))).toFloat()}
+  for(start in from..(to-FORMANT_N) step FORMANT_HOP){
+   input.copyInto(dry,0,start,start+FORMANT_N);output.copyInto(wet,0,start,start+FORMANT_N)
+   val valid=NativeDsp.formantDelta(dry,wet,delta)
+   val offset=start-from
+   for(i in 0 until FORMANT_N){if(valid)accum[offset+i]+=delta[i];weight[offset+i]+=window[i]}
+  }
+  for(i in from until to){
+   val k=i-from;val w=weight[k]
+   if(w<.25f)continue
+   val edge=min(1f,min(k,to-1-i)/EDGE.toFloat())*min(1f,w)
+   val candidate=output[i]+accum[k]/w*edge
+   // Do not introduce clipping into a previously safe sample.
+   if(candidate.isFinite()&&abs(candidate)<=max(32767f,abs(output[i])))output[i]=candidate
+  }
  }
  private data class F0(val hz:Double,val correction:Double)
  fun correct(input:FloatArray,s:Settings):Pair<FloatArray,Result>{
@@ -93,6 +117,7 @@ object TuneCorrection {
        out[i]=input[i]*(1-blend)+(accum[k]/w)*blend
       }
      }
+     if(s.preserveFormants)preserveEnvelope(input,out,from,to,accum,weight)
      regions++
     }
    }
