@@ -17,7 +17,7 @@ object AudioDiagnosticPolicy {
   message.contains("Oboe",true)->"oboe"
   message.contains("captura",true)||message.contains("input",true)->"capture"
   message.contains("saída",true)||message.contains("output",true)->"output"
-  message.contains("take",true)||message.contains("WAV",true)->"take_io"
+  message.startsWith("Falha ao finalizar take:",true)||message.startsWith("Falha ao gravar WAV",true)->"take_io"
   else->"other"
  }
 }
