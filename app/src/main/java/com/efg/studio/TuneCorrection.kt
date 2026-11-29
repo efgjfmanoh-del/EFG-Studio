@@ -53,22 +53,32 @@ object TuneCorrection {
   }
  }
  private data class F0(val hz:Double,val correction:Double)
- fun correct(input:FloatArray,s:Settings):Pair<FloatArray,Result>{
+ fun correct(input:FloatArray,s:Settings,manual:List<TuneGraph.Edit>?=null):Pair<FloatArray,Result>{
+  require(manual==null||TuneGraph.valid(manual))
   require(input.size in 1..MAX_CLIP_FRAMES&&s.amount.isFinite()&&s.speedMs.isFinite())
   val out=input.copyOf()
   if(s.amount<=0f||input.size<WINDOW)return out to Result(input.size,0,0)
   val windows=(input.size-WINDOW)/HOP+1
   val f0=arrayOfNulls<F0>(windows)
   val decimated=DoubleArray(400)
+  val region=IntArray(windows){-1};var editIndex=0;var lastEdit=-1
   var smooth=0.0;var prior=false;var voiced=0
   val alpha=exp(-25.0/s.speedMs.coerceIn(5f,250f))
   for(w in 0 until windows){
    val at=w*HOP
+   if(manual!=null){
+    val ms=(at+WINDOW/2)/48
+    while(editIndex<manual.size&&manual[editIndex].note.lastMs<ms)editIndex++
+    if(editIndex>=manual.size||ms<manual[editIndex].note.firstMs){prior=false;continue}
+    if(editIndex!=lastEdit){prior=false;lastEdit=editIndex}
+    region[w]=editIndex
+   }
    for(i in 0 until 400){var sum=0.0;for(k in 0..5)sum+=input[at+i*6+k];decimated[i]=sum/(6*32768.0)}
    val estimate=VocalPitch.estimate(decimated)
    if(estimate==null||estimate.second<.78||estimate.first !in 75.0..850.0){prior=false;continue}
    val hz=estimate.first;val midi=69+12*log2(hz/440)
-   val desired=(targetMidi(midi,s)-midi).coerceIn(-2.0,2.0)*s.amount.coerceIn(0f,1f)
+   val target=if(manual==null)targetMidi(midi,s)else manual[editIndex].target
+   val desired=(target-midi).coerceIn(-2.0,2.0)*s.amount.coerceIn(0f,1f)
    smooth=if(prior)alpha*smooth+(1-alpha)*desired else desired
    f0[w]=F0(hz,smooth);prior=true;voiced++
   }
@@ -80,7 +90,7 @@ object TuneCorrection {
   while(first<windows){
    if(f0[first]==null){first++;continue}
    var last=first
-   while(last+1<windows&&f0[last+1]!=null&&abs(log2(f0[last+1]!!.hz/f0[last]!!.hz))<.26)last++
+   while(last+1<windows&&f0[last+1]!=null&&region[last+1]==region[last]&&abs(log2(f0[last+1]!!.hz/f0[last]!!.hz))<.26)last++
    val from=first*HOP+WINDOW/2;val to=min(input.size,last*HOP+WINDOW/2+1)
    if(last-first>=2&&(first..last).any{abs(f0[it]!!.correction)>.035}){
     val accum=FloatArray(to-from);val weight=FloatArray(to-from)
@@ -127,14 +137,14 @@ object TuneCorrection {
   }
   return out to Result(input.size,voiced,regions)
  }
- fun render(source:File,dest:File,trimIn:Int,trimOut:Int,s:Settings):Result{
+ fun render(source:File,dest:File,trimIn:Int,trimOut:Int,s:Settings,manual:List<TuneGraph.Edit>?=null):Result{
   require(source.canonicalFile!=dest.canonicalFile&&!dest.exists())
   val info=Wav.info(source);require(info.channels==1){"EFG Tune inicial: vocal mono"}
   val n=Wav.clipLength(info.frames,trimIn,trimOut);require(n<=MAX_CLIP_FRAMES){"Selecione um clipe vocal de até 60 segundos"}
   val raw=ByteArray(n*info.sampleBytes)
   RandomAccessFile(source,"r").use{f->f.seek(info.offset+trimIn.toLong()*info.frameBytes);f.readFully(raw)}
   val input=FloatArray(n){PcmSamples.read(raw,it*info.sampleBytes,info.bits)}
-  val (output,result)=correct(input,s)
+  val (output,result)=correct(input,s,manual)
   require(result.changedRegions>0){"Nenhuma região com correção tonal confiável; fonte preservada"}
   for(i in output.indices)PcmSamples.write(raw,i*info.sampleBytes,output[i],info.bits)
   try{

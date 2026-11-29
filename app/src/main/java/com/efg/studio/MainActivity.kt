@@ -401,6 +401,43 @@ class MainActivity:ComponentActivity(){
    runOnUiThread{if(!closed){busy=false;if(projectId==activeProject&&lanes.any{it==l}){vocalPitch=outcome.getOrNull();vocalPitchLane=l.name;status=outcome.exceptionOrNull()?.let{"Erro: "+it.message}?:"Análise vocal concluída."}}}
   }
  }
+ private data class GraphDraft(val project:String,val lane:Lane,val notes:List<TuneGraph.Note>,val duration:Int,val preserve:Boolean)
+ private var graphDraft by mutableStateOf<GraphDraft?>(null)
+ private fun graphLane(owner:String):Lane?{
+  val bus=MixRack.index(owner)
+  return lanes.firstOrNull{it.id==(if(bus==null)owner else selected)&&it.frames>0&&!it.isBeat&&it.frozen==null&&(bus==null||rack.assigned(it.id)==bus)}
+ }
+ private fun openTuneGraph(owner:String,s:Inserts.Slot){
+  if(!idle)return
+  val l=graphLane(owner)?:run{status="Selecione um clipe vocal ligado a este canal.";return}
+  if(length(l)>TuneCorrection.MAX_CLIP_FRAMES){status="Tune Graph: selecione um clipe de até 60 segundos.";return}
+  val project=projectId;busy=true;status="Analisando notas para Tune Graph…"
+  thread{
+   val outcome=runCatching{
+    require(Wav.info(path(l)).channels==1){"Tune Graph requer voz mono"}
+    val r=VocalPitch.analyze(path(l),l.trimIn,l.trimOut)
+    val notes=TuneGraph.notes(r);require(notes.isNotEmpty()){"Nenhuma nota estável detectada"}
+    GraphDraft(project,l,notes,r.analyzedMs,s.extra>=.5f)
+   }
+   runOnUiThread{if(!closed){busy=false;if(projectId==project&&lanes.contains(l)){graphDraft=outcome.getOrNull();status=outcome.exceptionOrNull()?.let{"Erro: "+it.message}?:"Selecione uma nota para editar."}}}
+  }
+ }
+ private fun applyTuneGraph(d:GraphDraft,edits:List<TuneGraph.Edit>){
+  if(!idle||projectId!=d.project||!lanes.contains(d.lane)||edits.isEmpty()||!TuneGraph.valid(edits))return
+  val l=d.lane;val dest=File(filesDir,"tune-"+UUID.randomUUID()+".wav")
+  val source=l.tuneSource.ifBlank{l.file}
+  if(!File(filesDir,source).isFile){status="Original indisponível; edição cancelada.";return}
+  graphDraft=null;busy=true;status="Renderizando notas selecionadas…"
+  thread{
+   val outcome=runCatching{TuneCorrection.render(path(l),dest,l.trimIn,l.trimOut,TuneCorrection.Settings(amount=1f,speedMs=5f,preserveFormants=d.preserve),edits)}
+   runOnUiThread{
+    if(!closed){busy=false;val result=outcome.getOrNull()
+     if(result!=null&&projectId==d.project&&lanes.contains(l)){change(l.id){it.copy(file=dest.name,tuneSource=source)};vocalPitch=null;status="Tune Graph aplicado. Original preservado; FX continuam independentes."}
+     else{dest.delete();status="Erro: "+(outcome.exceptionOrNull()?.message?:"Sessão alterada.")}
+    }else dest.delete()
+   }
+  }
+ }
  private fun restoreTune(){
   if(!idle)return
   val l=lanes.firstOrNull{it.id==selected&&it.file.startsWith("tune-")&&it.tuneSource.isNotBlank()&&it.frozen==null}?:return
@@ -507,7 +544,7 @@ class MainActivity:ComponentActivity(){
   // A new project has no implicit tracks; stored sessions are restored unchanged.
   selected=prefs.getString(projectKey("selected"),null)?.takeIf{v->lanes.any{it.id==v}} ?: lanes.firstOrNull()?.id.orEmpty()
   cursor=prefs.getInt(projectKey("cursor"),0).coerceIn(0,599999)
-  beatAnalysis=null;masterMeter=null;vocalPitch=null;vocalPitchLane="";alignment=null;peakFrame=PeakMeter.Frame()
+  beatAnalysis=null;masterMeter=null;vocalPitch=null;vocalPitchLane="";graphDraft=null;alignment=null;peakFrame=PeakMeter.Frame()
   resetHistory()
  }
  private fun change(id:String,persist:Boolean=true,f:(Lane)->Lane){val i=lanes.indexOfFirst{it.id==id};if(i>=0){
@@ -1057,7 +1094,11 @@ class MainActivity:ComponentActivity(){
              FxKnob("Mix",s.mix*100f,0f..100f,"%",canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(mix=v/100f)}}
             }
            }
-           Inserts.Kind.TUNE->TuneInsertPanel(s,songKey,canMix){f->editSlot(lane.id,s.id,f)}
+           Inserts.Kind.TUNE->{
+            TuneInsertPanel(s,songKey,canMix){f->editSlot(lane.id,s.id,f)}
+            OutlinedButton(onClick={openTuneGraph(lane.id,s)},enabled=idle&&graphLane(lane.id)!=null,modifier=Modifier.fillMaxWidth()){Text("EFG Tune Graph · editar notas")}
+            if(graphLane(lane.id)==null)Text("Selecione um clipe vocal mono ligado a este canal.",fontSize=11.sp)
+           }
            Inserts.Kind.GATE->NoiseGatePanel(s,canMix,if(analyzing)reductions[s.id] else null,if(analyzing)preLevel else null,if(analyzing)postLevel else null){f->editSlot(lane.id,s.id,f)}
            Inserts.Kind.DYNAMIC_EQ,Inserts.Kind.MULTIBAND,Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS,Inserts.Kind.DEESSER,Inserts.Kind.SATURATOR,Inserts.Kind.LIMITER,Inserts.Kind.WIDTH->SuitePanel(s,canMix,if(analyzing)reductions[s.id] else null,exactBpm){f->editSlot(lane.id,s.id,f)}
            Inserts.Kind.DRIVE->FxSlider("Drive",s.a,0f..1f,"",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
@@ -1268,6 +1309,7 @@ class MainActivity:ComponentActivity(){
     if(intro){Surface(Modifier.fillMaxSize().clickable{intro=false},color=MaterialTheme.colorScheme.background){Box(contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){WaveMark(Modifier.size(70.dp));Text("EFG Studio",fontSize=32.sp,fontWeight=FontWeight.Bold);Box(Modifier.width(220.dp).height(3.dp).background(MaterialTheme.colorScheme.outline)){Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(MaterialTheme.colorScheme.primary))};Text("RECORD · MIX · MASTER")}}}}
    }
   }
+  graphDraft?.let{d->TuneGraphDialog(d.lane.name,d.notes,d.duration,{graphDraft=null},{edits->applyTuneGraph(d,edits)})}
   incomingConnect?.let{uri->AlertDialog(onDismissRequest={incomingConnect=null},title={Text("Importar do LyricLab")},text={Text("Será criada uma nova cópia do projeto. O instrumental será verificado e a letra e marcações preservadas. Nenhum projeto existente será substituído.")},confirmButton={TextButton(onClick={importConnect(uri)},enabled=idle){Text("Importar nova cópia")}},dismissButton={TextButton(onClick={incomingConnect=null;incomingReceipt=null;returnProvider=null}){Text("Cancelar")}})}
   organizeEntry?.let{entry->OrganizeProjectDialog(entry,{organizeEntry=null},{next->updateLibraryEntry(next);organizeEntry=null})}
   presetTarget?.let{(laneId,slot)->
