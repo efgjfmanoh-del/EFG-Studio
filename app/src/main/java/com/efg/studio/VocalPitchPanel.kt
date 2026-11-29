@@ -16,12 +16,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
 
-@Composable fun VocalPitchPanel(result:VocalPitch.Result?,lane:String,enabled:Boolean,onAnalyze:()->Unit,modifier:Modifier=Modifier,songKey:String="",clipId:String="",canCorrect:Boolean=false,canRestore:Boolean=false,onCorrect:(TuneCorrection.Settings)->Unit={},onRestore:()->Unit={}){
+@Composable internal fun VocalPitchPanel(result:VocalPitch.Result?,lane:String,enabled:Boolean,onAnalyze:()->Unit,modifier:Modifier=Modifier,songKey:String="",clipId:String="",canCorrect:Boolean=false,canRestore:Boolean=false,onCorrect:(TuneCorrection.Settings)->Unit={},onRestore:()->Unit={},liveEnabled:Boolean=false,liveReading:LivePitchTracker.Reading?=null,onLiveEnabled:(Boolean)->Unit={}){
  val c=MaterialTheme.colorScheme
  Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
   Text("EFG Tune · Vocal",fontSize=20.sp,fontWeight=FontWeight.Bold)
   var settings by remember(clipId,songKey){mutableStateOf(TuneCorrection.fromKey(songKey))}
   Text("Correção offline inicial · vocal mono até 60 s · mesma duração e posição · WAV original preservado.",fontSize=12.sp,color=c.onSurfaceVariant)
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+   Column(Modifier.weight(1f)){Text("Análise tonal ao vivo",fontWeight=FontWeight.Bold);Text("Somente análise · não altera o retorno nem o WAV",fontSize=11.sp,color=c.onSurfaceVariant)}
+   Switch(checked=liveEnabled,onCheckedChange=onLiveEnabled)
+  }
+  if(liveEnabled){
+   val pitch=liveReading
+   if(pitch==null)Text("Aguardando voz tonal · inicie REC ou monitoramento",fontSize=12.sp,color=c.onSurfaceVariant)
+   else{
+    val target=TuneCorrection.targetMidi(pitch.midi,settings)
+    Text(VocalPitch.note(pitch.midi.roundToInt())+" · "+String.format(java.util.Locale.ROOT,"%.1f Hz",pitch.hz),fontSize=24.sp,fontWeight=FontWeight.Bold,color=c.primary)
+    Text("Alvo: "+VocalPitch.note(target)+" · "+String.format(java.util.Locale.ROOT,"%+.1f cents",100*(pitch.midi-target)),fontSize=12.sp)
+    Text("Periodicidade: "+(pitch.confidence*100).roundToInt()+"% · análise "+String.format(java.util.Locale.ROOT,"%.2f ms",pitch.elapsedMs),fontSize=11.sp)
+   }
+   Text("Janela 50 ms / passo 25 ms · tempo de análise não é latência física",fontSize=11.sp,color=c.onSurfaceVariant)
+  }
   Text("Escala",fontWeight=FontWeight.Bold)
   Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){TuneCorrection.Scale.entries.forEach{scale->FilterChip(selected=settings.scale==scale,onClick={settings=settings.copy(scale=scale)},label={Text(scale.label)},enabled=canCorrect)}}
   if(settings.scale!=TuneCorrection.Scale.CHROMATIC)Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){TuneCorrection.roots.forEachIndexed{i,n->FilterChip(selected=settings.root==i,onClick={settings=settings.copy(root=i)},label={Text(n)},enabled=canCorrect)}}

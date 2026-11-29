@@ -111,6 +111,8 @@ class MainActivity:ComponentActivity(){
  private var actualBits by mutableStateOf<Int?>(null)
  private var actualCapture by mutableStateOf<CaptureQuality.Mode?>(null)
  private var captureStats by mutableStateOf(CaptureQuality.Stats())
+ private var livePitchEnabled by mutableStateOf(false)
+ private var livePitch by mutableStateOf<LivePitchTracker.Reading?>(null)
  private var calibrationResult by mutableStateOf<LoopbackCalibration.Measurement?>(null)
  private var calibrating by mutableStateOf(false)
  private var calibrationConfirm by mutableStateOf(false)
@@ -624,7 +626,7 @@ class MainActivity:ComponentActivity(){
     if(!listenOnly||playWithMonitor)cursor=libraryPreviewCursor?:if(rewindAfterStop)0 else finalCursor
     libraryPreviewCursor=null
     rewindAfterStop=false
-    captureStats=result.quality;actualCapture=result.source;dropouts=result.xruns
+    captureStats=result.quality;actualCapture=result.source;dropouts=result.xruns;livePitch=null
     live?.let{finished->peakFrame=finished.peakFrame;actualIn=finished.actualInput;actualOut=finished.actualOutput;actualBuffer=finished.actualBuffer;actualBits=finished.actualBits}
     live=null;playing=false;recording=false;monitorOnly=false;monitorLane="";monitoring=false;inputLevel=0f;outputLevel=0f
     if(!listenOnly&&micId!=null&&result.frames>0&&projectId==activeProject){val placement=TakeTiming.placement(at*48,result.frames,offset,if(autoTakeTiming&&!hasCalibration())result.timestampOffset else null);change(micId){it.copy(file=filename,frames=result.frames,start=placement.start,trimIn=placement.trimIn)};takeTimingNote=if(autoTakeTiming&&!hasCalibration()&&offset==0&&result.timestampOffset!=null)"Relógios Android: "+String.format(java.util.Locale.ROOT,"%+.1f ms",result.timestampOffset/48f) else if(hasCalibration())"Calibração do perfil: $offset ms" else if(autoTakeTiming&&offset==0)"Sincronização automática indisponível; take preservado sem correção." else "Compensação manual: $offset ms"}
@@ -636,7 +638,7 @@ class MainActivity:ComponentActivity(){
     if(!closed&&result.error==null&&projectId==activeProject){if(pending!=null){cursor=pending;requestRecord()}else if(nextPlay!=null){cursor=nextPlay;preview()}else if(nextMonitor)startMonitor()}
    }
   }
-  live=session;session.start()
+  session.livePitchEnabled=livePitchEnabled;live=session;session.start()
  }
  private fun preview(){if(busy||recording)return;if(monitorOnly){playbackAfterStop=cursor;live?.stop();return};if(!idle)return;if(monitor&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){val id=selected.takeIf{v->lanes.any{it.id==v}};if(id!=null){startLive("monitor:"+id,true,true);return}};startLive(null)}
  private data class AudioImportResult(val frames:Int,val analysis:BeatIntelligence.Result?)
@@ -898,7 +900,7 @@ class MainActivity:ComponentActivity(){
   var reveal by remember{mutableStateOf(false)}
   val progress by animateFloatAsState(if(reveal)1f else 0f,tween(1400),label="intro")
   LaunchedEffect(Unit){if(intro){delay(200);reveal=true;delay(2400);intro=false}}
-  LaunchedEffect(playing,recording,monitorOnly){while(playing||recording||monitorOnly){live?.let{if(!monitorOnly)cursor=it.positionMs;inputLevel=it.inputPeak;outputLevel=it.outputPeak;peakFrame=it.peakFrame;monitoring=it.monitorActive;dropouts=it.underruns;actualIn=it.actualInput;actualOut=it.actualOutput;actualBuffer=it.actualBuffer;actualCapture=it.actualCapture;actualBits=it.actualBits;captureStats=it.quality};delay(60)}}
+  LaunchedEffect(playing,recording,monitorOnly){while(playing||recording||monitorOnly){live?.let{if(!monitorOnly)cursor=it.positionMs;inputLevel=it.inputPeak;outputLevel=it.outputPeak;peakFrame=it.peakFrame;monitoring=it.monitorActive;dropouts=it.underruns;actualIn=it.actualInput;actualOut=it.actualOutput;actualBuffer=it.actualBuffer;actualCapture=it.actualCapture;actualBits=it.actualBits;captureStats=it.quality;livePitch=if(livePitchEnabled)it.livePitch else null};delay(60)}}
   LaunchedEffect(page,fx,meterSlot,playing,recording,monitorOnly){
    spectrum=null;inputSpectrum=null;preLevel=null;postLevel=null;reductions=emptyMap()
    val session=live
@@ -1125,7 +1127,7 @@ class MainActivity:ComponentActivity(){
         Text("Compara até 8 s de envelopes. Não faz warp nem sincroniza sílabas; confirme pelo ouvido.",fontSize=11.sp)
        }
        val tuneLane=lanes.firstOrNull{it.id==selected}
-       VocalPitchPanel(vocalPitch,vocalPitchLane,idle&&lanes.any{it.id==selected&&it.frames>0},{analyzeVocal()},Modifier.weight(1f),songKey=songKey,clipId=selected,canCorrect=idle&&tuneLane?.let{it.frames>0&&!it.isBeat&&it.frozen==null&&length(it)<=TuneCorrection.MAX_CLIP_FRAMES}==true,canRestore=idle&&tuneLane?.let{it.file.startsWith("tune-")&&it.tuneSource.isNotBlank()&&it.frozen==null}==true,onCorrect={applyTune(it)},onRestore={restoreTune()})
+       VocalPitchPanel(vocalPitch,vocalPitchLane,idle&&lanes.any{it.id==selected&&it.frames>0},{analyzeVocal()},Modifier.weight(1f),songKey=songKey,clipId=selected,canCorrect=idle&&tuneLane?.let{it.frames>0&&!it.isBeat&&it.frozen==null&&length(it)<=TuneCorrection.MAX_CLIP_FRAMES}==true,canRestore=idle&&tuneLane?.let{it.file.startsWith("tune-")&&it.tuneSource.isNotBlank()&&it.frozen==null}==true,onCorrect={applyTune(it)},onRestore={restoreTune()},liveEnabled=livePitchEnabled,liveReading=livePitch,onLiveEnabled={livePitchEnabled=it;live?.livePitchEnabled=it;if(!it)livePitch=null})
       }}
       "Piano Roll"->{NotePatternPanel(projectId,bpm,NotePattern.decode(prefs.getString(projectKey("notePattern"),null)),idle&&lanes.size<32,{s->prefs.edit().putString(projectKey("notePattern"),s.encode()).apply()},{s->createNotes(s);page="Estúdio"},Modifier.weight(1f))}
       "Master"->{Column(Modifier.weight(1f).verticalScroll(rememberScrollState())){Disclosure("EFG Master · Dinâmica",true){Text("Compressor e limitador estéreo vinculados · sem lookahead");Row(Modifier.horizontalScroll(rememberScrollState())){MasterDynamics.Mode.entries.forEach{mode->FilterChip(selected=masterMode==mode,onClick={masterMode=mode;save()},label={Text(mode.label)},enabled=canMix)}};Switch(masterOn,{masterOn=it;save()},enabled=canMix);Text("Ganho "+String.format(java.util.Locale.ROOT,"%.1f dB",masterGain));Slider(masterGain,{masterGain=it;save()},valueRange=-12f..12f,enabled=canMix&&masterOn);Text("Teto "+String.format(java.util.Locale.ROOT,"%.1f dBFS",masterCeiling));Slider(masterCeiling,{masterCeiling=it;save()},valueRange=-6f..-.1f,enabled=canMix&&masterOn);Text("Master estéreo ao vivo e no render. Coesão/Presença: detector RMS e joelho suave. Teto por pico de amostra. Não é True Peak.");OutlinedButton(onClick={preview()},enabled=idle&&audio().isNotEmpty()){Text("Ouvir master")};OutlinedButton(onClick={exporter.launch("EFG-master.wav")},enabled=idle&&audio().isNotEmpty()){Text("Exportar WAV")}};Disclosure("Medição offline do master",true){Text("LUFS integrado com gate e curto (últimos 3 s completos). Pico entre amostras estimado 4x por interpolação cúbica, não True Peak certificado.");OutlinedButton(onClick={analyzeMaster()},enabled=idle&&audio().isNotEmpty()){Text("Medir render atual")};masterMeter?.let{m->val label:(Double?)->String={v->v?.let{String.format(java.util.Locale.ROOT,"%.1f",it)}?:"—"};Text("Integrado: "+label(m.integrated)+" LUFS");Text("Curto: "+label(m.shortTerm)+" LUFS");Text("Pico amostra: "+label(m.samplePeak)+" dBFS");Text("Pico interpolado: "+label(m.estimatedPeak)+" dB");Text("Última medição: render anterior; repita após editar.",fontSize=11.sp)}}}}

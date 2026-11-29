@@ -33,6 +33,8 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var inputPeak=0f;private set
  @Volatile var outputPeak=0f;private set
  @Volatile var monitorActive=false;private set
+ @Volatile var livePitchEnabled=false
+ @Volatile internal var livePitch:LivePitchTracker.Reading?=null;private set
  @Volatile var underruns=0;private set
  fun stop(){stopping=true}
  fun start(){thread(name="EFG-live"){run()}}
@@ -54,6 +56,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   val bits=if(capture24&&micId!=null)24 else 16
   val inputEncoding=if(bits==24)AudioFormat.ENCODING_PCM_FLOAT else AudioFormat.ENCODING_PCM_16BIT
   val diagnostic=CaptureQuality.Meter()
+  val pitchTracker=LivePitchTracker();var tracking=false
   try{
    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
    val infos=clips.map{Wav.info(it.file)}
@@ -132,6 +135,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      if(preferredIn!=null&&routed==null){inputChecks++;check(inputChecks<40){"Entrada não confirmada"};continue}
      for(j in 0 until n){val v=floatMic[j];micPeaks.add(v,v)}
      if(bits==24)diagnostic.captureFloat(floatMic,n)else diagnostic.capture(mic,n)
+     if(livePitchEnabled&&sessionLimit==null){if(!tracking){pitchTracker.reset();tracking=true};pitchTracker.push(floatMic,n);livePitch=pitchTracker.reading}else if(tracking){pitchTracker.reset();tracking=false;livePitch=null}
      if(dry!=null){if(firstSavedInputFrame<0)firstSavedInputFrame=readFrames-n;dry.write(rawMic,0,n*(bits/8));captured+=n};inputPeak=peak/32768f
     }
     val state=if(sessionLimit!=null)fixedSnapshot else snapshot
@@ -204,7 +208,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     }else if(remaining>0)Thread.sleep(min(150L,remaining*1000/48000))}
   }catch(e:Exception){error=e.message?:e.javaClass.simpleName}
   finally{
-   monitorActive=false
+   monitorActive=false;livePitch=null
    try{native?.let{underruns=it.info()[5]}}catch(_:Exception){};try{native?.close()}catch(_:Exception){}
    try{input?.stop()}catch(_:Exception){};try{input?.release()}catch(_:Exception){}
    try{output?.pause();output?.flush()}catch(_:Exception){};try{output?.release()}catch(_:Exception){}
