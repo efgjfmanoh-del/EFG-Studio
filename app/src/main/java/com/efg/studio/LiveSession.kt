@@ -36,6 +36,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var livePitchEnabled=false
  @Volatile internal var liveTuneSettings:TuneCorrection.Settings?=null
  @Volatile internal var livePitch:LivePitchTracker.Reading?=null;private set
+ @Volatile internal var liveTarget:Int?=null;private set
  @Volatile var underruns=0;private set
  fun stop(){stopping=true}
  fun start(){thread(name="EFG-live"){run()}}
@@ -58,7 +59,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   val inputEncoding=if(bits==24)AudioFormat.ENCODING_PCM_FLOAT else AudioFormat.ENCODING_PCM_16BIT
   val diagnostic=CaptureQuality.Meter()
   val pitchTracker=LivePitchTracker();var tracking=false
-  val liveShift=LiveTuneShift();var shifting=false
+  val liveShift=LiveTuneShift();val liveTargetTracker=LiveTuneTarget();var shifting=false
   try{
    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
    val infos=clips.map{Wav.info(it.file)}
@@ -164,12 +165,13 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     dsp.requestedTap=analysisLane
     val tune=liveTuneSettings
     if(sessionLimit==null&&micIndex>=0&&monitorActive&&!state.monitorDry&&tune!=null){
-     if(!shifting){liveShift.reset();shifting=true}
+     if(!shifting){liveShift.reset();liveTargetTracker.reset();shifting=true}
      val p=pitchTracker.reading
-     val semitones=if(p==null)0.0 else (TuneCorrection.targetMidi(p.midi,tune)-p.midi).coerceIn(-2.0,2.0)*tune.amount.coerceIn(0f,1f)
+     val target=liveTargetTracker.update(p,tune);liveTarget=target
+     val semitones=if(p==null||target==null)0.0 else (target-p.midi).coerceIn(-2.0,2.0)*tune.amount.coerceIn(0f,1f)
      liveShift.process(floatMic,tunedMic,n,p?.hz,semitones,tune.speedMs)
      for(j in 0 until n){left[micIndex][j]=tunedMic[j];right[micIndex][j]=tunedMic[j]}
-    }else if(shifting){liveShift.reset();shifting=false}
+    }else if(shifting){liveShift.reset();liveTargetTracker.reset();liveTarget=null;shifting=false}
     outputPeak=dsp.render(left,right,n,state,micIndex,monitorActive,mixed)
     peakFrames+=n
     if(peakFrames>=3072){peakFrame=dsp.peakFrame(if(micIndex>=0)micPeaks.read()else null);peakFrames=0}
@@ -218,7 +220,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     }else if(remaining>0)Thread.sleep(min(150L,remaining*1000/48000))}
   }catch(e:Exception){error=e.message?:e.javaClass.simpleName}
   finally{
-   monitorActive=false;livePitch=null
+   monitorActive=false;livePitch=null;liveTarget=null
    try{liveShift.close()}catch(_:Exception){}
    try{native?.let{underruns=it.info()[5]}}catch(_:Exception){};try{native?.close()}catch(_:Exception){}
    try{input?.stop()}catch(_:Exception){};try{input?.release()}catch(_:Exception){}

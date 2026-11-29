@@ -24,7 +24,9 @@ object TuneCorrection {
  }
  fun targetMidi(midi:Double,s:Settings):Int{
   val center=midi.roundToInt()
-  return (center-12..center+12).filter{Math.floorMod(it-s.root,12) in s.scale.steps}.minByOrNull{abs(it-midi)}?:center
+  var best=center;var distance=Double.POSITIVE_INFINITY
+  for(note in center-12..center+12){if(Math.floorMod(note-s.root,12) !in s.scale.steps)continue;val d=abs(note-midi);if(d<distance){distance=d;best=note}}
+  return best
  }
  private const val FORMANT_N=2048
  private const val FORMANT_HOP=512

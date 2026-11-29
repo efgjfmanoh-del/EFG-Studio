@@ -16,11 +16,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
 
-@Composable internal fun VocalPitchPanel(result:VocalPitch.Result?,lane:String,enabled:Boolean,onAnalyze:()->Unit,modifier:Modifier=Modifier,songKey:String="",clipId:String="",canCorrect:Boolean=false,canRestore:Boolean=false,onCorrect:(TuneCorrection.Settings)->Unit={},onRestore:()->Unit={},liveEnabled:Boolean=false,liveReading:LivePitchTracker.Reading?=null,onLiveEnabled:(Boolean)->Unit={},liveTuneEnabled:Boolean=false,canToggleLiveTune:Boolean=false,onLiveTuneEnabled:(Boolean)->Unit={},onLiveSettings:(TuneCorrection.Settings)->Unit={}){
+@Composable internal fun VocalPitchPanel(result:VocalPitch.Result?,lane:String,enabled:Boolean,onAnalyze:()->Unit,modifier:Modifier=Modifier,songKey:String="",clipId:String="",canCorrect:Boolean=false,canRestore:Boolean=false,onCorrect:(TuneCorrection.Settings)->Unit={},onRestore:()->Unit={},liveEnabled:Boolean=false,liveReading:LivePitchTracker.Reading?=null,onLiveEnabled:(Boolean)->Unit={},liveTuneEnabled:Boolean=false,canToggleLiveTune:Boolean=false,onLiveTuneEnabled:(Boolean)->Unit={},onLiveSettings:(TuneCorrection.Settings)->Unit={},activeTarget:Int?=null,initialLiveSettings:TuneCorrection.Settings=TuneCorrection.Settings()){
  val c=MaterialTheme.colorScheme
  Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
   Text("EFG Tune · Vocal",fontSize=20.sp,fontWeight=FontWeight.Bold)
-  var settings by remember(clipId,songKey){mutableStateOf(TuneCorrection.fromKey(songKey))}
+  var settings by remember(clipId,songKey){mutableStateOf(if(liveTuneEnabled)initialLiveSettings else TuneCorrection.fromKey(songKey))}
   LaunchedEffect(settings){onLiveSettings(settings)}
   val canAdjust=canCorrect||liveTuneEnabled
   Text("Correção offline inicial · vocal mono até 60 s · mesma duração e posição · WAV original preservado.",fontSize=12.sp,color=c.onSurfaceVariant)
@@ -37,9 +37,9 @@ import kotlin.math.*
    val pitch=liveReading
    if(pitch==null)Text("Aguardando voz tonal · inicie REC ou monitoramento",fontSize=12.sp,color=c.onSurfaceVariant)
    else{
-    val target=TuneCorrection.targetMidi(pitch.midi,settings)
+    val target=activeTarget?:TuneCorrection.targetMidi(pitch.midi,settings)
     Text(VocalPitch.note(pitch.midi.roundToInt())+" · "+String.format(java.util.Locale.ROOT,"%.1f Hz",pitch.hz),fontSize=24.sp,fontWeight=FontWeight.Bold,color=c.primary)
-    Text("Alvo: "+VocalPitch.note(target)+" · "+String.format(java.util.Locale.ROOT,"%+.1f cents",100*(pitch.midi-target)),fontSize=12.sp)
+    Text((if(activeTarget!=null)"Alvo aplicado: " else "Alvo estimado: ")+VocalPitch.note(target)+" · "+String.format(java.util.Locale.ROOT,"%+.1f cents",100*(pitch.midi-target)),fontSize=12.sp)
     Text("Periodicidade: "+(pitch.confidence*100).roundToInt()+"% · análise "+String.format(java.util.Locale.ROOT,"%.2f ms",pitch.elapsedMs),fontSize=11.sp)
    }
    Text("Janela 50 ms / passo 25 ms · tempo de análise não é latência física",fontSize=11.sp,color=c.onSurfaceVariant)
@@ -52,6 +52,7 @@ import kotlin.math.*
    FilterChip(selected=false,onClick={settings=settings.copy(amount=.85f,speedMs=50f)},label={Text("Melódico")},enabled=canAdjust)
    FilterChip(selected=false,onClick={settings=settings.copy(amount=1f,speedMs=5f)},label={Text("Rápido")},enabled=canAdjust)
   }
+  if(liveTuneEnabled)Text(if(settings.speedMs<=15f)"Transição rápida: alvo imediato." else "Transição estável: evita alternância entre notas próximas; confirma nova nota em duas análises.",fontSize=11.sp,color=c.onSurfaceVariant)
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){FxKnob("Intensidade",settings.amount*100,0f..100f,"%",canAdjust){settings=settings.copy(amount=it/100)};FxKnob("Resposta",settings.speedMs,5f..250f,"ms",canAdjust){settings=settings.copy(speedMs=it)}}
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
    Column(Modifier.weight(1f)){Text("Preservar formantes");Text("Compensação espectral experimental",fontSize=11.sp,color=c.onSurfaceVariant)}
