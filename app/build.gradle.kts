@@ -12,8 +12,8 @@ android {
   minSdk = 26
   targetSdk = 35
   externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared","-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON") } }
-  versionCode = 90
-  versionName = "0.5.75-dev"
+  versionCode = 91
+  versionName = "0.5.76-dev"
  }
  buildFeatures { compose = true; prefab = true }
  externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
