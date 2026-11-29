@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.*
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable fun StudioSlotsStrip(channel:Int,state:MixRack.Channel,enabled:Boolean,modifier:Modifier=Modifier,edit:((List<Inserts.Slot>)->List<Inserts.Slot>)->Unit,open:(String)->Unit){
+@Composable fun StudioSlotsStrip(channel:Int,state:MixRack.Channel,enabled:Boolean,modifier:Modifier=Modifier,edit:((List<Inserts.Slot>)->List<Inserts.Slot>)->Unit,open:(String)->Unit,onPresets:()->Unit){
  val c=MaterialTheme.colorScheme
  var library by remember(channel){mutableStateOf(false)}
  var category by remember(channel){mutableStateOf("")}
@@ -26,9 +26,10 @@ import kotlin.math.*
  val latestEdit by rememberUpdatedState(edit)
  val latestSlots by rememberUpdatedState(state.inserts)
  Column(modifier.background(c.surface,RoundedCornerShape(8.dp)).border(1.dp,c.outline,RoundedCornerShape(8.dp)).padding(3.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
-  Row(Modifier.fillMaxWidth().height(19.dp),verticalAlignment=Alignment.CenterVertically){
+  Row(Modifier.fillMaxWidth().height(25.dp),verticalAlignment=Alignment.CenterVertically){
    Text((if(channel==0)"Master" else "Canal %02d".format(channel))+" · "+state.name,Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=11.sp,maxLines=1)
-   Text(if(state.fxBypass)"FX OFF" else "Slots "+state.inserts.size+"/10",fontSize=10.sp,color=if(state.fxBypass)c.error else c.primary)
+   Text(if(state.fxBypass)"FX OFF" else state.inserts.size.toString()+"/10",fontSize=10.sp,color=if(state.fxBypass)c.error else c.primary)
+   Text("▤ Presets",Modifier.clickable(enabled=enabled){onPresets()}.semantics{contentDescription="Presets da cadeia de efeitos"}.padding(horizontal=6.dp,vertical=4.dp),fontSize=10.sp,color=c.primary,fontWeight=FontWeight.SemiBold)
   }
   BoxWithConstraints(Modifier.fillMaxWidth()){
    val width=((maxWidth-18.dp)/10).coerceAtLeast(26.dp)

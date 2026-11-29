@@ -80,12 +80,8 @@ class MainActivity:ComponentActivity(){
  private fun assignLane(l:Lane,v:Int){var next=rack;lanes.filter{it.trackId==l.trackId}.forEach{next=next.assignIdentity(it.id,v,l.name,laneColor(l))};updateRack(next)}
  private fun updateRack(next:MixRack.State){try{next.order();rack=next;save()}catch(e:Exception){status=e.message?:"Rota inválida"}}
  private fun slots(l:Lane)=l.inserts?:Inserts.legacy(l.hp,l.drive)
- private fun encodeBands(s:Inserts.Slot)=JSONArray().also{arr->s.bands.forEach{b->arr.put(JSONObject().put("id",b.id).put("type",b.type.name).put("hz",b.hz.toDouble()).put("gain",b.gain.toDouble()).put("q",b.q.toDouble()).put("enabled",b.enabled).put("dynamic",b.dynamic).put("threshold",b.threshold.toDouble()).put("range",b.range.toDouble()))}}
- private fun decodeBands(s:JSONObject):List<MultiEq.Band>{val arr=s.optJSONArray("bands")?:return emptyList();return (0 until minOf(arr.length(),MultiEq.MAX_BANDS)).mapNotNull{i->try{val b=arr.getJSONObject(i);MultiEq.Band(b.getString("id"),MultiEq.Type.valueOf(b.getString("type")),b.optDouble("hz",1000.0).toFloat().coerceIn(20f,20000f),b.optDouble("gain",0.0).toFloat().coerceIn(-18f,18f),b.optDouble("q",1.0).toFloat().coerceIn(.1f,12f),b.optBoolean("enabled",true),b.optBoolean("dynamic",false),b.optDouble("threshold",-24.0).toFloat().coerceIn(-60f,0f),b.optDouble("range",6.0).toFloat().coerceIn(0f,18f))}catch(_:Exception){null}}}
- private fun encodeCompressionBands(s:Inserts.Slot)=JSONArray().also{a->s.compressionBands.take(3).forEach{b->a.put(JSONObject().put("threshold",b.threshold.toDouble()).put("ratio",b.ratio.toDouble()).put("makeup",b.makeup.toDouble()).put("attack",b.attack.toDouble()).put("release",b.release.toDouble()).put("enabled",b.enabled))}}
- private fun decodeCompressionBands(s:JSONObject):List<Inserts.BandDynamics>{val a=s.optJSONArray("compressionBands")?:return emptyList();if(a.length()!=3)return emptyList();return runCatching{List(3){i->val b=a.getJSONObject(i);Inserts.BandDynamics(b.optDouble("threshold",-18.0).toFloat().coerceIn(-48f,0f),b.optDouble("ratio",3.0).toFloat().coerceIn(1f,20f),b.optDouble("makeup",0.0).toFloat().coerceIn(-6f,12f),b.optDouble("attack",5.0).toFloat().coerceIn(.1f,100f),b.optDouble("release",100.0).toFloat().coerceIn(10f,1000f),b.optBoolean("enabled",true))}}.getOrDefault(emptyList())}
- private fun encodeSlots(l:Lane):JSONArray=JSONArray().also{arr->slots(l).forEach{s->arr.put(JSONObject().put("id",s.id).put("kind",s.kind.name).put("enabled",s.enabled).put("a",s.a.toDouble()).put("b",s.b.toDouble()).put("c",s.c.toDouble()).put("attack",s.attack.toDouble()).put("release",s.release.toDouble()).put("mix",s.mix.toDouble()).put("bands",encodeBands(s)).put("extra",s.extra.toDouble()).put("extra2",s.extra2.toDouble()).put("model",s.model).put("blend",s.blend.toDouble()).put("compressionBands",encodeCompressionBands(s)))}}
- private fun decodeSlots(o:JSONObject):List<Inserts.Slot>?=o.optJSONArray("inserts")?.let{arr->(0 until minOf(arr.length(),12)).mapNotNull{i->try{val s=arr.getJSONObject(i);Inserts.Slot(s.getString("id"),Inserts.Kind.valueOf(s.getString("kind")),s.optBoolean("enabled",true),s.optDouble("a",0.0).toFloat(),s.optDouble("b",0.0).toFloat(),s.optDouble("c",0.0).toFloat(),s.optDouble("attack",5.0).toFloat(),s.optDouble("release",100.0).toFloat(),s.optDouble("mix",1.0).toFloat(),decodeBands(s),s.optDouble("extra",0.0).toFloat(),s.optDouble("extra2",0.0).toFloat(),s.optString("model"),s.optDouble("blend",1.0).toFloat().takeIf{it.isFinite()}?.coerceIn(0f,1f)?:1f,decodeCompressionBands(s))}catch(_:Exception){null}}}
+ private fun encodeSlots(l:Lane)=FxSlotCodec.encodeSlots(slots(l))
+ private fun decodeSlots(o:JSONObject)=FxSlotCodec.decodeSlots(o)
  private fun editSlots(id:String,edit:(List<Inserts.Slot>)->List<Inserts.Slot>){val i=MixRack.index(id);if(i!=null)updateRack(rack.edit(i){it.copy(inserts=edit(it.inserts).take(MixRack.SLOTS))})else change(id){it.copy(inserts=edit(slots(it)).take(12))}}
  private fun editSlot(id:String,sid:String,edit:(Inserts.Slot)->Inserts.Slot){editSlots(id){all->all.map{if(it.id==sid)edit(it)else it}}}
 
@@ -895,6 +891,7 @@ class MainActivity:ComponentActivity(){
   fun closeFloating(){floatingSlot=null;meterSlot="";if(page!="FX")fx=""}
   var fxCategory by remember{mutableStateOf("")}
   var slotsDock by remember(projectId){mutableStateOf(false)}
+  var chainPresetChannel by remember(projectId){mutableStateOf<Int?>(null)}
   var presetTarget by remember{mutableStateOf<Pair<String,Inserts.Slot>?>(null)}
   var presetName by remember{mutableStateOf("")}
   var spectrum by remember{mutableStateOf<FloatArray?>(null)}
@@ -1086,7 +1083,7 @@ class MainActivity:ComponentActivity(){
         Column(Modifier.weight(if(studioSlotsVisible)1.8f else .95f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){
          AnimatedVisibility(visible=studioSlotsVisible,enter=expandVertically(animationSpec=tween(if(motion=="Suave")180 else 0))+fadeIn(animationSpec=tween(if(motion=="Suave")150 else 0)),exit=shrinkVertically(animationSpec=tween(120))+fadeOut()){
           Crossfade(targetState=rackSelected,animationSpec=tween(if(motion=="Suave")160 else 0),label="studioChannelSlots"){channel->
-           StudioSlotsStrip(channel,rack.channel(channel),canMix,Modifier.fillMaxWidth(),{editSlots(MixRack.id(channel),it)},{sid->openFloating(MixRack.id(channel),sid)})
+           StudioSlotsStrip(channel,rack.channel(channel),canMix,Modifier.fillMaxWidth(),{editSlots(MixRack.id(channel),it)},{sid->openFloating(MixRack.id(channel),sid)},{chainPresetChannel=channel})
           }
          }
          MixRackPanel(rack,rackSelected,{rackSelected=it;studioSlotsVisible=true},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1f).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(10.dp)).padding(2.dp),{updateRack(it)},{i->rackSelected=i;studioSlotsVisible=true},compact=true,masterPeak=peakFrame.master,metersLive=metersLive,rackPeaks=peakFrame.rack,inlineControls=true)
@@ -1098,7 +1095,7 @@ class MainActivity:ComponentActivity(){
       "Mix"->{
        Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
         MixRackPanel(rack,rackSelected,{rackSelected=it;slotsDock=true;showChannelWave=false},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1f),{updateRack(it)},{i->rackSelected=i;slotsDock=true},masterPeak=peakFrame.master,metersLive=playing||recording||monitorOnly,rackPeaks=peakFrame.rack,channelPreview=if(showChannelWave&&!slotsDock){{SelectedBusWave()}}else null)
-        if(slotsDock)MixerSlotsDock(rackSelected,rack.channel(rackSelected),canMix,Modifier.width(if(wide)224.dp else 150.dp).fillMaxHeight(),{slotsDock=false},{editSlots(MixRack.id(rackSelected),it)},{sid->openFloating(MixRack.id(rackSelected),sid)})
+        if(slotsDock)MixerSlotsDock(rackSelected,rack.channel(rackSelected),canMix,Modifier.width(if(wide)224.dp else 150.dp).fillMaxHeight(),{slotsDock=false},{editSlots(MixRack.id(rackSelected),it)},{sid->openFloating(MixRack.id(rackSelected),sid)},{chainPresetChannel=rackSelected})
        }
       }
       "FX"->{
@@ -1362,6 +1359,16 @@ class MainActivity:ComponentActivity(){
   graphDraft?.let{d->TuneGraphDialog(d.lane.name,d.notes,d.duration,{graphDraft=null},{edits->applyTuneGraph(d,edits)})}
   incomingConnect?.let{uri->AlertDialog(onDismissRequest={incomingConnect=null},title={Text("Importar do LyricLab")},text={Text("Será criada uma nova cópia do projeto. O instrumental será verificado e a letra e marcações preservadas. Nenhum projeto existente será substituído.")},confirmButton={TextButton(onClick={importConnect(uri)},enabled=idle){Text("Importar nova cópia")}},dismissButton={TextButton(onClick={incomingConnect=null;incomingReceipt=null;returnProvider=null}){Text("Cancelar")}})}
   organizeEntry?.let{entry->OrganizeProjectDialog(entry,{organizeEntry=null},{next->updateLibraryEntry(next);organizeEntry=null})}
+  chainPresetChannel?.let{channel->
+   val state=rack.channel(channel)
+   MixChainPresetDialog(channel,state,canMix,idle,{prefs.getString("mix-chain-presets-v1",null)},{raw->prefs.edit().putString("mix-chain-presets-v1",raw).commit()},{preset,append->
+    if(!idle)false else runCatching{
+     val next=MixChainPresets.apply(rack,channel,preset,append)
+     updateRack(next)
+     rack==next
+    }.getOrDefault(false)
+   },{chainPresetChannel=null})
+  }
   presetTarget?.let{(laneId,slot)->
    val key="fx-presets-"+slot.kind.name
    val customs=remember(key){mutableStateOf(prefs.getString(key,"[]")?:"[]")}

@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
 
-@Composable fun MixerSlotsDock(channel:Int,state:MixRack.Channel,enabled:Boolean,modifier:Modifier,close:()->Unit,edit:((List<Inserts.Slot>)->List<Inserts.Slot>)->Unit,open:(String)->Unit){
+@Composable fun MixerSlotsDock(channel:Int,state:MixRack.Channel,enabled:Boolean,modifier:Modifier,close:()->Unit,edit:((List<Inserts.Slot>)->List<Inserts.Slot>)->Unit,open:(String)->Unit,onPresets:()->Unit){
  val c=MaterialTheme.colorScheme
  var library by remember(channel){mutableStateOf(false)}
  var category by remember(channel){mutableStateOf("")}
@@ -27,6 +27,7 @@ import kotlin.math.*
    Column(Modifier.weight(1f)){Text(if(channel==0)"MASTER" else "CANAL "+channel,fontSize=11.sp,color=c.primary,fontWeight=FontWeight.Bold);Text(state.name,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}
    Text("×",Modifier.clickable{close()}.padding(8.dp),fontSize=19.sp)
   }
+  Row(Modifier.fillMaxWidth().height(30.dp).background(c.background,RoundedCornerShape(5.dp)).clickable(enabled=enabled){onPresets()}.padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){Text("▤ Presets da mix",fontSize=10.sp,color=c.primary,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text("›",color=c.primary)}
   if(state.fxBypass)Text("Cadeia em bypass",fontSize=10.sp,color=c.error)
   Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
    state.inserts.forEachIndexed{i,s->key(s.id){
