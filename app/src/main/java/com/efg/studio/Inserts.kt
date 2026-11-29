@@ -36,6 +36,7 @@ object Inserts {
   private class State(val kind:Kind,val model:String){
    val low=FloatArray(2);val high=FloatArray(2);val prior=FloatArray(2);val hp=FloatArray(2)
    var gain=1f;var detectorPower=0f;val detectorLow=FloatArray(2)
+   val detectorAlign=if(kind==Kind.COMP)AlignmentDelay() else null
    val multi=if(kind==Kind.MULTI_EQ)MultiEq.Processor() else null
    val suite=if(kind in listOf(Kind.FILTER,Kind.EQ,Kind.PARAMETRIC,Kind.MULTI_EQ,Kind.COMP,Kind.DRIVE,Kind.TUNE))null else FxSuite.Processor(kind,model)
    val tune=if(kind==Kind.TUNE)TuneInsert.Processor() else null
@@ -53,6 +54,7 @@ object Inserts {
   fun process(slots:List<Slot>,left:FloatArray,right:FloatArray,n:Int,tap:Tap?=null,detectorL:FloatArray?=null,detectorR:FloatArray?=null){
    if(tap!=null)tap.found=false
    if(activeSlots!==slots){val keep=slots.map{it.id}.toSet();val iter=states.entries.iterator();while(iter.hasNext()){val e=iter.next();if(e.key !in keep){e.value.close();iter.remove()}};activeSlots=slots}
+   var prefixLatency=0
    for(s in slots){
     val capture=tap?.takeIf{it.id==s.id}
     if(capture!=null){left.copyInto(capture.preL,0,0,n);right.copyInto(capture.preR,0,0,n)}
@@ -61,7 +63,7 @@ object Inserts {
     val blend=if(s.kind==Kind.TUNE)1f else s.blend.coerceIn(0f,1f)
     if(blend<1f){if(n>dryL.size){dryL=FloatArray(n);dryR=FloatArray(n)};left.copyInto(dryL,0,0,n);right.copyInto(dryR,0,0,n)}
     when(s.kind){
-     Kind.TUNE->state.tune!!.process(s,left,right,n)
+     Kind.TUNE->{state.tune!!.process(s,left,right,n);prefixLatency+=LiveTuneShift.DELAY}
      Kind.FILTER->{val alpha=coefficient(s.a.coerceIn(20f,500f))
       for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i];val y=alpha*(state.hp[k]+x-state.prior[k]);state.prior[k]=x;state.hp[k]=y;buf[i]=y}
      }
@@ -74,7 +76,16 @@ object Inserts {
       for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i].toDouble();val y=b.b0*x+state.z1[k];state.z1[k]=b.b1*x-b.a1*y+state.z2[k];state.z2[k]=b.b2*x-b.a2*y;buf[i]=y.toFloat()}
      }
      Kind.COMP->{val threshold=db(s.a.coerceIn(-48f,0f))*32768f;val ratio=s.b.coerceIn(1f,20f);val makeup=db(s.c.coerceIn(-6f,12f));val attack=exp(-1f/(48f*s.attack.coerceIn(.1f,100f)));val release=exp(-1f/(48f*s.release.coerceIn(10f,1000f)));val wet=s.mix.coerceIn(0f,1f);val detectorPole=coefficient(80f);val rmsPole=exp(-1f/(48f*10f))
-      for(i in 0 until n){val dl=detectorL?.get(i)?:left[i];val dr=detectorR?.get(i)?:right[i];val peak=if(s.model=="glue"){state.detectorLow[0]=detectorPole*state.detectorLow[0]+(1-detectorPole)*dl;state.detectorLow[1]=detectorPole*state.detectorLow[1]+(1-detectorPole)*dr;val a=dl-state.detectorLow[0];val b=dr-state.detectorLow[1];state.detectorPower=rmsPole*state.detectorPower+(1-rmsPole)*max(a*a,b*b);sqrt(state.detectorPower)}else max(abs(dl),abs(dr));val target=if(s.model=="opto"||s.model=="glue"){val above=20f*log10((peak/threshold).coerceAtLeast(.000001f));val knee=if(s.model=="glue")8f else 6f;val gr=when{above<=-knee/2->0f;above>=knee/2->above*(1-1/ratio);else->(1-1/ratio)*(above+knee/2).pow(2)/(2*knee)};db(-gr)}else if(peak>threshold)(threshold/peak).pow(1-1/ratio)else 1f
+      // Bus detector is aligned at chain input by MixRack. Only its external
+      // signal must follow latency accumulated inside this chain before COMP.
+      val align=state.detectorAlign!!
+      val delay=if(detectorL!=null||detectorR!=null)prefixLatency else 0
+      align.configure(delay)
+      for(i in 0 until n){
+       if(delay>0)align.push(detectorL?.get(i)?:0f,detectorR?.get(i)?:0f)
+       val dl=if(detectorL==null)left[i]else if(delay>0)align.left else detectorL[i]
+       val dr=if(detectorR==null)right[i]else if(delay>0)align.right else detectorR[i]
+       val peak=if(s.model=="glue"){state.detectorLow[0]=detectorPole*state.detectorLow[0]+(1-detectorPole)*dl;state.detectorLow[1]=detectorPole*state.detectorLow[1]+(1-detectorPole)*dr;val a=dl-state.detectorLow[0];val b=dr-state.detectorLow[1];state.detectorPower=rmsPole*state.detectorPower+(1-rmsPole)*max(a*a,b*b);sqrt(state.detectorPower)}else max(abs(dl),abs(dr));val target=if(s.model=="opto"||s.model=="glue"){val above=20f*log10((peak/threshold).coerceAtLeast(.000001f));val knee=if(s.model=="glue")8f else 6f;val gr=when{above<=-knee/2->0f;above>=knee/2->above*(1-1/ratio);else->(1-1/ratio)*(above+knee/2).pow(2)/(2*knee)};db(-gr)}else if(peak>threshold)(threshold/peak).pow(1-1/ratio)else 1f
        val coeff=if(target<state.gain)attack else release;state.gain=coeff*state.gain+(1-coeff)*target
        val g=1f-wet+wet*state.gain*makeup;left[i]*=g;right[i]*=g}
      }

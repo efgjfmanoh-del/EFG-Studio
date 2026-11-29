@@ -35,6 +35,44 @@ class MixLatencyTest {
   val p=MixLatency.plan(s,active);assertEquals(768,p.direct[2]);assertEquals(0,p.side[2])
   val q=MixLatency.plan(s.edit(1){it.copy(fxBypass=true)},active);assertEquals(0,q.master)
  }
+ @Test fun externalCompressorDetectorFollowsPrecedingTune(){
+  val comp=Inserts.newSlot("comp",Inserts.Kind.COMP).copy(a=-30f,b=10f,attack=.1f,release=10f)
+  val tune=tune("tune")
+  val delay=LiveTuneShift.DELAY
+  val actual=FloatArray(4096);val expected=FloatArray(actual.size)
+  val unaligned=FloatArray(actual.size)
+  fun voice(frame:Int)=if(frame in 0..127)4000f else 0f
+  fun trigger(frame:Int)=if(frame in 0..63)20000f else 0f
+  Inserts.Chain().use{chain->Inserts.Chain().use{reference->Inserts.Chain().use{wrong->
+   for(at in actual.indices step 256){
+    val dry=FloatArray(256){voice(at+it)};val dryR=dry.copyOf()
+    val detector=FloatArray(256){trigger(at+it)};val detectorCopy=detector.copyOf()
+    chain.process(listOf(tune,comp),dry,dryR,256,detectorL=detector,detectorR=detector)
+    val delayed=FloatArray(256){voice(at+it-delay)};val delayedR=delayed.copyOf()
+    val aligned=FloatArray(256){trigger(at+it-delay)}
+    val wrongL=delayed.copyOf();val wrongR=delayed.copyOf()
+    reference.process(listOf(comp),delayed,delayedR,256,detectorL=aligned,detectorR=aligned)
+    wrong.process(listOf(comp),wrongL,wrongR,256,detectorL=detector,detectorR=detector)
+    dry.copyInto(actual,at);delayed.copyInto(expected,at);wrongL.copyInto(unaligned,at)
+    assertArrayEquals(detectorCopy,detector,0f)
+   }
+  }}}
+  assertArrayEquals(expected,actual,.001f)
+  assertTrue(actual[delay+40]<unaligned[delay+40]*.6f)
+ }
+ @Test fun bypassOrReorderClearsObsoleteDetectorDelay(){
+  val comp=Inserts.newSlot("comp",Inserts.Kind.COMP).copy(a=-30f,b=10f,attack=.1f,release=10f)
+  val tune=tune("t")
+  for(reordered in listOf(listOf(tune.copy(enabled=false),comp),listOf(comp,tune))){
+   Inserts.Chain().use{chain->
+    val silent=FloatArray(256);val trigger=FloatArray(256){20000f}
+    chain.process(listOf(tune,comp),silent,silent.copyOf(),256,detectorL=trigger,detectorR=trigger)
+    val voice=FloatArray(256){4000f}
+    chain.process(reordered,voice,voice.copyOf(),256,detectorL=trigger,detectorR=trigger)
+    assertTrue(chain.reductionDb("comp")>10f)
+   }
+  }
+ }
  @Test fun exportRemovesCommonDelayWithoutChangingDeclaredLength(){
   val dir=Files.createTempDirectory("pdc").toFile()
   try{
