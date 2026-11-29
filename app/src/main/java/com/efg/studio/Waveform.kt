@@ -12,7 +12,7 @@ object Waveform {
   // Each level stores extrema of pairs from the previous level. Exact range queries are O(log bins).
   private val levels:List<Pair<ShortArray,ShortArray>> by lazy{
    val out=mutableListOf(low to high);var l=low;var h=high
-   while(l.size>1){val n=(l.size+1)/2;val a=ShortArray(n);val b=ShortArray(n);for(i in 0 until n){val j=i*2;val k=min(j+1,l.lastIndex);a[i]=min(l[j],l[k]);b[i]=max(h[j],h[k])};out.add(a to b);l=a;h=b};out
+   while(l.size>1){val n=(l.size+1)/2;val a=ShortArray(n);val b=ShortArray(n);for(i in 0 until n){val j=i*2;val k=min(j+1,l.lastIndex);a[i]=minOf(l[j],l[k]);b[i]=maxOf(h[j],h[k])};out.add(a to b);l=a;h=b};out
   }
   fun bounds(from:Int,to:Int):Pair<Float,Float>{
    val a=from.coerceIn(0,frames-1)/BIN_FRAMES

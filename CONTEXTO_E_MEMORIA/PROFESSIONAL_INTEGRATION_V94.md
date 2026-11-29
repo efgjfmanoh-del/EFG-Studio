@@ -6,3 +6,6 @@ Base v93 52b1ce8eaa8e91442aec69b037af165ca66a86b1. Main v60 preservada.
 - Testes novos de ordem/precisão PCM24, recuperação parcial sem mutar fonte, equivalência de extrema e BPM fracionário. CI integral necessário. Sem dependências novas.
 - Escopo completo da pesquisa: manter RAW/Oboe/PCM24, diagnóstico, sincronização, grafo PDC para Tune, mixer/sidechain, afinação/formantes, presets, freeze, edição, revisão de projetos, render PCM16/24/Float32 e dither da v93. Pendentes: stems processados por grafo com buses/sidechain, leitura assíncrona de todas as pistas, cache global adaptativo, PDC dinâmico sem transientes, DSP/parametrização e smoothing auditados por efeito, afinação e tempo/tonalidade com benchmarks, master True Peak certificado, recuperação de metadados/autosave, melhoria visual e teste real 16 pistas/60 min. Não declarar conclusão integral. Somente referências públicas e código próprio, sem materiais proprietários.
 - Skill CI Recovery consultada na rodada anterior; sync Dev Center ainda pendente.
+
+## v95 / 0.5.80-dev — correção preventiva de compilação
+Revisão local isolada com kotlinc confirmou que kotlin.math.min/max não possuem overload Short. Substituídos por minOf/maxOf, preservando os extremos Short e o algoritmo. v94 não é aprovada por este teste; novo SHA exige regressão completa. Sem mudança de dados ou assinatura.
