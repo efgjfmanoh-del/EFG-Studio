@@ -10,19 +10,31 @@ Pitch estimatePitch(const float* input,int count) noexcept {
  mean/=count;
  for(int i=0;i<count;++i){x[i]=static_cast<float>(input[i]-mean);energy+=double(x[i])*x[i];}
  if(std::sqrt(energy/count)<.005)return {};
+ // Real neighbouring lags at both boundaries. Compare interpolated local maxima,
+ // not raw integer-lag scores: rounding penalizes short fundamental periods.
  std::array<double,116> scores{};
- int best=8;
- for(int lag=8;lag<=114;++lag){
+ for(int lag=7;lag<=115;++lag){
   double cross=0,e1=0,e2=0;
   for(int i=0;i<count-lag;++i){const double a=x[i],b=x[i+lag];cross+=a*b;e1+=a*a;e2+=b*b;}
   scores[lag]=e1*e2>1e-12?cross/std::sqrt(e1*e2):0;
-  if(scores[lag]>scores[best])best=lag;
  }
- const double peak=scores[best];if(peak<.7)return {};
- int lag=best;
- for(int i=9;i<=113;++i){if(scores[i]>=std::max(.7,peak*.92)&&scores[i]>=scores[i-1]&&scores[i]>=scores[i+1]){lag=i;break;}}
- const double left=scores[lag-1],center=scores[lag],right=scores[lag+1],den=left-2*center+right;
- const double offset=std::abs(den)>1e-8?std::clamp(.5*(left-right)/den,-.5,.5):0;
- return {pitchRate/(lag+offset),std::clamp(center,0.,1.)};
+ struct Peak{double period=0,score=0;};
+ std::array<Peak,107> peaks{};int n=0;double best=0;
+ for(int lag=8;lag<=114;++lag){
+  const double left=scores[lag-1],center=scores[lag],right=scores[lag+1];
+  if(center<left||center<right)continue;
+  const double den=left-2*center+right;
+  const double off=std::abs(den)>1e-8?std::clamp(.5*(left-right)/den,-.5,.5):0;
+  const double strength=std::clamp(center-.25*(left-right)*off,0.,1.);
+  peaks[n++]={lag+off,strength};best=std::max(best,strength);
+ }
+ if(best<.7)return {};
+ // High periodicity allows a stricter octave guard; noisy frames keep the
+ // previous tolerance so that long accidental multiples are not preferred.
+ const double ratio=best>.985?.975:best>.96?.95:.92;
+ const double threshold=std::max(.7,best*ratio);
+ for(int i=0;i<n;++i)if(peaks[i].score>=threshold)
+  return {pitchRate/peaks[i].period,peaks[i].score};
+ return {};
 }
 }
