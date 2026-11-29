@@ -47,7 +47,7 @@ object MultiEq {
       var peak=0.0
       for(ch in 0..1){val x=(if(ch==0)l[i]else r[i]).toDouble();val y=b0*x+st.d1[ch];st.d1[ch]=-a1*y+st.d2[ch];st.d2[ch]=-b0*x-a2*y;peak=max(peak,abs(y))}
       val target=peak.toFloat();val pole=if(target>st.env)attack else release;st.env=pole*st.env+(1-pole)*target
-      if(st.phase==0||st.dynamicFilter==null){st.gr=((20f*log10((st.env/32768f).coerceAtLeast(.000001f))-b.threshold.coerceIn(-60f,0f))*.75f).coerceIn(0f,b.range.coerceIn(0f,18f));st.dynamicFilter=coefficients(b.copy(gain=(b.gain-st.gr).coerceIn(-18f,18f)))}
+      if(st.phase==0||st.dynamicFilter==null){st.gr=((20f*log10((st.env/32768f).coerceAtLeast(.000001f))-b.threshold.coerceIn(-60f,0f))*.75f).coerceIn(0f,min(b.range.coerceIn(0f,18f),(b.gain+18f).coerceAtLeast(0f)));st.dynamicFilter=coefficients(b.copy(gain=(b.gain-st.gr).coerceIn(-18f,18f)))}
       st.phase=(st.phase+1)%64
       val f=st.dynamicFilter!!
       for(ch in 0..1){val buf=if(ch==0)l else r;val x=buf[i].toDouble();val y=f.b0*x+st.z1[ch];st.z1[ch]=f.b1*x-f.a1*y+st.z2[ch];st.z2[ch]=f.b2*x-f.a2*y;buf[i]=y.toFloat()}

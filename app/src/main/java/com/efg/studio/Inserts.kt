@@ -4,9 +4,9 @@ import kotlin.math.*
 
 /** Per-channel insert chain. Each instance owns its filter and envelope history. */
 object Inserts {
- enum class Kind(val label:String,val category:String){FILTER("EFG Filter","Equalizadores"),EQ("EFG EQ · 3 bandas","Equalizadores"),PARAMETRIC("EFG EQ · Paramétrico","Equalizadores"),MULTI_EQ("EFG EQ Professional","Equalizadores"),COMP("EFG Compressor","Compressores"),DRIVE("EFG Drive","Saturação"),DYNAMIC_EQ("EFG EQ Dynamic","Equalizadores"),MULTIBAND("EFG Multiband Compressor","Compressores"),REVERB("EFG Reverb","Ambiência"),DELAY("EFG Delay","Ambiência"),CHORUS("EFG Chorus","Modulação"),DEESSER("EFG De-Esser","Limpeza de áudio"),GATE("EFG Noise Gate","Limpeza de áudio"),SATURATOR("EFG Saturator","Saturação"),LIMITER("EFG Limiter","Limitação e estéreo"),WIDTH("EFG Stereo Width","Limitação e estéreo"),TUNE("EFG Tune · Auto-Tune","Afinação vocal")}
+ enum class Kind(val label:String,val category:String){FILTER("EFG Filter","Equalizadores"),EQ("EFG EQ · 3 bandas","Equalizadores"),PARAMETRIC("EFG EQ · Paramétrico","Equalizadores"),MULTI_EQ("EFG EQ Professional","Equalizadores"),COMP("EFG Compressor","Compressores"),OPTO("EFG Opto Compressor","Compressores"),DRIVE("EFG Drive","Saturação"),DYNAMIC_EQ("EFG EQ Dynamic","Equalizadores"),MULTIBAND("EFG Multiband Compressor","Compressores"),REVERB("EFG Reverb","Ambiência"),DELAY("EFG Delay","Ambiência"),CHORUS("EFG Chorus","Modulação"),DEESSER("EFG De-Esser","Limpeza de áudio"),GATE("EFG Noise Gate","Limpeza de áudio"),SATURATOR("EFG Saturator","Saturação"),LIMITER("EFG Limiter","Limitação e estéreo"),WIDTH("EFG Stereo Width","Limitação e estéreo"),TUNE("EFG Tune · Auto-Tune","Afinação vocal")}
  data class Slot(val id:String,val kind:Kind,val enabled:Boolean=true,val a:Float=0f,val b:Float=0f,val c:Float=0f,val attack:Float=5f,val release:Float=100f,val mix:Float=1f,val bands:List<MultiEq.Band> = emptyList(),val extra:Float=0f,val extra2:Float=0f,val model:String="",val blend:Float=1f)
- fun nativeMix(kind:Kind)=kind in setOf(Kind.TUNE,Kind.COMP,Kind.DYNAMIC_EQ,Kind.DEESSER,Kind.GATE,Kind.MULTIBAND,Kind.DELAY,Kind.REVERB,Kind.CHORUS,Kind.SATURATOR,Kind.WIDTH)
+ fun nativeMix(kind:Kind)=kind in setOf(Kind.TUNE,Kind.COMP,Kind.OPTO,Kind.DYNAMIC_EQ,Kind.DEESSER,Kind.GATE,Kind.MULTIBAND,Kind.DELAY,Kind.REVERB,Kind.CHORUS,Kind.SATURATOR,Kind.WIDTH)
  fun intensity(s:Slot)=if(nativeMix(s.kind))s.mix else s.blend
  fun intensity(s:Slot,value:Float)=if(nativeMix(s.kind))s.copy(mix=value.coerceIn(0f,1f))else s.copy(blend=value.coerceIn(0f,1f))
  fun legacy(hp:Boolean,drive:Float):List<Slot> = buildList{
@@ -19,6 +19,7 @@ object Inserts {
   Kind.MULTI_EQ->Slot(id,kind,bands=MultiEq.defaultBands())
   Kind.PARAMETRIC->Slot(id,kind,a=1000f,b=0f,c=1f)
   Kind.COMP->Slot(id,kind,a=-18f,b=3f,c=0f)
+  Kind.OPTO->Slot(id,kind,a=35f,b=0f,c=0f,attack=15f,release=150f,mix=1f)
   Kind.DRIVE->Slot(id,kind,a=.25f)
   Kind.DYNAMIC_EQ->Slot(id,kind,a=3000f,b=-24f,c=2f,extra=9f)
   Kind.DEESSER->Slot(id,kind,a=6500f,b=-24f,extra=9f,attack=2f,release=60f)
@@ -36,9 +37,10 @@ object Inserts {
   private class State(val kind:Kind,val model:String){
    val low=FloatArray(2);val high=FloatArray(2);val prior=FloatArray(2);val hp=FloatArray(2)
    var gain=1f;var detectorPower=0f;val detectorLow=FloatArray(2)
-   val detectorAlign=if(kind==Kind.COMP)AlignmentDelay() else null
+   val detectorAlign=if(kind==Kind.COMP||kind==Kind.OPTO)AlignmentDelay() else null
+   val opto=if(kind==Kind.OPTO)OptoCompressor.Processor() else null
    val multi=if(kind==Kind.MULTI_EQ)MultiEq.Processor() else null
-   val suite=if(kind in listOf(Kind.FILTER,Kind.EQ,Kind.PARAMETRIC,Kind.MULTI_EQ,Kind.COMP,Kind.DRIVE,Kind.TUNE))null else FxSuite.Processor(kind,model)
+   val suite=if(kind in listOf(Kind.FILTER,Kind.EQ,Kind.PARAMETRIC,Kind.MULTI_EQ,Kind.COMP,Kind.OPTO,Kind.DRIVE,Kind.TUNE))null else FxSuite.Processor(kind,model)
    val tune=if(kind==Kind.TUNE)TuneInsert.Processor() else null
    fun close(){tune?.close()}
    val z1=DoubleArray(2);val z2=DoubleArray(2)
@@ -47,7 +49,7 @@ object Inserts {
   private var activeSlots:List<Slot>?=null
   private var dryL=FloatArray(256);private var dryR=FloatArray(256)
   override fun close(){states.values.forEach{it.close()};states.clear();activeSlots=null}
-  fun reductionDb(id:String):Float{val split=id.indexOf("/");if(split>=0)return states[id.substring(0,split)]?.multi?.reduction(id.substring(split+1))?:0f;return states[id]?.let{it.multi?.maximumReduction()?:it.suite?.reduction?:if(it.kind==Kind.COMP)(-20f*log10(it.gain.coerceAtLeast(.000001f))).coerceAtLeast(0f)else 0f}?:0f}
+  fun reductionDb(id:String):Float{val split=id.indexOf("/");if(split>=0)return states[id.substring(0,split)]?.multi?.reduction(id.substring(split+1))?:0f;return states[id]?.let{it.multi?.maximumReduction()?:it.opto?.reduction?:it.suite?.reduction?:if(it.kind==Kind.COMP)(-20f*log10(it.gain.coerceAtLeast(.000001f))).coerceAtLeast(0f)else 0f}?:0f}
   private fun db(v:Float)=10f.pow(v/20f)
   private fun coefficient(hz:Float)=exp(-2f*PI.toFloat()*hz/48000f)
   class Tap(val id:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray){var found=false}
@@ -75,6 +77,7 @@ object Inserts {
      Kind.PARAMETRIC->{val b=FxAnalysis.bell(s.a,s.b,s.c)
       for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i].toDouble();val y=b.b0*x+state.z1[k];state.z1[k]=b.b1*x-b.a1*y+state.z2[k];state.z2[k]=b.b2*x-b.a2*y;buf[i]=y.toFloat()}
      }
+     Kind.OPTO->state.opto!!.process(s,left,right,n,detectorL,detectorR,state.detectorAlign!!,prefixLatency)
      Kind.COMP->{val threshold=db(s.a.coerceIn(-48f,0f))*32768f;val ratio=s.b.coerceIn(1f,20f);val makeup=db(s.c.coerceIn(-6f,12f));val attack=exp(-1f/(48f*s.attack.coerceIn(.1f,100f)));val release=exp(-1f/(48f*s.release.coerceIn(10f,1000f)));val wet=s.mix.coerceIn(0f,1f);val detectorPole=coefficient(80f);val rmsPole=exp(-1f/(48f*10f))
       // Bus detector is aligned at chain input by MixRack. Only its external
       // signal must follow latency accumulated inside this chain before COMP.

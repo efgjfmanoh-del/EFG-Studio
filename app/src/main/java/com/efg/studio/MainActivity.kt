@@ -913,7 +913,7 @@ class MainActivity:ComponentActivity(){
    if((page=="FX"||floatingSlot!=null)&&(playing||recording||monitorOnly)&&session!=null){
     session.analysisSlot=meterSlot;session.analysisLane=fx
     var previous:LiveSession.AnalysisFrame?=null
-    try{while(true){val frame=session.analysisFrame;if(frame!=null&&frame.lane==fx&&frame.slot==meterSlot&&frame!==previous){previous=frame;reductions=frame.reduction;val measured=withContext(Dispatchers.Default){Pair(SignalMeter.spectrum(frame.preL,frame.preR) to SignalMeter.spectrum(frame.postL,frame.postR),SignalMeter.measure(frame.preL,frame.preR) to SignalMeter.measure(frame.postL,frame.postR))};inputSpectrum=measured.first.first;spectrum=measured.first.second;preLevel=measured.second.first;postLevel=measured.second.second};delay(80)}}
+    try{while(true){val frame=session.analysisFrame;if(frame!=null&&frame.lane==fx&&frame.slot==meterSlot&&frame!==previous){previous=frame;reductions=frame.reduction;val isOpto=MixRack.index(fx)?.let{rack.channel(it).inserts}?.firstOrNull{it.id==meterSlot}?.kind==Inserts.Kind.OPTO||lanes.firstOrNull{it.id==fx}?.let{slots(it).firstOrNull{item->item.id==meterSlot}?.kind}==Inserts.Kind.OPTO;val measured=withContext(Dispatchers.Default){Pair((if(isOpto)null else SignalMeter.spectrum(frame.preL,frame.preR)) to (if(isOpto)null else SignalMeter.spectrum(frame.postL,frame.postR)),SignalMeter.measure(frame.preL,frame.preR) to SignalMeter.measure(frame.postL,frame.postR))};inputSpectrum=measured.first.first;spectrum=measured.first.second;preLevel=measured.second.first;postLevel=measured.second.second};delay(80)}}
     finally{session.analysisLane="";session.analysisSlot=""}
    }
   }
@@ -944,12 +944,13 @@ class MainActivity:ComponentActivity(){
           if(!Inserts.nativeMix(s.kind)&&(!floating||s.kind!=Inserts.Kind.MULTI_EQ))FxKnob("Intensidade",s.blend*100f,0f..100f,"%",canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(blend=v/100f)}}
           if(!floating)Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={presetTarget=lane.id to s;presetName=""},enabled=canMix){Text("Presets")};TextButton(onClick={meterSlot=s.id}){Text(if(analyzing)"✓ Analisando este FX" else "Analisar este FX")};HelpDot(s.kind.label,"Efeito individual da pista. Use bypass para comparar e Analisar para medir o sinal antes e depois deste plugin.")}
           if(s.kind in listOf(Inserts.Kind.FILTER,Inserts.Kind.EQ,Inserts.Kind.PARAMETRIC,Inserts.Kind.COMP,Inserts.Kind.DRIVE))FxGraph(s,post,canMix&&s.enabled){f,g->editSlot(lane.id,s.id){it.copy(a=f,b=g)}}
-          if(s.kind!=Inserts.Kind.MULTI_EQ)SpectrumPanel(pre,post,"Pré/pós deste plugin · selecione Analisar")
+          if(s.kind!=Inserts.Kind.MULTI_EQ&&s.kind!=Inserts.Kind.OPTO)SpectrumPanel(pre,post,"Pré/pós deste plugin · selecione Analisar")
           when(s.kind){
            Inserts.Kind.MULTI_EQ->MultiEqPanel(s,pre,post,canMix&&s.enabled,bandReduction=reductions,output=if(analyzing)postLevel else null){v->editSlot(lane.id,s.id){it.copy(bands=v.take(MultiEq.MAX_BANDS))}}
            Inserts.Kind.FILTER->FxSlider("Corte",s.a,20f..500f,"Hz",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
            Inserts.Kind.EQ->{FxSlider("Graves",s.a,-12f..12f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}};FxSlider("Médios",s.b,-12f..12f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(b=v)}};FxSlider("Agudos",s.c,-12f..12f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(c=v)}}}
            Inserts.Kind.PARAMETRIC->{FxSlider("Frequência",s.a,20f..20000f,"Hz",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}};FxSlider("Ganho",s.b,-18f..18f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(b=v)}};FxSlider("Q",s.c,.1f..12f,"",s.enabled){v->editSlot(lane.id,s.id){it.copy(c=v)}}}
+           Inserts.Kind.OPTO->OptoPanel(s,if(analyzing)reductions[s.id]else null,canMix&&s.enabled){f->editSlot(lane.id,s.id,f)}
            Inserts.Kind.COMP->{
             GainReductionMeter(if(analyzing)reductions[s.id]else null)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
