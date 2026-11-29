@@ -887,6 +887,7 @@ class MainActivity:ComponentActivity(){
   var rackMeters by remember{mutableStateOf<List<MixRack.Meter>>(emptyList())}
   LaunchedEffect(page,rackDock,playing,recording,monitorOnly){rackMeters=emptyList();if(page=="Mix"||(page=="Estúdio"&&rackDock))while(playing||recording||monitorOnly){rackMeters=live?.rackMeters.orEmpty();delay(80)}}
   var fxFrom by remember{mutableStateOf("Estúdio")}
+  var tuneFrom by remember{mutableStateOf("Estúdio")}
   var addFx by remember{mutableStateOf(false)}
   var meterSlot by remember(fx){mutableStateOf("")}
   var fxCategory by remember{mutableStateOf("")}
@@ -919,7 +920,8 @@ class MainActivity:ComponentActivity(){
   val theme=MaterialTheme.colorScheme
   SideEffect{if(::updates.isInitialized)updates.setPalette(theme.background.toArgb(),theme.surface.toArgb(),theme.primary.toArgb(),theme.onSurface.toArgb())}
   fun leaveStudio(){if(idle){saveProgress();page="Projetos";mixOpen=false;rackDock=false;clipSelected=""}else status="Erro: finalize a gravação ou reprodução antes de sair."}
-  BackHandler(enabled=page!="Projetos"){if(page=="FX")page=fxFrom else leaveStudio()}
+  fun openTune(){if(page!="Análise Vocal"){tuneFrom=if(page=="Projetos")"Estúdio" else page;page="Análise Vocal"}}
+  BackHandler(enabled=page!="Projetos"){when(page){"FX"->page=fxFrom;"Análise Vocal"->page=tuneFrom;else->leaveStudio()}}
   @Composable fun SelectedBusWave(){
    val linked=lanes.filter{it.frames>0&&rack.assigned(it.id)==rackSelected}.map{l->ChannelClipView(l.name,l.start,l.trimIn,l.trimOut,length(l),waveforms[l.file],Color(laneColor(l)))}
    ChannelTimelinePreview(rack.channel(rackSelected).name,linked,cursor,!busy&&!recording,{seekTo(it)})
@@ -942,7 +944,7 @@ class MainActivity:ComponentActivity(){
       Box{TextButton(onClick={menu=true}){Text("☰",fontSize=20.sp)};DropdownMenu(menu,{menu=false}){menuGroups.forEachIndexed{i,(group,entries)->
        if(i>0)HorizontalDivider()
        Text(group,modifier=Modifier.padding(horizontal=14.dp,vertical=6.dp),fontSize=11.sp,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
-       entries.forEach{p->DropdownMenuItem(text={Text(if(p=="Projetos")"Biblioteca de projetos" else if(p=="Master")"Masterização" else p)},onClick={menu=false;if(p=="Importar EFG Connect"){if(idle)connectPicker.launch(arrayOf(EfgConnect.MIME,"application/zip","application/octet-stream"))}else if(p=="Atualizações"){if(idle)updates.show()else status="Finalize a sessão de áudio antes de atualizar."}else if(p=="Projetos")leaveStudio() else if(page!="Projetos"||idle)page=p})}
+       entries.forEach{p->DropdownMenuItem(text={Text(if(p=="Projetos")"Biblioteca de projetos" else if(p=="Master")"Masterização" else if(p=="Análise Vocal")"EFG Tune · Afinação vocal" else p)},onClick={menu=false;if(p=="Importar EFG Connect"){if(idle)connectPicker.launch(arrayOf(EfgConnect.MIME,"application/zip","application/octet-stream"))}else if(p=="Atualizações"){if(idle)updates.show()else status="Finalize a sessão de áudio antes de atualizar."}else if(p=="Projetos")leaveStudio() else if(p=="Análise Vocal"){if(page!="Projetos"||idle)openTune()} else if(page!="Projetos"||idle)page=p})}
       }}}
       if(page!="Projetos")StudioIconButton("back","Salvar e voltar à biblioteca",idle){leaveStudio()}
       Brand();if(wide&&page!="Projetos"){Spacer(Modifier.width(6.dp));PageTabs(Modifier.weight(1f));Spacer(Modifier.width(6.dp))}else Spacer(Modifier.weight(1f))
@@ -1105,7 +1107,10 @@ class MainActivity:ComponentActivity(){
          }}}
          StudioSectionLabel("Biblioteca de plugins","${Inserts.Kind.values().size} efeitos")
          OutlinedButton(onClick={addFx=!addFx},enabled=canMix&&slots(lane).size<limit,modifier=Modifier.fillMaxWidth()){Text(if(addFx)"− Fechar biblioteca" else "+ Adicionar efeito")}
-         if(addFx)ThemedPluginLibrary(fxCategory,{fxCategory=it},canMix&&slots(lane).size<limit,onAddModel={slot->editSlots(lane.id){it+slot.copy(id=UUID.randomUUID().toString())};addFx=false}){k->editSlots(lane.id){it+Inserts.newSlot(UUID.randomUUID().toString(),k)};addFx=false}
+         OutlinedButton(onClick={if(busIndex==null&&!lane.isBeat){selected=lane.id;clipSelected="";save()};openTune()},enabled=!busy,modifier=Modifier.fillMaxWidth()){
+           Column(Modifier.weight(1f).padding(vertical=4.dp)){Text("EFG Tune · Auto-Tune",fontWeight=FontWeight.Bold);Text(if(busIndex!=null)"Afinação vocal da pista selecionada · não é insert do canal" else "Afinação de clipes e retorno ao vivo",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Text("›",fontSize=20.sp)
+          }
+          if(addFx)ThemedPluginLibrary(fxCategory,{fxCategory=it},canMix&&slots(lane).size<limit,onAddModel={slot->editSlots(lane.id){it+slot.copy(id=UUID.randomUUID().toString())};addFx=false}){k->editSlots(lane.id){it+Inserts.newSlot(UUID.randomUUID().toString(),k)};addFx=false}
          if(busIndex==null)Disclosure("Sidechain · roteamento individual",false){
           TextButton(onClick={change(lane.id){it.copy(sidechain="")}},enabled=canMix){Text(if(lane.sidechain.isEmpty())"✓ Desligado" else "Desligar")}
           lanes.filter{it.id!=lane.id}.forEach{source->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(lane.sidechain==source.id,{change(lane.id){it.copy(sidechain=source.id)}},enabled=canMix);Text(source.name)}}
@@ -1118,6 +1123,7 @@ class MainActivity:ComponentActivity(){
       "Arranjo"->{ArrangementPanel(markers,cursor,idle,{name->markers=SongArrangement.add(markers,UUID.randomUUID().toString(),name,cursor);saveMarkers()},{id,name->markers=SongArrangement.rename(markers,id,name);saveMarkers()},{ms->seekTo(ms);page="Estúdio"},{id->markers=markers.filterNot{it.id==id};saveMarkers()},Modifier.weight(1f))}
       "Bateria"->{DrumPatternPanel(bpm,idle&&lanes.size<32,projectId,DrumSettings.decode(prefs.getString(projectKey("drumPattern"),null)),{settings->prefs.edit().putString(projectKey("drumPattern"),settings.encode()).apply()},{settings->createDrums(settings);page="Estúdio"},Modifier.weight(1f))}
       "Análise Vocal"->{Column(Modifier.weight(1f)){
+        Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={page=tuneFrom}){Text("← Voltar")};Text("Afinação vocal",fontWeight=FontWeight.Bold)}
        var refId by remember(projectId,selected){mutableStateOf("")}
        val targetLane=lanes.firstOrNull{it.id==selected&&it.frames>0&&it.frozen==null}
        val reference=lanes.firstOrNull{it.id==refId&&it.frames>0&&it.id!=selected}
@@ -1294,7 +1300,7 @@ class MainActivity:ComponentActivity(){
        Disclosure("Controles e feedback",false){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Cliques táteis dos knobs");Text("Vibração breve nos pontos da escala, se o Android permitir.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(knobHaptics,{knobHaptics=it;prefs.edit().putBoolean("knobHaptics",it).apply()})};Text("Arraste verticalmente para ajuste contínuo. Frequências amplas usam escala logarítmica.",fontSize=11.sp)}
        Disclosure("Animações",false){listOf("Suave","Reduzida","Desligada").forEach{m->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(motion==m,{motion=m;save()});Text(m)}}}
        Disclosure("Atualizações",true){Text(updateLabel);OutlinedButton(onClick={updates.show()},enabled=idle){Text("Central de atualizações")};Text("Conexão usada somente para baixar versões. O estúdio funciona offline.")}
-       Disclosure("Sobre",false){Text("EFG Studio 0.5.43 · Projetos locais");Text("EFG Tune inicial: correção offline não destrutiva; retorno afinado ao vivo ainda pendente.")}
+       Disclosure("Sobre",false){val version=remember{packageManager.getPackageInfo(packageName,0).versionName.orEmpty()};Text("EFG Studio $version · Projetos locais");Text("EFG Tune: correção offline não destrutiva e retorno afinado experimental. Acesse pelo menu ou biblioteca de efeitos.")}
       }
      }
      if(page!="Projetos"){
