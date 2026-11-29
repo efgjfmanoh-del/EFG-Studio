@@ -1333,24 +1333,27 @@ class MainActivity:ComponentActivity(){
         TextButton(onClick={closeFloating()},contentPadding=PaddingValues(2.dp)){Text("×",fontSize=23.sp)}
        }
        HorizontalDivider()
-       Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
-        PluginControls(lane,s,true,true)
+       PluginViewport(Modifier.weight(1f).fillMaxWidth()){
+        PluginFaceTheme(s){PluginControls(lane,s,true,true)}
+       }
+       Column(Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Mix slot "+(s.blend*100).roundToInt()+"%",fontSize=10.sp);Slider(s.blend.coerceIn(0f,1f),{v->editSlot(owner,sid){Inserts.intensity(it,v)}},enabled=canMix&&s.enabled,modifier=Modifier.weight(1f).height(30.dp))}
         var remove by remember{mutableStateOf(false)}
-        TextButton(onClick={remove=true},enabled=canMix){Text("Remover plugin",color=theme.error,fontSize=11.sp)}
+        Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.CenterEnd){Text("Remover plugin",Modifier.clickable(enabled=canMix){remove=true}.padding(5.dp),color=theme.error,fontSize=10.sp)}
         if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Remover "+FxPresets.label(s)+"?")},confirmButton={TextButton(onClick={editSlots(owner){all->all.filterNot{it.id==sid}};closeFloating()}){Text("Remover")}},dismissButton={TextButton(onClick={remove=false}){Text("Cancelar")}})
        }
        HorizontalDivider()
        val end=(lanes.maxOfOrNull{it.start+length(it)}?:0).div(48).coerceIn(1,599999)
        var seeking by remember{mutableStateOf<Float?>(null)}
-       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(TimelineMath.clock((seeking?.toInt()?:cursor)),fontSize=11.sp,color=theme.primary);Text(TimelineMath.clock(end),fontSize=11.sp)}
-       Slider((seeking?:cursor.toFloat()).coerceIn(0f,end.toFloat()),{seeking=it},enabled=!busy&&!recording,valueRange=0f..end.toFloat(),onValueChangeFinished={seeking?.let{seekTo(it.toInt())};seeking=null},modifier=Modifier.fillMaxWidth().height(30.dp))
+       var positionLocked by remember(owner,sid){mutableStateOf(false)}
+       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(TimelineMath.clock((seeking?.toInt()?:cursor)),fontSize=11.sp,color=theme.primary);Text(if(positionLocked)"Tempo protegido · desbloquear" else "Travar tempo",Modifier.clickable{positionLocked=!positionLocked;seeking=null}.padding(4.dp),fontSize=10.sp,color=theme.primary);Text(TimelineMath.clock(end),fontSize=11.sp)}
+       Slider((seeking?:cursor.toFloat()).coerceIn(0f,end.toFloat()),{seeking=it},enabled=!positionLocked&&!busy&&!recording,valueRange=0f..end.toFloat(),onValueChangeFinished={seeking?.let{seekTo(it.toInt())};seeking=null},modifier=Modifier.fillMaxWidth().height(30.dp))
        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
-        TextButton(onClick={seekTo(0)},enabled=!busy&&!recording,contentPadding=PaddingValues(2.dp)){Text("|◀")}
-        TextButton(onClick={seekTo((cursor-5000).coerceAtLeast(0))},enabled=!busy&&!recording,contentPadding=PaddingValues(2.dp)){Text("−5s")}
+        TextButton(onClick={seekTo(0)},enabled=!positionLocked&&!busy&&!recording,contentPadding=PaddingValues(2.dp)){Text("|◀")}
+        TextButton(onClick={seekTo((cursor-5000).coerceAtLeast(0))},enabled=!positionLocked&&!busy&&!recording,contentPadding=PaddingValues(2.dp)){Text("−5s")}
         TextButton(onClick={if(playing)pauseTransport()else preview()},enabled=!busy&&!recording&&(playing||audio().isNotEmpty()),contentPadding=PaddingValues(2.dp)){Text(if(playing)"Ⅱ" else "▶",fontSize=22.sp,color=theme.primary)}
         TextButton(onClick={stopTransport()},enabled=!busy&&(playing||recording||monitorOnly),contentPadding=PaddingValues(2.dp)){Text("■")}
-        TextButton(onClick={seekTo((cursor+5000).coerceAtMost(end))},enabled=!busy&&!recording,contentPadding=PaddingValues(2.dp)){Text("+5s")}
+        TextButton(onClick={seekTo((cursor+5000).coerceAtMost(end))},enabled=!positionLocked&&!busy&&!recording,contentPadding=PaddingValues(2.dp)){Text("+5s")}
        }
       }
      }

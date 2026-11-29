@@ -22,14 +22,15 @@ import android.view.HapticFeedbackConstants
 
 @Composable fun FxKnob(label:String,value:Float,range:ClosedFloatingPointRange<Float>,unit:String,enabled:Boolean,onChange:(Float)->Unit){
  val c=MaterialTheme.colorScheme
+ val compact=LocalCompactPlugin.current
  val logarithmic=unit=="Hz"&&range.start>0f&&range.endInclusive/range.start>20f
  val fraction=AnalogKnobMath.fraction(value,range.start,range.endInclusive,logarithmic)
  val view=LocalView.current;val haptics by rememberUpdatedState(LocalKnobHaptics.current)
  val current by rememberUpdatedState(value);val callback by rememberUpdatedState(onChange)
  var editOpen by remember{mutableStateOf(false)};var typed by remember{mutableStateOf("")}
  val display=if(unit=="Hz"&&value>=1000f)String.format(java.util.Locale.ROOT,"%.2f k",value/1000f) else String.format(java.util.Locale.ROOT,"%.1f",value)
- Column(Modifier.widthIn(min=76.dp),horizontalAlignment=Alignment.CenterHorizontally){
-  Canvas(Modifier.size(54.dp).semantics {
+ Column(Modifier.widthIn(min=if(compact)60.dp else 76.dp),horizontalAlignment=Alignment.CenterHorizontally){
+  Canvas(Modifier.size(if(compact)38.dp else 54.dp).semantics {
    contentDescription=label;stateDescription="$display $unit"
    progressBarRangeInfo=ProgressBarRangeInfo(value,range)
    if(enabled)setProgress { callback(it.coerceIn(range.start,range.endInclusive));true }
@@ -40,7 +41,7 @@ import android.view.HapticFeedbackConstants
   }){
    drawAnalogKnob(fraction,c.primary,enabled)
   }
-  Row(verticalAlignment=Alignment.CenterVertically){Text(label,fontSize=11.sp);HelpDot(label)};Text("$display $unit",fontSize=11.sp,color=c.primary,modifier=Modifier.clickable(enabled=enabled){typed=value.toString();editOpen=true}.padding(4.dp))
+  Row(verticalAlignment=Alignment.CenterVertically){Text(label,fontSize=if(compact)10.sp else 11.sp,maxLines=1);if(!compact)HelpDot(label)};Text("$display $unit",fontSize=if(compact)10.sp else 11.sp,color=c.primary,modifier=Modifier.clickable(enabled=enabled){typed=value.toString();editOpen=true}.padding(if(compact)1.dp else 4.dp))
  }
  if(editOpen){val number=typed.replace(',','.').toFloatOrNull()?.takeIf{it.isFinite()&&it in range};AlertDialog(onDismissRequest={editOpen=false},title={Text(label+" · "+unit)},text={OutlinedTextField(typed,{typed=it.take(20)},singleLine=true,supportingText={Text(range.start.toString()+" – "+range.endInclusive+" "+unit)},isError=number==null)},confirmButton={TextButton(onClick={number?.let(callback);editOpen=false},enabled=number!=null){Text("Aplicar")}},dismissButton={TextButton(onClick={editOpen=false}){Text("Cancelar")}})}
 }

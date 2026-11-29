@@ -46,10 +46,18 @@ private fun pluginGlyph(category:String)=when(category){"Equalizadores"->"eq";"C
    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable{onExpand(if(open)"" else category)}.padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
     StudioGlyph(pluginGlyph(category),c.primary)
     Spacer(Modifier.width(10.dp))
-    Column(Modifier.weight(1f)){Text(category,fontWeight=FontWeight.SemiBold,fontSize=14.sp);Text(kinds.size.toString()+" efeitos",fontSize=11.sp,color=c.onSurfaceVariant)}
+    Column(Modifier.weight(1f)){Text(category,fontWeight=FontWeight.SemiBold,fontSize=14.sp);Text((kinds.size+PluginVariants.choices(category).size).toString()+" efeitos",fontSize=11.sp,color=c.onSurfaceVariant)}
     Text(if(open)"▾" else "›",fontSize=20.sp,color=c.primary)
    }
-   if(open)PluginVariants.choices(category).forEach{(kind,model)->TextButton(onClick={onAdd(kind,model)},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text(PluginVariants.names[model]?:model)}}
+   if(open)PluginVariants.choices(category).forEach{(kind,model)->
+    HorizontalDivider(color=c.outline.copy(alpha=.6f))
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(enabled=enabled){onAdd(kind,model)}.padding(horizontal=4.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
+     Box(Modifier.size(34.dp).background(c.background,RoundedCornerShape(7.dp)),contentAlignment=Alignment.Center){StudioGlyph(pluginGlyph(category),c.primary)}
+     Spacer(Modifier.width(8.dp))
+     Column(Modifier.weight(1f)){Text(PluginVariants.names[model]?:model,fontSize=12.sp,color=c.onSurface);Text(if(model==PluginVariants.PASSIVE||model==PluginVariants.GRAPHIC)"EQ analógico" else category,fontSize=10.sp,color=c.onSurfaceVariant)}
+     Text("+",fontSize=22.sp,color=c.primary)
+    }
+   }
    if(open)kinds.forEach{k->
     HorizontalDivider(color=c.outline.copy(alpha=.6f))
     Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(enabled=enabled){onAdd(k,"")}.padding(horizontal=4.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){

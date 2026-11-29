@@ -40,7 +40,7 @@ import java.util.UUID
  fun alter(id:String,f:(MultiEq.Band)->MultiEq.Band){change(slot.bands.map{if(it.id==id)f(it)else it})}
  BoxWithConstraints(Modifier.fillMaxWidth()){
  val compact=maxWidth<500.dp
- val graphHeight=if(compact)300.dp else 220.dp
+ val graphHeight=if(compact)248.dp else 196.dp
  Column(Modifier.fillMaxWidth().background(c.surfaceContainerLowest,RoundedCornerShape(8.dp)).padding(3.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
   val regions=listOf("SUB" to 20,"BASS" to 60,"LOW MID" to 250,"MID" to 500,"HIGH MID" to 2000,"PRES" to 4000,"TREBLE" to 6000)
   Row(Modifier.fillMaxWidth().padding(end=49.dp).background(c.background,RoundedCornerShape(4.dp))){
@@ -86,14 +86,14 @@ import java.util.UUID
   if(inspectorOpen&&active!=null){
    val i=slot.bands.indexOf(active)
    val ink=colors[i%colors.size]
-   Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(if(compact)1f else .64f).padding(horizontal=3.dp,vertical=4.dp).background(c.surface.copy(alpha=.98f),RoundedCornerShape(8.dp)).border(1.dp,ink,RoundedCornerShape(8.dp)).padding(4.dp)){
+   Column(Modifier.align(Alignment.BottomCenter).widthIn(max=252.dp).fillMaxWidth(if(compact).90f else .58f).padding(horizontal=2.dp,vertical=3.dp).background(c.surface.copy(alpha=.89f),RoundedCornerShape(18.dp)).border(1.dp,ink.copy(alpha=.8f),RoundedCornerShape(18.dp)).padding(horizontal=5.dp,vertical=2.dp)){
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
      Text("● "+(i+1),color=ink,fontSize=11.sp)
-     TextButton(onClick={selected=slot.bands[(i+slot.bands.size-1)%slot.bands.size].id},contentPadding=PaddingValues(0.dp),modifier=Modifier.width(30.dp)){Text("‹")}
-     TextButton(onClick={selected=slot.bands[(i+1)%slot.bands.size].id},contentPadding=PaddingValues(0.dp),modifier=Modifier.width(30.dp)){Text("›")}
-     TextButton(onClick={typeMenu=true},enabled=enabled,contentPadding=PaddingValues(2.dp),modifier=Modifier.weight(1f)){Text(active.type.label+" ▾",fontSize=10.sp,maxLines=1)}
+     EqInspectorButton(onClick={selected=slot.bands[(i+slot.bands.size-1)%slot.bands.size].id},modifier=Modifier.width(24.dp)){Text("‹")}
+     EqInspectorButton(onClick={selected=slot.bands[(i+1)%slot.bands.size].id},modifier=Modifier.width(24.dp)){Text("›")}
+     EqInspectorButton(onClick={typeMenu=true},enabled=enabled,modifier=Modifier.weight(1f)){Text(active.type.label+" ▾",fontSize=10.sp,maxLines=1)}
      DropdownMenu(typeMenu,{typeMenu=false}){MultiEq.Type.values().forEach{t->DropdownMenuItem(text={Text(t.label)},onClick={alter(active.id){it.copy(type=t)};typeMenu=false})}}
-     TextButton(onClick={inspectorOpen=false},contentPadding=PaddingValues(0.dp),modifier=Modifier.width(32.dp)){Text("×")}
+     EqInspectorButton(onClick={inspectorOpen=false},modifier=Modifier.width(24.dp)){Text("×")}
     }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
      FxKnob("Freq",active.hz,20f..20000f,"Hz",enabled){v->alter(active.id){it.copy(hz=v)}}
@@ -101,15 +101,15 @@ import java.util.UUID
      FxKnob("Q",active.q,.1f..12f,"",enabled&&active.type !in listOf(MultiEq.Type.LOW_SHELF,MultiEq.Type.HIGH_SHELF)){v->alter(active.id){it.copy(q=v)}}
     }
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-     TextButton(onClick={alter(active.id){it.copy(enabled=!it.enabled)}},enabled=enabled,contentPadding=PaddingValues(2.dp)){Text(if(active.enabled)"Banda ON" else "Banda OFF",fontSize=10.sp)}
-     TextButton(onClick={alter(active.id){it.copy(dynamic=!it.dynamic)}},enabled=enabled&&active.type==MultiEq.Type.BELL,contentPadding=PaddingValues(2.dp)){Text(if(active.dynamic&&active.type==MultiEq.Type.BELL)"Dynamic ON" else "Dynamic OFF",fontSize=10.sp)}
+     EqInspectorButton(onClick={alter(active.id){it.copy(enabled=!it.enabled)}},enabled=enabled){Text(if(active.enabled)"Banda ON" else "Banda OFF",fontSize=10.sp)}
+     EqInspectorButton(onClick={alter(active.id){it.copy(dynamic=!it.dynamic)}},enabled=enabled&&active.type==MultiEq.Type.BELL){Text(if(active.dynamic&&active.type==MultiEq.Type.BELL)"Dynamic ON" else "Dynamic OFF",fontSize=10.sp)}
      Spacer(Modifier.weight(1f))
-     TextButton(onClick={val n=slot.bands.filterNot{it.id==active.id};selected=n.firstOrNull()?.id.orEmpty();inspectorOpen=false;change(n)},enabled=enabled,contentPadding=PaddingValues(2.dp)){Text("Excluir",fontSize=10.sp,color=c.error)}
+     EqInspectorButton(onClick={val n=slot.bands.filterNot{it.id==active.id};selected=n.firstOrNull()?.id.orEmpty();inspectorOpen=false;change(n)},enabled=enabled){Text("Excluir",fontSize=10.sp,color=c.error)}
     }
     if(active.dynamic&&active.type==MultiEq.Type.BELL){
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-      TextButton(onClick={dynamicField="Threshold";dynamicText=active.threshold.toString()},enabled=enabled,contentPadding=PaddingValues(2.dp)){Text("Th "+String.format(java.util.Locale.ROOT,"%.1f",active.threshold),fontSize=10.sp)}
-      TextButton(onClick={dynamicField="Range";dynamicText=active.range.toString()},enabled=enabled,contentPadding=PaddingValues(2.dp)){Text("Range "+String.format(java.util.Locale.ROOT,"%.1f",active.range),fontSize=10.sp)}
+      EqInspectorButton(onClick={dynamicField="Threshold";dynamicText=active.threshold.toString()},enabled=enabled){Text("Th "+String.format(java.util.Locale.ROOT,"%.1f",active.threshold),fontSize=10.sp)}
+      EqInspectorButton(onClick={dynamicField="Range";dynamicText=active.range.toString()},enabled=enabled){Text("Range "+String.format(java.util.Locale.ROOT,"%.1f",active.range),fontSize=10.sp)}
       Text(bandReduction[slot.id+"/"+active.id]?.let{String.format(java.util.Locale.ROOT,"GR −%.1f dB",it)}?:"GR —",fontSize=10.sp,color=ink)
      }
     }
@@ -163,4 +163,8 @@ import java.util.UUID
   }
   Text("Peak / RMS · vermelho: ≥ 0 dBFS (risco de clip na conversão)",fontSize=10.sp)
  }
+}
+
+@Composable private fun EqInspectorButton(onClick:()->Unit,enabled:Boolean=true,modifier:Modifier=Modifier,content:@Composable ()->Unit){
+ Box(modifier.height(30.dp).clickable(enabled=enabled,onClick=onClick).padding(horizontal=3.dp),contentAlignment=Alignment.Center){content()}
 }
