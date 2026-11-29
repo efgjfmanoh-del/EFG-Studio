@@ -34,6 +34,10 @@ object LiveDsp {
   private val slotLists=Array<List<Inserts.Slot>>(ids.size){emptyList()}
   private val missingControl=Control(muted=true)
   private var priorSnapshot:Snapshot?=null
+  private var priorMicIndex=Int.MIN_VALUE
+  private val trackAlign=Array(ids.size){AlignmentDelay()}
+  private var rackPlan:MixLatency.Plan?=null
+  var nominalLatencyFrames=0;private set
   private var hasSolo=false
   private val masterDynamics=MasterDynamics.Processor()
   private var masterGain=1f
@@ -57,9 +61,8 @@ object LiveDsp {
    for(j in 0 until n)dest[offset+j]=(left[i][j]+right[i][j])*.5f
    return true
   }
-  fun render(inputL:Array<FloatArray>,inputR:Array<FloatArray>,frames:Int,snapshot:Snapshot,micIndex:Int,monitor:Boolean,out:ShortArray):Float{
-   require(frames in 1..block && out.size>=frames*2)
-   if(priorSnapshot!==snapshot){
+  fun prepare(snapshot:Snapshot,micIndex:Int=-1){
+   if(priorSnapshot!==snapshot||priorMicIndex!=micIndex){
     for(i in ids.indices){
      val control=snapshot.channels[ids[i]]?:missingControl
      controls[i]=control
@@ -74,8 +77,24 @@ object LiveDsp {
     masterGain=10f.pow(snapshot.master.gainDb.coerceIn(-12f,12f)/20f)
     ceiling=32767f*10f.pow(snapshot.master.ceilingDb.coerceIn(-6f,-.1f)/20f)
     masterDynamics.configure(snapshot.master)
+    // Do not delay backing tracks while a microphone is being captured.
+    val compensate=micIndex<0
+    val maxTrack=if(compensate)ids.indices.filter{leaders[it]==it}.maxOfOrNull{MixLatency.frames(slotLists[it])}?:0 else 0
+    val direct=BooleanArray(MixRack.COUNT)
+    for(i in ids.indices){
+     val isLeader=leaders[i]==i
+     trackAlign[i].configure(if(compensate&&isLeader)maxTrack-MixLatency.frames(slotLists[i]) else 0)
+     if(isLeader)direct[destinations[i]]=true
+    }
+    rackPlan=if(compensate)MixLatency.plan(snapshot.rack,direct)else null
+    nominalLatencyFrames=maxTrack+(rackPlan?.master?:0)
+    priorMicIndex=micIndex
     priorSnapshot=snapshot
    }
+  }
+  fun render(inputL:Array<FloatArray>,inputR:Array<FloatArray>,frames:Int,snapshot:Snapshot,micIndex:Int,monitor:Boolean,out:ShortArray):Float{
+   require(frames in 1..block && out.size>=frames*2)
+   prepare(snapshot,micIndex)
    tapId=ids.getOrNull(leaderFor(requestedTap)).orEmpty()
    if(tapSlot!=requestedSlot){tapSlot=requestedSlot;slotTap=if(tapSlot.isEmpty())null else Inserts.Chain.Tap(tapSlot,tapInL,tapInR,tapOutL,tapOutR)}
    for(i in ids.indices)if(leaders[i]==i){inputL[i].copyInto(left[i],0,0,frames);inputR[i].copyInto(right[i],0,0,frames)}
@@ -94,10 +113,11 @@ object LiveDsp {
     for(j in 0 until frames){val t=(j+1f)/frames
      left[i][j]*=fromL+(gl-fromL)*t;right[i][j]*=fromR+(gr-fromR)*t
     }
+    trackAlign[i].process(left[i],right[i],frames)
     previousL[i]=gl;previousR[i]=gr
    }
    initialized=true
-   rackEngine.begin(snapshot.rack,frames,requestedTap,requestedSlot)
+   rackEngine.begin(snapshot.rack,frames,requestedTap,requestedSlot,rackPlan)
    for(j in 0 until frames){
     for(i in ids.indices){
      if(leaders[i]!=i)continue

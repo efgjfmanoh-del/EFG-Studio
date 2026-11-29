@@ -51,8 +51,12 @@ object MixRack {
   private var prior:State?=null;private var order=IntArray(COUNT);private val allowed=BooleanArray(COUNT);private val direct=BooleanArray(COUNT);private var soloActive=false
   private var tapIndex:Int?=null;private var tapSlot="";private var tap:Inserts.Chain.Tap?=null;private var captured=false
   private val detectorL=FloatArray(block);private val detectorR=FloatArray(block)
+  private var priorPlan:MixLatency.Plan?=null
+  private val directAlign=Array(COUNT){AlignmentDelay()};private val sideAlign=Array(COUNT){AlignmentDelay()}
+  private val sendAlign=Array(COUNT){Array(COUNT){AlignmentDelay()}}
   private val preL=FloatArray(block);private val preR=FloatArray(block);private val postL=FloatArray(block);private val postR=FloatArray(block)
-  fun begin(state:State,n:Int,requested:String,slot:String){
+  fun begin(state:State,n:Int,requested:String,slot:String,plan:MixLatency.Plan?=null){
+   if(priorPlan!==plan){for(i in 0 until COUNT){directAlign[i].configure(plan?.direct?.get(i)?:0);sideAlign[i].configure(plan?.side?.get(i)?:0);for(j in 0 until COUNT)sendAlign[i][j].configure(plan?.edges?.get(i)?.get(j)?:0)};priorPlan=plan}
    if(prior!==state){
     order=state.order().toIntArray();prior=state
     val solos=state.channels.indices.filter{it!=0&&state.channels[it].solo&&!state.channels[it].mute}
@@ -74,11 +78,12 @@ object MixRack {
   }
   fun add(index:Int,j:Int,a:Float,b:Float){if(allowed[index]&&(index!=0||!soloActive)){l[index][j]+=a;r[index][j]+=b}}
   fun process(state:State,n:Int){
+   for(i in 0 until COUNT)directAlign[i].process(l[i],r[i],n)
    for(i in order){
     val c=state.channels[i];val tapHere=tapIndex==i
     if(tapHere&&tapSlot.isEmpty()){l[i].copyInto(preL,0,0,n);r[i].copyInto(preR,0,0,n)}
     val sc=c.sidechain
-    if(sc!=null)for(j in 0 until n){detectorL[j]=l[sc][j]*c.sidechainLevel;detectorR[j]=r[sc][j]*c.sidechainLevel}
+    if(sc!=null){for(j in 0 until n){detectorL[j]=l[sc][j]*c.sidechainLevel;detectorR[j]=r[sc][j]*c.sidechainLevel};sideAlign[i].process(detectorL,detectorR,n)}
     chains[i].process(if(c.fxBypass)emptyList()else c.inserts,l[i],r[i],n,if(tapHere)tap else null,if(sc!=null)detectorL else null,if(sc!=null)detectorR else null)
     if(tapHere){if(tapSlot.isEmpty()){l[i].copyInto(postL,0,0,n);r[i].copyInto(postR,0,0,n);captured=true}else captured=tap?.found==true}
     val pan=c.pan.coerceIn(-1f,1f);val g=if(c.mute||!allowed[i])0f else c.gain.coerceIn(0f,2f)
@@ -88,7 +93,7 @@ object MixRack {
     if(i!=0)peakWindows[i].add(pl*32768f,pr*32768f)
     prevL[i]=gl;prevR[i]=rr;peakL[i]=pl;peakR[i]=pr;gr[i]=c.inserts.maxOfOrNull{chains[i].reductionDb(it.id)}?:0f
     if(allowed[i])for((to,level) in c.sends){if(!allowed[to]||(to==0&&!direct[i]))continue
-     for(j in 0 until n){l[to][j]+=l[i][j]*level;r[to][j]+=r[i][j]*level}}
+     val align=sendAlign[i][to];for(j in 0 until n){align.push(l[i][j]*level,r[i][j]*level);l[to][j]+=align.left;r[to][j]+=align.right}}
    }
    initialized=true
   }

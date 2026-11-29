@@ -72,13 +72,14 @@ object Wav {
    val ids=tracks.indices.map{tracks[it].id.ifBlank{it.toString()}};val block=256
    val mixer=LiveDsp.Mixer(ids,block);engine=mixer
    val state=LiveDsp.Snapshot(tracks.mapIndexed{i,t->ids[i] to LiveDsp.Control(t.gain,t.pan,hp=t.highPass,drive=t.drive,source=ids.getOrNull(t.sidechain)?:"",duck=t.duck,inserts=t.inserts,trackId=t.trackId)}.toMap(),master,rack=rack)
+   mixer.prepare(state);val latency=mixer.nominalLatencyFrames
    val left=Array(tracks.size){FloatArray(block)};val right=Array(tracks.size){FloatArray(block)}
    val raw=ByteArray(block*6);val output=ShortArray(block*2);val bytes=ByteArray(block*4)
    RandomAccessFile(out,"rw").use{dest->
     dest.setLength(0);header(dest,2,frames)
     var pos=0
-    while(pos<frames){
-     val n=min(block,frames-pos)
+    while(pos<frames+latency){
+     val n=min(block,frames+latency-pos)
      tracks.forEachIndexed{i,t->
       left[i].fill(0f,0,n);right[i].fill(0f,0,n)
       val start=t.start.coerceIn(0,MAX_FRAMES);val begin=max(pos,start);val finish=min(pos+n,start+lengths[i]);val count=finish-begin
@@ -90,7 +91,7 @@ object Wav {
      }
      mixer.render(left,right,n,state,-1,false,output)
      for(j in 0 until n*2){val v=output[j].toInt();bytes[j*2]=v.toByte();bytes[j*2+1]=(v shr 8).toByte()}
-     dest.write(bytes,0,n*4);pos+=n
+     val skip=(latency-pos).coerceIn(0,n);if(skip<n)dest.write(bytes,skip*4,(n-skip)*4);pos+=n
     }
    }
   }finally{engine?.close();files.forEach{it.close()}}
