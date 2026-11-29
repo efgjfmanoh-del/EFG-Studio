@@ -20,6 +20,8 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var peakFrame=PeakMeter.Frame();private set
  @Volatile var actualBuffer:AudioBufferConfig.Actual?=null;private set
  @Volatile var actualCapture:CaptureQuality.Mode?=null;private set
+ @Volatile var actualBackend:AudioBackend=backend;private set
+ @Volatile var backendFallback:String?=null;private set
  @Volatile var actualBits:Int?=null;private set
  @Volatile var quality=CaptureQuality.Stats();private set
  @Volatile var actualInput:String?=null;private set
@@ -69,7 +71,12 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val end=sessionLimit?.coerceIn(1,Wav.MAX_FRAMES)?:if(micId!=null&&!monitorPlayback)Wav.MAX_FRAMES else ((clips.indices.maxOfOrNull{clips[it].start+lengths[it]}?:startFrame)+max(snapshot.channels.values.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0,snapshot.rack.tailFrames())+snapshot.rack.channels.sumOf{FxSuite.tuneTail(it.inserts)}).coerceAtMost(Wav.MAX_FRAMES)
    require(startFrame in 0..Wav.MAX_FRAMES)
    if(backend==AudioBackend.OBOE){
-    native=OboeIo(preferredIn,preferredOut,micId!=null,requestedBuffer,captureMode,rawSupported,bits==24)
+    try{native=OboeIo(preferredIn,preferredOut,micId!=null,requestedBuffer,captureMode,rawSupported,bits==24)}catch(e:Exception){
+     // No audio has been written yet: retry with the same explicit routes and format.
+     backendFallback=e.message?:"Oboe indisponível";actualBackend=AudioBackend.STANDARD
+    }
+   }
+   if(native!=null){
     actualOutput=preferredOut?.let{AudioRoutes.label(it)};actualInput=preferredIn?.let{AudioRoutes.label(it)}
     if(micId!=null){actualCapture=captureMode;actualBits=bits;if(take!=null){val file=RandomAccessFile(take,"rw");dry=file;file.setLength(0);Wav.header(file,1,0,bits)}}
    }else{

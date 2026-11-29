@@ -38,10 +38,19 @@ struct OutputCallback final : AudioStreamDataCallback {
  std::atomic<int> starved{0};
  std::atomic<bool> draining{false};
  int64_t total=0;
- bool started=false;
+ bool started=false,primed=false;
+ unsigned primeFrames=256;
  DataCallbackResult onAudioReady(AudioStream*,void* data,int32_t frames) override {
   if(frames<=0)return DataCallbackResult::Continue;
-  const auto n=queue.pop(static_cast<int16_t*>(data),static_cast<unsigned>(frames));
+  const unsigned need=static_cast<unsigned>(frames);
+  const bool drain=draining.load(std::memory_order_acquire);
+  const unsigned queued=queue.queued();
+  if(!drain&&((!primed&&queued<std::max(need,primeFrames))||queued<need)){
+   if(primed&&started)starved.fetch_add(1,std::memory_order_relaxed);
+   primed=false;std::fill_n(static_cast<int16_t*>(data),need*2,0);total+=frames;return DataCallbackResult::Continue;
+  }
+  primed=true;
+  const auto n=queue.pop(static_cast<int16_t*>(data),need);
   if(n>0){if(!started)firstValid.store(total,std::memory_order_release);started=true;lastValidEnd.store(total+n,std::memory_order_relaxed);delivered.fetch_add(n,std::memory_order_release);}
   total+=frames;
   if(started&&n<static_cast<unsigned>(frames)&&!draining.load(std::memory_order_acquire))starved.fetch_add(1,std::memory_order_relaxed);
@@ -82,6 +91,7 @@ Result openOutput(Session& s){
  if(result!=Result::OK)return result;
  const int target=s.buffer>0?s.buffer:256;
  s.queueLimit=static_cast<unsigned>(std::clamp(std::max(target,s.output->getFramesPerBurst()*2),128,4096));
+ s.callback->primeFrames=std::min(s.queueLimit,static_cast<unsigned>(std::max(128,s.output->getFramesPerBurst()*2)));
  return Result::OK;
 }
 }
