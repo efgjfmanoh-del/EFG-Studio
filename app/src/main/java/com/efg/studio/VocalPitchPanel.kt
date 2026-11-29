@@ -16,51 +16,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
 
-@Composable internal fun VocalPitchPanel(result:VocalPitch.Result?,lane:String,enabled:Boolean,onAnalyze:()->Unit,modifier:Modifier=Modifier,songKey:String="",clipId:String="",canCorrect:Boolean=false,canRestore:Boolean=false,onCorrect:(TuneCorrection.Settings)->Unit={},onRestore:()->Unit={},liveEnabled:Boolean=false,liveReading:LivePitchTracker.Reading?=null,onLiveEnabled:(Boolean)->Unit={},liveTuneEnabled:Boolean=false,canToggleLiveTune:Boolean=false,onLiveTuneEnabled:(Boolean)->Unit={},onLiveSettings:(TuneCorrection.Settings)->Unit={},activeTarget:Int?=null,initialLiveSettings:TuneCorrection.Settings=TuneCorrection.Settings()){
+@Composable internal fun VocalPitchPanel(result:VocalPitch.Result?,lane:String,enabled:Boolean,onAnalyze:()->Unit,modifier:Modifier=Modifier,canRestore:Boolean=false,onRestore:()->Unit={},liveEnabled:Boolean=false,liveReading:LivePitchTracker.Reading?=null,onLiveEnabled:(Boolean)->Unit={}){
  val c=MaterialTheme.colorScheme
  Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-  Text("EFG Tune · Vocal",fontSize=20.sp,fontWeight=FontWeight.Bold)
-  var settings by remember(clipId,songKey){mutableStateOf(if(liveTuneEnabled)initialLiveSettings else TuneCorrection.fromKey(songKey))}
-  LaunchedEffect(settings){onLiveSettings(settings)}
-  val canAdjust=canCorrect||liveTuneEnabled
-  Text("Correção offline inicial · vocal mono até 60 s · mesma duração e posição · WAV original preservado.",fontSize=12.sp,color=c.onSurfaceVariant)
-  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-   Column(Modifier.weight(1f)){Text("Análise tonal ao vivo",fontWeight=FontWeight.Bold);Text("Somente análise · não altera o retorno nem o WAV",fontSize=11.sp,color=c.onSurfaceVariant)}
-   Switch(checked=liveEnabled,onCheckedChange=onLiveEnabled)
-  }
-  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-   Column(Modifier.weight(1f)){Text("Retorno afinado · experimental",fontWeight=FontWeight.Bold);Text("Só fones/USB, com monitoramento FX. Ative antes da sessão.",fontSize=11.sp,color=c.onSurfaceVariant)}
-   Switch(checked=liveTuneEnabled,onCheckedChange=onLiveTuneEnabled,enabled=canToggleLiveTune)
-  }
-  if(liveTuneEnabled)Text("Atraso nominal do algoritmo: 16 ms (taps móveis), além do hardware. Retorno limpo ignora o efeito. WAV sempre seco.",fontSize=11.sp,color=c.onSurfaceVariant)
-  if(liveEnabled||liveTuneEnabled){
-   val pitch=liveReading
-   if(pitch==null)Text("Aguardando voz tonal · inicie REC ou monitoramento",fontSize=12.sp,color=c.onSurfaceVariant)
-   else{
-    val target=activeTarget?:TuneCorrection.targetMidi(pitch.midi,settings)
-    Text(VocalPitch.note(pitch.midi.roundToInt())+" · "+String.format(java.util.Locale.ROOT,"%.1f Hz",pitch.hz),fontSize=24.sp,fontWeight=FontWeight.Bold,color=c.primary)
-    Text((if(activeTarget!=null)"Alvo aplicado: " else "Alvo estimado: ")+VocalPitch.note(target)+" · "+String.format(java.util.Locale.ROOT,"%+.1f cents",100*(pitch.midi-target)),fontSize=12.sp)
-    Text("Periodicidade: "+(pitch.confidence*100).roundToInt()+"% · análise "+String.format(java.util.Locale.ROOT,"%.2f ms",pitch.elapsedMs),fontSize=11.sp)
-   }
-   Text("Janela 50 ms / passo 25 ms · tempo de análise não é latência física",fontSize=11.sp,color=c.onSurfaceVariant)
-  }
-  Text("Escala",fontWeight=FontWeight.Bold)
-  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){TuneCorrection.Scale.entries.forEach{scale->FilterChip(selected=settings.scale==scale,onClick={settings=settings.copy(scale=scale)},label={Text(scale.label)},enabled=canAdjust)}}
-  if(settings.scale!=TuneCorrection.Scale.CHROMATIC)Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){TuneCorrection.roots.forEachIndexed{i,n->FilterChip(selected=settings.root==i,onClick={settings=settings.copy(root=i)},label={Text(n)},enabled=canAdjust)}}
-  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-   FilterChip(selected=false,onClick={settings=settings.copy(amount=.55f,speedMs=120f)},label={Text("Natural")},enabled=canAdjust)
-   FilterChip(selected=false,onClick={settings=settings.copy(amount=.85f,speedMs=50f)},label={Text("Melódico")},enabled=canAdjust)
-   FilterChip(selected=false,onClick={settings=settings.copy(amount=1f,speedMs=5f)},label={Text("Rápido")},enabled=canAdjust)
-  }
-  if(liveTuneEnabled)Text(if(settings.speedMs<=15f)"Transição rápida: alvo imediato." else "Transição estável: evita alternância entre notas próximas; confirma nova nota em duas análises.",fontSize=11.sp,color=c.onSurfaceVariant)
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){FxKnob("Intensidade",settings.amount*100,0f..100f,"%",canAdjust){settings=settings.copy(amount=it/100)};FxKnob("Resposta",settings.speedMs,5f..250f,"ms",canAdjust){settings=settings.copy(speedMs=it)}}
-  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-   Column(Modifier.weight(1f)){Text("Preservar formantes");Text("Compensação espectral experimental",fontSize=11.sp,color=c.onSurfaceVariant)}
-   Switch(checked=settings.preserveFormants,onCheckedChange={settings=settings.copy(preserveFormants=it)},enabled=canCorrect)
-  }
-  Button(onClick={onCorrect(settings)},enabled=canCorrect&&settings.amount>0f,modifier=Modifier.fillMaxWidth()){Text("Aplicar correção vocal")}
-  if(canRestore)OutlinedButton(onClick=onRestore,modifier=Modifier.fillMaxWidth()){Text("Restaurar áudio original")}
-  Text("Pare a reprodução para aplicar. O retorno ao vivo usa um algoritmo experimental separado, sem compensação de formantes. Preservação de formantes experimental; compare com o original.",fontSize=11.sp,color=c.onSurfaceVariant)
+  Text("Analisador de tom",fontSize=20.sp,fontWeight=FontWeight.Bold)
+  Text("Somente análise. Para afinar, adicione EFG Tune à cadeia de efeitos da pista vocal.",fontSize=12.sp,color=c.onSurfaceVariant)
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Análise tonal ao vivo",modifier=Modifier.weight(1f));Switch(liveEnabled,onLiveEnabled)}
+  if(liveEnabled){val pitch=liveReading;if(pitch==null)Text("Aguardando voz tonal · REC ou monitoramento",fontSize=12.sp)else Text(VocalPitch.note(pitch.midi.roundToInt())+" · "+String.format(java.util.Locale.ROOT,"%.1f Hz · %+.1f cents",pitch.hz,pitch.cents),fontSize=20.sp,color=c.primary)}
+  if(canRestore)OutlinedButton(onClick=onRestore,modifier=Modifier.fillMaxWidth()){Text("Restaurar áudio original de correção anterior")}
   HorizontalDivider()
   Button(onClick=onAnalyze,enabled=enabled,modifier=Modifier.fillMaxWidth()){Text("Analisar vocal selecionado")}
   result?.let{r->

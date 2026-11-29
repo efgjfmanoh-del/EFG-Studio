@@ -8,7 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-@Composable fun SuitePanel(s:Inserts.Slot,enabled:Boolean,gr:Float?,bpm:Int,change:((Inserts.Slot)->Inserts.Slot)->Unit){
+@Composable fun SuitePanel(s:Inserts.Slot,enabled:Boolean,gr:Float?,bpm:Number,change:((Inserts.Slot)->Inserts.Slot)->Unit){
  val on=enabled&&s.enabled
  data class K(val label:String,val value:Float,val range:ClosedFloatingPointRange<Float>,val unit:String,val edit:(Float)->Inserts.Slot)
  fun a(n:String,r:ClosedFloatingPointRange<Float>,u:String)=K(n,s.a,r,u){s.copy(a=it)}
@@ -33,8 +33,16 @@ import androidx.compose.ui.unit.sp
  }
  if(s.kind in listOf(Inserts.Kind.DYNAMIC_EQ,Inserts.Kind.DEESSER,Inserts.Kind.MULTIBAND,Inserts.Kind.GATE,Inserts.Kind.LIMITER))GainReductionMeter(gr)
  if(s.kind==Inserts.Kind.DELAY){
-  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){DelaySync.labels.forEachIndexed{i,label->FilterChip(selected=DelaySync.mode(s)==i,onClick={change{it.copy(extra2=i.toFloat())}},label={Text(label)},enabled=on&&(i==0||DelaySync.millis(i,bpm)!=null))}}
-  if(DelaySync.mode(s)!=0)Text("Sync · "+DelaySync.resolve(s,bpm).a.toInt()+" ms · "+bpm+" BPM"+(if(DelaySync.millis(DelaySync.mode(s),bpm)==null)" · limitado a 2 s" else ""),fontSize=11.sp)
+  val sync=DelaySync.mode(s)!=0
+  Text("Projeto: "+String.format(java.util.Locale.ROOT,"%.2f BPM",bpm.toDouble()),fontSize=12.sp)
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+   FilterChip(!sync,{change{it.copy(extra2=0f)}},{Text("MS")},enabled=on)
+   FilterChip(sync,{if(!sync)change{it.copy(extra2=1f)}},{Text("BPM · Sync")},enabled=on)
+  }
+  if(sync){
+   Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){DelaySync.labels.drop(1).forEachIndexed{i,label->FilterChip(DelaySync.mode(s)==i+1,{change{it.copy(extra2=(i+1).toFloat())}},{Text(label)},enabled=on)}}
+   Text("Tempo: "+String.format(java.util.Locale.ROOT,"%.2f ms",DelaySync.resolve(s,bpm).a),fontSize=12.sp)
+  }
   Row{Switch(s.c>=.5f,{v->change{it.copy(c=if(v)1f else 0f)}},enabled=on);Text("Ping-pong")}
  }
  if(s.kind==Inserts.Kind.SATURATOR){

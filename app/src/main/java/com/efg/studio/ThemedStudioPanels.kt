@@ -38,9 +38,9 @@ import kotlin.math.roundToInt
 }
 
 private fun pluginGlyph(category:String)=when(category){"Equalizadores"->"eq";"Compressores"->"compress";"Saturação"->"wave";"Ambiência"->"echo";"Modulação"->"wave";"Limpeza de áudio"->"noise";else->"gain"}
-@Composable fun ThemedPluginLibrary(expanded:String,onExpand:(String)->Unit,enabled:Boolean,onAddModel:(Inserts.Slot)->Unit={},onAdd:(Inserts.Kind)->Unit){
+@Composable fun ThemedPluginLibrary(expanded:String,onExpand:(String)->Unit,enabled:Boolean,allowTune:Boolean=true,onAdd:(Inserts.Kind)->Unit){
  val c=MaterialTheme.colorScheme
- Inserts.Kind.entries.groupBy{it.category}.forEach{(category,kinds)->
+ Inserts.Kind.entries.filter{allowTune||it!=Inserts.Kind.TUNE}.groupBy{it.category}.forEach{(category,kinds)->
   val open=expanded==category
   Column(Modifier.fillMaxWidth().background(c.surface,RoundedCornerShape(12.dp)).border(1.dp,if(open)c.primary else c.outline,RoundedCornerShape(12.dp)).padding(8.dp)){
    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable{onExpand(if(open)"" else category)}.padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
@@ -57,7 +57,6 @@ private fun pluginGlyph(category:String)=when(category){"Equalizadores"->"eq";"C
      Column(Modifier.weight(1f)){Text(k.label,fontSize=12.sp,color=c.onSurface);Text(category,fontSize=10.sp,color=c.onSurfaceVariant)}
      Text("+",fontSize=22.sp,color=if(enabled)c.primary else c.onSurfaceVariant)
     }
-    FxPresets.models(k).forEach{model->Row(Modifier.fillMaxWidth().clickable(enabled=enabled){onAddModel(model.slot)}.padding(10.dp),verticalAlignment=Alignment.CenterVertically){StudioGlyph(pluginGlyph(category),c.primary);Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text("EFG "+model.name,fontSize=12.sp);Text("Modelo inspirado em analógico",fontSize=10.sp,color=c.onSurfaceVariant)};Text("+",color=c.primary)}}
    }
   }
  }

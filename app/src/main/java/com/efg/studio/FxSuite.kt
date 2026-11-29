@@ -5,7 +5,8 @@ import kotlin.math.*
 object FxSuite {
  fun db(v:Float)=10f.pow(v/20f)
  fun smoothing(ms:Float)=exp(-1f/(48f*ms.coerceAtLeast(.1f)))
- fun tailFrames(slots:List<Inserts.Slot>?):Int=if(slots.orEmpty().any{it.enabled&&it.mix>0f&&it.kind in listOf(Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS)})48000*8 else 0
+ fun tuneTail(slots:List<Inserts.Slot>?):Int=slots.orEmpty().count{it.enabled&&it.kind==Inserts.Kind.TUNE}*1408
+ fun tailFrames(slots:List<Inserts.Slot>?):Int=tuneTail(slots)+(if(slots.orEmpty().any{it.enabled&&it.mix>0f&&it.kind in listOf(Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS)})48000*8 else 0)
  private class StereoRoom(model:String) {
   private class Line(val length:Int){
    val data=FloatArray(length);var pos=0;var filtered=0f
@@ -28,8 +29,8 @@ object FxSuite {
   }
  }
  class Processor(private val kind:Inserts.Kind,private val model:String=""){
-  private val size=when(kind){Inserts.Kind.DELAY->96002;Inserts.Kind.REVERB->1;Inserts.Kind.CHORUS->2402;else->1}
-  private val dl=FloatArray(size);private val dr=FloatArray(size)
+  private var size=when(kind){Inserts.Kind.DELAY->96002;Inserts.Kind.REVERB->1;Inserts.Kind.CHORUS->2402;else->1}
+  private var dl=FloatArray(size);private var dr=FloatArray(size)
   private var pos=0;private var phase=0.0
   private val lo=FloatArray(2);private val hi=FloatArray(2)
   private val z1=DoubleArray(2);private val z2=DoubleArray(2)
@@ -41,6 +42,7 @@ object FxSuite {
   var reduction=0f;private set
   private fun idx(n:Int)=(pos-n+size)%size
   private fun read(a:FloatArray,delay:Float):Float{val d=delay.coerceIn(1f,(size-2).toFloat());val i=d.toInt();val f=d-i;return a[idx(i)]*(1-f)+a[idx(i+1)]*f}
+  private fun ensureDelay(frames:Int){val next=frames.coerceIn(2,288000)+2;if(next<=size)return;val a=FloatArray(next);val b=FloatArray(next);for(i in 1 until size){a[next-i]=dl[idx(i)];b[next-i]=dr[idx(i)]};dl=a;dr=b;size=next;pos=0}
   private fun step(){pos++;if(pos==size)pos=0}
   private fun target(peak:Float,threshold:Float,ratio:Float)=if(peak>threshold)(threshold/peak).pow(1-1/ratio)else 1f
   fun process(s:Inserts.Slot,l:FloatArray,r:FloatArray,n:Int){
@@ -94,7 +96,7 @@ object FxSuite {
      };env=gains.minOrNull()?:1f
     }
     Inserts.Kind.DELAY->{
-     val delay=(s.a.coerceIn(10f,2000f)*48);val feedback=s.b.coerceIn(0f,.8f);val ping=s.c>=.5f
+     val delay=(s.a.coerceIn(10f,6000f)*48);ensureDelay(ceil(delay).toInt());val feedback=s.b.coerceIn(0f,.8f);val ping=s.c>=.5f
      val damping=s.extra.coerceIn(0f,.95f)
      if(delaySmoothed==0f)delaySmoothed=delay
      for(i in 0 until n){delaySmoothed+=.001f*(delay-delaySmoothed);val x=l[i];val y=r[i];val a=read(dl,delaySmoothed);val b=read(dr,delaySmoothed)

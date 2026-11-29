@@ -7,7 +7,7 @@ object LiveDsp {
  data class Control(val gain:Float=.7f,val pan:Float=0f,val muted:Boolean=false,val solo:Boolean=false,
   val hp:Boolean=false,val drive:Float=0f,val source:String="",val duck:Float=0f,val inserts:List<Inserts.Slot>?=null,val clipGainDb:Float?=null,val clipEnvelope:ClipEnvelope?=null,val trackId:String="")
  data class Snapshot(val channels:Map<String,Control>,val master:Wav.Master=Wav.Master(),val monitor:Boolean=false,val rack:MixRack.State=MixRack.State(),val monitorDry:Boolean=false)
- class Mixer(private val ids:List<String>,private val block:Int){
+ class Mixer(private val ids:List<String>,private val block:Int):AutoCloseable{
   private val rackEngine=MixRack.Engine(block)
   private val trackPeaks=Array(ids.size){PeakMeter.Accumulator(floatStage=true)}
   private val masterPeak=PeakMeter.Accumulator()
@@ -21,6 +21,7 @@ object LiveDsp {
   private val left=Array(ids.size){FloatArray(block)}
   private val right=Array(ids.size){FloatArray(block)}
   private val chains=Array(ids.size){Inserts.Chain()}
+  override fun close(){chains.forEach{it.close()};rackEngine.close()}
   private val env=FloatArray(ids.size)
   private val previousL=FloatArray(ids.size)
   private val previousR=FloatArray(ids.size)
@@ -88,7 +89,7 @@ object LiveDsp {
     val fromL=if(initialized)previousL[i]else gl;val fromR=if(initialized)previousR[i]else gr
     val tap=ids[i]==tapId
     if(tap&&tapSlot.isEmpty()){left[i].copyInto(tapInL,0,0,frames);right[i].copyInto(tapInR,0,0,frames)}
-    chains[i].process(slotLists[i],left[i],right[i],frames,if(tap)slotTap else null)
+    chains[i].process(if(i==micIndex&&(!monitor||snapshot.monitorDry))emptyList()else slotLists[i],left[i],right[i],frames,if(tap)slotTap else null)
     if(tap&&tapSlot.isEmpty()){left[i].copyInto(tapOutL,0,0,frames);right[i].copyInto(tapOutR,0,0,frames)}
     for(j in 0 until frames){val t=(j+1f)/frames
      left[i][j]*=fromL+(gl-fromL)*t;right[i][j]*=fromR+(gr-fromR)*t

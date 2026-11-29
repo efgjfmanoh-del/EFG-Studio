@@ -1,19 +1,18 @@
 package com.efg.studio
-
-/** Persistent note division in Delay.extra2; resolve once per session snapshot or export. */
+/** MS stored in a; sync division in extra2. Project tempo resolves on each snapshot. */
 object DelaySync {
- val labels=listOf("Livre","1/4","1/8","1/16","1/8 pont.","1/8 terc.","1/2")
- private val beats=listOf(0f,1f,.5f,.25f,.75f,1f/3f,2f)
+ val labels=listOf("MS","1/4","1/8","1/16","1/8 pont.","1/8 terc.","1/2")
+ private val beats=listOf(0.0,1.0,.5,.25,.75,1.0/3,2.0)
  fun mode(slot:Inserts.Slot)=if(slot.kind==Inserts.Kind.DELAY&&slot.extra2.isFinite())slot.extra2.toInt().coerceIn(0,labels.lastIndex)else 0
- fun millis(mode:Int,bpm:Int):Float? {
+ fun millis(mode:Int,bpm:Number):Float?{
   if(mode !in 1..beats.lastIndex)return null
-  return (60000f/bpm.coerceIn(20,300)*beats[mode]).takeIf{it in 10f..2000f}
+  val tempo=bpm.toDouble().takeIf{it.isFinite()&&it in 20.0..300.0}?:return null
+  return (60000.0/tempo*beats[mode]).toFloat()
  }
- fun resolve(slot:Inserts.Slot,bpm:Int):Inserts.Slot {
+ fun resolve(slot:Inserts.Slot,bpm:Number):Inserts.Slot{
   val m=mode(slot);if(m==0)return slot
-  // Keep a stable bounded delay if the chosen division exceeds the available 2s buffer.
-  return slot.copy(a=millis(m,bpm)?:2000f)
+  return slot.copy(a=millis(m,bpm)?:slot.a.coerceIn(10f,2000f))
  }
- fun slots(slots:List<Inserts.Slot>,bpm:Int)=slots.map{resolve(it,bpm)}
- fun rack(rack:MixRack.State,bpm:Int)=rack.copy(channels=rack.channels.map{it.copy(inserts=slots(it.inserts,bpm))})
+ fun slots(slots:List<Inserts.Slot>,bpm:Number)=slots.map{resolve(it,bpm)}
+ fun rack(rack:MixRack.State,bpm:Number)=rack.copy(channels=rack.channels.map{it.copy(inserts=slots(it.inserts,bpm))})
 }

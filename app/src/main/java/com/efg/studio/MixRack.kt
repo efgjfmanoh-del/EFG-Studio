@@ -41,9 +41,10 @@ object MixRack {
   fun tailFrames()=channels.maxOf{FxSuite.tailFrames(it.inserts)}
  }
  data class Meter(val peakL:Float=0f,val peakR:Float=0f,val gr:Float=0f)
- class Engine(private val block:Int){
+ class Engine(private val block:Int):AutoCloseable{
   private val l=Array(COUNT){FloatArray(block)};private val r=Array(COUNT){FloatArray(block)}
   private val chains=Array(COUNT){Inserts.Chain()};private val peakL=FloatArray(COUNT);private val peakR=FloatArray(COUNT);private val gr=FloatArray(COUNT)
+  override fun close(){chains.forEach{it.close()}}
   // Block maxima already measured post-insert, post-fader and post-pan. No extra sample loop.
   private val peakWindows=Array(COUNT){PeakMeter.Accumulator(floatStage=true)}
   private val prevL=FloatArray(COUNT);private val prevR=FloatArray(COUNT);private var initialized=false

@@ -14,5 +14,6 @@ main=(src/"MainActivity.kt").read_text()
 assert '"Bateria"->' not in main and '"Piano Roll"' not in main
 for name in ("AudioImport","BeatIntelligence","MusicalGrid","LiveSession","LiveDsp","TuneCorrection","MasterDynamics","MasterMeter","StemExport"):
     assert (src/(name+".kt")).is_file(),name
-assert "EFG Tune · Auto-Tune" in main
+assert "TuneInsertPanel" in main and "EFG Tune · Auto-Tune" in (src/"Inserts.kt").read_text()
+assert "FxPresets.models(k)" not in (src/"ThemedStudioPanels.kt").read_text()
 print("studio-scope: generators removed, import/grid/tune/mix/master retained")

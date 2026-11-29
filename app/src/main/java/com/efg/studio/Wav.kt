@@ -60,7 +60,7 @@ object Wav {
  }
  fun mix(tracks:List<Track>,out:File,master:Master=Master(),rack:MixRack.State=MixRack.State()) {
   require(tracks.isNotEmpty())
-  val files=mutableListOf<RandomAccessFile>()
+  val files=mutableListOf<RandomAccessFile>();var engine:LiveDsp.Mixer?=null
   try{
    val infos=tracks.map{info(it.file)}
    tracks.forEach{files.add(RandomAccessFile(it.file,"r"))}
@@ -68,9 +68,9 @@ object Wav {
    val lengths=tracks.indices.map{clipLength(infos[it].frames,tracks[it].trimIn,tracks[it].trimOut)}
    val baseFrames=tracks.indices.maxOf{tracks[it].start.coerceIn(0,MAX_FRAMES)+lengths[it]}
    require(baseFrames<=MAX_FRAMES){"Sessão excede 10 minutos"}
-   val frames=(baseFrames+max(tracks.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0,rack.tailFrames())).coerceAtMost(MAX_FRAMES)
+   val frames=(baseFrames+max(tracks.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0,rack.tailFrames())+rack.channels.sumOf{FxSuite.tuneTail(it.inserts)}).coerceAtMost(MAX_FRAMES)
    val ids=tracks.indices.map{tracks[it].id.ifBlank{it.toString()}};val block=256
-   val engine=LiveDsp.Mixer(ids,block)
+   val mixer=LiveDsp.Mixer(ids,block);engine=mixer
    val state=LiveDsp.Snapshot(tracks.mapIndexed{i,t->ids[i] to LiveDsp.Control(t.gain,t.pan,hp=t.highPass,drive=t.drive,source=ids.getOrNull(t.sidechain)?:"",duck=t.duck,inserts=t.inserts,trackId=t.trackId)}.toMap(),master,rack=rack)
    val left=Array(tracks.size){FloatArray(block)};val right=Array(tracks.size){FloatArray(block)}
    val raw=ByteArray(block*6);val output=ShortArray(block*2);val bytes=ByteArray(block*4)
@@ -88,11 +88,11 @@ object Wav {
        for(j in 0 until count){val k=begin-pos+j;val p=j*info.frameBytes;val g=clipGains[i]*t.envelope.gainAt(begin-start+t.trimIn+j);left[i][k]=sample(p)*g;right[i][k]=if(ch==2)sample(p+info.sampleBytes)*g else left[i][k]}
       }
      }
-     engine.render(left,right,n,state,-1,false,output)
+     mixer.render(left,right,n,state,-1,false,output)
      for(j in 0 until n*2){val v=output[j].toInt();bytes[j*2]=v.toByte();bytes[j*2+1]=(v shr 8).toByte()}
      dest.write(bytes,0,n*4);pos+=n
     }
    }
-  }finally{files.forEach{it.close()}}
+  }finally{engine?.close();files.forEach{it.close()}}
  }
 }

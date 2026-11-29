@@ -34,9 +34,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var outputPeak=0f;private set
  @Volatile var monitorActive=false;private set
  @Volatile var livePitchEnabled=false
- @Volatile internal var liveTuneSettings:TuneCorrection.Settings?=null
  @Volatile internal var livePitch:LivePitchTracker.Reading?=null;private set
- @Volatile internal var liveTarget:Int?=null;private set
  @Volatile var underruns=0;private set
  fun stop(){stopping=true}
  fun start(){thread(name="EFG-live"){run()}}
@@ -59,7 +57,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   val inputEncoding=if(bits==24)AudioFormat.ENCODING_PCM_FLOAT else AudioFormat.ENCODING_PCM_16BIT
   val diagnostic=CaptureQuality.Meter()
   val pitchTracker=LivePitchTracker();var tracking=false
-  val liveShift=LiveTuneShift();val liveTargetTracker=LiveTuneTarget();var shifting=false
+  var ownedMixer:LiveDsp.Mixer?=null
   try{
    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
    val infos=clips.map{Wav.info(it.file)}
@@ -67,7 +65,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    clips.forEach{files.add(RandomAccessFile(it.file,"r"))}
    val clipGains=clips.map{ClipGain.linear(it.clipGainDb)}
    val readers=infos.mapIndexed{i,info->PcmReadWindow(files[i],info.offset,info.offset+info.frames.toLong()*info.frameBytes)}
-   val end=sessionLimit?.coerceIn(1,Wav.MAX_FRAMES)?:if(micId!=null&&!monitorPlayback)Wav.MAX_FRAMES else ((clips.indices.maxOfOrNull{clips[it].start+lengths[it]}?:startFrame)+max(snapshot.channels.values.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0,snapshot.rack.tailFrames())).coerceAtMost(Wav.MAX_FRAMES)
+   val end=sessionLimit?.coerceIn(1,Wav.MAX_FRAMES)?:if(micId!=null&&!monitorPlayback)Wav.MAX_FRAMES else ((clips.indices.maxOfOrNull{clips[it].start+lengths[it]}?:startFrame)+max(snapshot.channels.values.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0,snapshot.rack.tailFrames())+snapshot.rack.channels.sumOf{FxSuite.tuneTail(it.inserts)}).coerceAtMost(Wav.MAX_FRAMES)
    require(startFrame in 0..Wav.MAX_FRAMES)
    if(backend==AudioBackend.OBOE){
     native=OboeIo(preferredIn,preferredOut,micId!=null,requestedBuffer,captureMode,rawSupported,bits==24)
@@ -106,10 +104,10 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val track=output
    val oboe=native
    val click=if(clickBpm in 20..300&&sessionLimit==null)MusicalGrid.Click(clickBpm,clickExactBpm,clickMeter,clickOffset)else null
-   var dsp=LiveDsp.Mixer(ids,block)
+   var dsp=LiveDsp.Mixer(ids,block).also{ownedMixer=it}
    val micPeaks=PeakMeter.Accumulator(rawInput=true)
    val left=Array(ids.size){FloatArray(block)};val right=Array(ids.size){FloatArray(block)}
-   val raw=ByteArray(block*6);val rawMic=ByteArray(block*(bits/8));val mic=ShortArray(block);val floatMic=FloatArray(block);val tunedMic=FloatArray(block);val mixed=ShortArray(block*2)
+   val raw=ByteArray(block*6);val rawMic=ByteArray(block*(bits/8));val mic=ShortArray(block);val floatMic=FloatArray(block);val mixed=ShortArray(block*2)
    val tap=FloatArray(FxAnalysis.N);val preL=FloatArray(tap.size);val preR=FloatArray(tap.size);val postL=FloatArray(tap.size);val postR=FloatArray(tap.size);var tapOffset=0;var tapLane="";var tapSlot=""
    var position=startFrame;var origin=startFrame;var writtenFrames=0L;var headBase=0L
    track?.play()
@@ -123,7 +121,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    var routeChecks=0;var inputChecks=0;var meterTick=0;var peakFrames=0;var hadSafeMonitor=false;var readTimeouts=0
    while(!stopping){
     val seek=seekRequest.getAndSet(-1)
-    if(seek>=0&&take==null){if(oboe!=null)oboe.seek()else{track!!.pause();track.flush()};position=seek.coerceIn(0,(end-1).coerceAtLeast(0));origin=position;positionMs=position/48;dsp=LiveDsp.Mixer(ids,block);peakFrames=0;peakFrame=PeakMeter.Frame();tapOffset=0;analysisFrame=null;writtenFrames=0;headBase=head();track?.play()}
+    if(seek>=0&&take==null){if(oboe!=null)oboe.seek()else{track!!.pause();track.flush()};position=seek.coerceIn(0,(end-1).coerceAtLeast(0));origin=position;positionMs=position/48;dsp.close();dsp=LiveDsp.Mixer(ids,block).also{ownedMixer=it};peakFrames=0;peakFrame=PeakMeter.Frame();tapOffset=0;analysisFrame=null;writtenFrames=0;headBase=head();track?.play()}
     if(position>=end)break
     var n=min(block,end-position)
     val rec=input
@@ -138,7 +136,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      if(preferredIn!=null&&routed==null){inputChecks++;check(inputChecks<40){"Entrada não confirmada"};continue}
      for(j in 0 until n){val v=floatMic[j];micPeaks.add(v,v)}
      if(bits==24)diagnostic.captureFloat(floatMic,n)else diagnostic.capture(mic,n)
-     if((livePitchEnabled||liveTuneSettings!=null)&&sessionLimit==null){if(!tracking){pitchTracker.reset();tracking=true};pitchTracker.push(floatMic,n);livePitch=pitchTracker.reading}else if(tracking){pitchTracker.reset();tracking=false;livePitch=null}
+     if(livePitchEnabled&&sessionLimit==null){if(!tracking){pitchTracker.reset();tracking=true};pitchTracker.push(floatMic,n);livePitch=pitchTracker.reading}else if(tracking){pitchTracker.reset();tracking=false;livePitch=null}
      if(dry!=null){if(firstSavedInputFrame<0)firstSavedInputFrame=readFrames-n;dry.write(rawMic,0,n*(bits/8));captured+=n};inputPeak=peak/32768f
     }
     val state=if(sessionLimit!=null)fixedSnapshot else snapshot
@@ -163,15 +161,6 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     val requestedSlot=analysisSlot
     dsp.requestedSlot=requestedSlot
     dsp.requestedTap=analysisLane
-    val tune=liveTuneSettings
-    if(sessionLimit==null&&micIndex>=0&&monitorActive&&!state.monitorDry&&tune!=null){
-     if(!shifting){liveShift.reset();liveTargetTracker.reset();shifting=true}
-     val p=pitchTracker.reading
-     val target=liveTargetTracker.update(p,tune);liveTarget=target
-     val semitones=if(p==null||target==null)0.0 else (target-p.midi).coerceIn(-2.0,2.0)*tune.amount.coerceIn(0f,1f)
-     liveShift.process(floatMic,tunedMic,n,p?.hz,semitones,tune.speedMs)
-     for(j in 0 until n){left[micIndex][j]=tunedMic[j];right[micIndex][j]=tunedMic[j]}
-    }else if(shifting){liveShift.reset();liveTargetTracker.reset();liveTarget=null;shifting=false}
     outputPeak=dsp.render(left,right,n,state,micIndex,monitorActive,mixed)
     peakFrames+=n
     if(peakFrames>=3072){peakFrame=dsp.peakFrame(if(micIndex>=0)micPeaks.read()else null);peakFrames=0}
@@ -220,8 +209,8 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     }else if(remaining>0)Thread.sleep(min(150L,remaining*1000/48000))}
   }catch(e:Exception){error=e.message?:e.javaClass.simpleName}
   finally{
-   monitorActive=false;livePitch=null;liveTarget=null
-   try{liveShift.close()}catch(_:Exception){}
+   monitorActive=false;livePitch=null
+   try{ownedMixer?.close()}catch(_:Exception){}
    try{native?.let{underruns=it.info()[5]}}catch(_:Exception){};try{native?.close()}catch(_:Exception){}
    try{input?.stop()}catch(_:Exception){};try{input?.release()}catch(_:Exception){}
    try{output?.pause();output?.flush()}catch(_:Exception){};try{output?.release()}catch(_:Exception){}
