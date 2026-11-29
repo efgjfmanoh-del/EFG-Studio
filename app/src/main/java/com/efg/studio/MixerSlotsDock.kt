@@ -40,7 +40,7 @@ import kotlin.math.*
       Text(if(s.enabled)"●" else "○",Modifier.clickable(enabled=enabled){edit{all->all.map{if(it.id==s.id)it.copy(enabled=!it.enabled)else it}}}.padding(4.dp),color=if(s.enabled)c.primary else c.onSurfaceVariant,fontSize=17.sp)
      }
      val amount=Inserts.intensity(s)
-     Row(verticalAlignment=Alignment.CenterVertically){Text((amount*100).roundToInt().toString()+"%",fontSize=10.sp);Slider(amount.coerceIn(0f,1f),{v->edit{all->all.map{if(it.id!=s.id)it else Inserts.intensity(it,v)}}},enabled=enabled&&s.enabled,modifier=Modifier.weight(1f).height(36.dp))}
+     Row(verticalAlignment=Alignment.CenterVertically){Text("FX "+(amount*100).roundToInt()+"%",fontSize=10.sp);Slider(amount.coerceIn(0f,1f),{v->edit{all->all.map{if(it.id!=s.id)it else Inserts.intensity(it,v)}}},enabled=enabled&&s.enabled,modifier=Modifier.weight(1f).height(36.dp))}
     }
    }}
    for(i in state.inserts.size until MixRack.SLOTS){Row(Modifier.fillMaxWidth().height(36.dp).border(1.dp,c.outline.copy(alpha=.45f),RoundedCornerShape(5.dp)).clickable(enabled=enabled){library=true}.padding(6.dp),verticalAlignment=Alignment.CenterVertically){Text("Slot "+(i+1),fontSize=11.sp,modifier=Modifier.weight(1f),color=c.onSurfaceVariant);Text("+",color=c.primary)}}

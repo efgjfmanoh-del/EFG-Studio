@@ -940,7 +940,7 @@ class MainActivity:ComponentActivity(){
   fun openMix(){if(page=="Mix"){page="Estúdio";rackDock=false;return};if(page=="Estúdio"&&inlineMixer){rackDock=!rackDock;if(rackDock){mixOpen=false;rackSelected=active?.let{rack.assigned(it.id)}?:0}}else{mixOpen=false;rackDock=false;rackSelected=active?.let{rack.assigned(it.id)}?:0;page="Mix"}}
   @Composable fun PluginControls(lane:Lane,s:Inserts.Slot,analyzing:Boolean,floating:Boolean){
           val pre=if(analyzing)inputSpectrum else null;val post=if(analyzing)spectrum else null
-          if(!Inserts.nativeMix(s.kind)&&(!floating||s.kind!=Inserts.Kind.MULTI_EQ))FxKnob("Intensidade",s.blend*100f,0f..100f,"%",canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(blend=v/100f)}}
+          if(!floating)FxKnob("Mix do slot",s.blend*100f,0f..100f,"%",canMix&&s.enabled){v->editSlot(lane.id,s.id){Inserts.intensity(it,v/100f)}}
           if(!floating)Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={presetTarget=lane.id to s;presetName=""},enabled=canMix){Text("Presets")};TextButton(onClick={meterSlot=s.id}){Text(if(analyzing)"✓ Analisando este FX" else "Analisar este FX")};HelpDot(s.kind.label,"Efeito individual da pista. Use bypass para comparar e Analisar para medir o sinal antes e depois deste plugin.")}
           if(s.kind in listOf(Inserts.Kind.FILTER,Inserts.Kind.EQ,Inserts.Kind.PARAMETRIC,Inserts.Kind.DRIVE))FxGraph(s,post,canMix&&s.enabled){f,g->editSlot(lane.id,s.id){it.copy(a=f,b=g)}}
           if(s.kind in listOf(Inserts.Kind.DEESSER,Inserts.Kind.DYNAMIC_EQ))FrequencyDynamicsPanel(s,pre,post,if(analyzing)reductions[s.id]else null)
@@ -1335,7 +1335,7 @@ class MainActivity:ComponentActivity(){
        HorizontalDivider()
        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
         PluginControls(lane,s,true,true)
-        if(s.kind==Inserts.Kind.MULTI_EQ)FxSlider("Intensidade",s.blend*100f,0f..100f,"%",canMix&&s.enabled){v->editSlot(owner,sid){it.copy(blend=v/100f)}}
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Mix slot "+(s.blend*100).roundToInt()+"%",fontSize=10.sp);Slider(s.blend.coerceIn(0f,1f),{v->editSlot(owner,sid){Inserts.intensity(it,v)}},enabled=canMix&&s.enabled,modifier=Modifier.weight(1f).height(30.dp))}
         var remove by remember{mutableStateOf(false)}
         TextButton(onClick={remove=true},enabled=canMix){Text("Remover plugin",color=theme.error,fontSize=11.sp)}
         if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Remover "+FxPresets.label(s)+"?")},confirmButton={TextButton(onClick={editSlots(owner){all->all.filterNot{it.id==sid}};closeFloating()}){Text("Remover")}},dismissButton={TextButton(onClick={remove=false}){Text("Cancelar")}})

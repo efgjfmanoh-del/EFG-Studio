@@ -55,7 +55,7 @@ import kotlin.math.*
          layout(p.height,p.width){p.placeWithLayer((p.height-p.width)/2,(p.width-p.height)/2){rotationZ=-90f}}
         }.basicMarquee())
        }
-       if(s!=null)Box(Modifier.fillMaxWidth().height(17.dp).clickable(enabled=enabled&&s.enabled){levelId=s.id}.semantics{contentDescription="Intensidade de "+label},contentAlignment=Alignment.Center){Text((Inserts.intensity(s)*100).roundToInt().toString()+"%",fontSize=9.sp,lineHeight=10.sp,color=c.primary)}
+       if(s!=null)Box(Modifier.fillMaxWidth().height(17.dp).clickable(enabled=enabled&&s.enabled){levelId=s.id}.semantics{contentDescription="Mix do slot de "+label},contentAlignment=Alignment.Center){Text((Inserts.intensity(s)*100).roundToInt().toString()+"%",fontSize=9.sp,lineHeight=10.sp,color=c.primary)}
       }
      }
     }
@@ -63,5 +63,5 @@ import kotlin.math.*
   }
  }
  if(library)AlertDialog(onDismissRequest={library=false},title={Text("Plugins · "+state.name)},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())){ThemedPluginLibrary(category,{category=it},enabled&&state.inserts.size<MixRack.SLOTS,allowTune=channel!=0){kind,model->edit{all->if(all.size<MixRack.SLOTS)all+PluginVariants.create(java.util.UUID.randomUUID().toString(),kind,model)else all};library=false}}},confirmButton={TextButton(onClick={library=false}){Text("Fechar")}})
- levelId?.let{id->state.inserts.firstOrNull{it.id==id}?.let{s->AlertDialog(onDismissRequest={levelId=null},title={Text(FxPresets.label(s))},text={Column{Text("Intensidade: "+(Inserts.intensity(s)*100).roundToInt()+"%");Slider(Inserts.intensity(s).coerceIn(0f,1f),{value->edit{all->all.map{if(it.id==id)Inserts.intensity(it,value)else it}}},enabled=enabled&&s.enabled)}},confirmButton={TextButton(onClick={levelId=null}){Text("Concluir")}})}}
+ levelId?.let{id->state.inserts.firstOrNull{it.id==id}?.let{s->AlertDialog(onDismissRequest={levelId=null},title={Text(FxPresets.label(s))},text={Column{Text("Mix do slot (Dry/Wet): "+(Inserts.intensity(s)*100).roundToInt()+"%");Slider(Inserts.intensity(s).coerceIn(0f,1f),{value->edit{all->all.map{if(it.id==id)Inserts.intensity(it,value)else it}}},enabled=enabled&&s.enabled)}},confirmButton={TextButton(onClick={levelId=null}){Text("Concluir")}})}}
 }

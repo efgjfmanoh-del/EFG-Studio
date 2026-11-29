@@ -11,8 +11,8 @@ object Inserts {
  fun analogCompressor(kind:Kind)=kind==Kind.FET||kind==Kind.VCA||kind==Kind.VARIMU
  fun compressionAnalyzer(kind:Kind)=kind==Kind.COMP||kind==Kind.MULTIBAND
  fun nativeMix(kind:Kind)=kind in setOf(Kind.TUNE,Kind.COMP,Kind.FET,Kind.VCA,Kind.VARIMU,Kind.OPTO,Kind.DYNAMIC_EQ,Kind.DEESSER,Kind.GATE,Kind.MULTIBAND,Kind.DELAY,Kind.REVERB,Kind.CHORUS,Kind.SATURATOR,Kind.WIDTH)
- fun intensity(s:Slot)=if(nativeMix(s.kind))s.mix else s.blend
- fun intensity(s:Slot,value:Float)=if(nativeMix(s.kind))s.copy(mix=value.coerceIn(0f,1f))else s.copy(blend=value.coerceIn(0f,1f))
+ fun intensity(s:Slot)=s.blend
+ fun intensity(s:Slot,value:Float)=s.copy(blend=value.coerceIn(0f,1f))
  fun legacy(hp:Boolean,drive:Float):List<Slot> = buildList{
   if(hp)add(Slot("legacy-filter",Kind.FILTER,a=80f))
   if(drive>0f)add(Slot("legacy-drive",Kind.DRIVE,a=drive))
@@ -51,6 +51,7 @@ object Inserts {
    var eqSlot:Slot?=null;var eqBands:List<MultiEq.Band> = emptyList()
    val suite=if(kind in listOf(Kind.FILTER,Kind.EQ,Kind.PARAMETRIC,Kind.MULTI_EQ,Kind.COMP,Kind.OPTO,Kind.FET,Kind.VCA,Kind.VARIMU,Kind.DRIVE,Kind.TUNE))null else FxSuite.Processor(kind,model)
    val tune=if(kind==Kind.TUNE)TuneInsert.Processor() else null
+   val dryAlign=if(kind==Kind.TUNE)AlignmentDelay().also{it.configure(LiveTuneShift.DELAY)}else null
    fun close(){tune?.close()}
    val z1=DoubleArray(2);val z2=DoubleArray(2)
   }
@@ -71,8 +72,10 @@ object Inserts {
     if(capture!=null){left.copyInto(capture.preL,0,0,n);right.copyInto(capture.preR,0,0,n)}
     if(!s.enabled){states.remove(s.id)?.close();if(capture!=null){left.copyInto(capture.postL,0,0,n);right.copyInto(capture.postR,0,0,n);capture.found=true};continue}
     val old=states[s.id];val state=if(old?.kind==s.kind&&old.model==s.model)old else State(s.kind,s.model).also{old?.close();states[s.id]=it}
-    val blend=if(s.kind==Kind.TUNE)1f else s.blend.coerceIn(0f,1f)
-    if(blend<1f){if(n>dryL.size){dryL=FloatArray(n);dryR=FloatArray(n)};left.copyInto(dryL,0,0,n);right.copyInto(dryR,0,0,n)}
+    val blend=s.blend.coerceIn(0f,1f)
+    // Always advance the delayed dry path, including at 100%, for seamless blend edits.
+    if(state.dryAlign!=null){if(n>dryL.size){dryL=FloatArray(n);dryR=FloatArray(n)};left.copyInto(dryL,0,0,n);right.copyInto(dryR,0,0,n);state.dryAlign.process(dryL,dryR,n)}
+    if(blend<1f&&state.dryAlign==null){if(n>dryL.size){dryL=FloatArray(n);dryR=FloatArray(n)};left.copyInto(dryL,0,0,n);right.copyInto(dryR,0,0,n)}
     when(s.kind){
      Kind.TUNE->{state.tune!!.process(s,left,right,n);prefixLatency+=LiveTuneShift.DELAY}
      Kind.FILTER->{val alpha=coefficient(s.a.coerceIn(20f,500f))
