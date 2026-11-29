@@ -10,9 +10,11 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror -I"$src" "$src/dsp_pitch.cpp" automatio
 "$out/pitch-intelligence-test"
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -I"$src" "$src/dsp_formant.cpp" automation/native_formant_test.cpp -o "$out/formant-test"
 "$out/formant-test"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I"$src" "$src/dsp_live_shift.cpp" automation/native_live_shift_test.cpp -o "$out/live-shift-test"
+"$out/live-shift-test"
 g++ -std=c++17 -O2 -pthread -Wall -Wextra -Werror -I"$src" automation/native_queue_test.cpp -o "$out/queue-test"
 "$out/queue-test"
 if [[ "${1:-}" == "--jni" ]]; then
   : "${JAVA_HOME:?JAVA_HOME required}"
-  g++ -std=c++17 -O2 -Wall -Wextra -Werror -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" "$src/dsp_pitch.cpp" "$src/dsp_formant.cpp" "$src/dsp_jni.cpp" -o "$out/libefgdsp.so"
+  g++ -std=c++17 -O2 -Wall -Wextra -Werror -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" "$src/dsp_pitch.cpp" "$src/dsp_formant.cpp" "$src/dsp_live_shift.cpp" "$src/dsp_jni.cpp" -o "$out/libefgdsp.so"
 fi

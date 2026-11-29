@@ -219,6 +219,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   }catch(e:Exception){error=e.message?:e.javaClass.simpleName}
   finally{
    monitorActive=false;livePitch=null
+   try{liveShift.close()}catch(_:Exception){}
    try{native?.let{underruns=it.info()[5]}}catch(_:Exception){};try{native?.close()}catch(_:Exception){}
    try{input?.stop()}catch(_:Exception){};try{input?.release()}catch(_:Exception){}
    try{output?.pause();output?.flush()}catch(_:Exception){};try{output?.release()}catch(_:Exception){}

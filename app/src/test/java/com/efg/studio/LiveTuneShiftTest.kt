@@ -11,13 +11,13 @@ class LiveTuneShiftTest{
    engine.process(x,y,x.size,220.0,semitones,5f)
    val target=220*2.0.pow(semitones/12)
    assertTrue(power(y,12000,target)>power(y,12000,220.0)*4)
-   assertArrayEquals(original,x,0f);assertTrue(y.all{it.isFinite()&&abs(it)<=32768})
+   assertArrayEquals(original,x,0f);assertTrue(y.all{it.isFinite()&&abs(it)<=32768});engine.close()
   }
  }
  @Test fun unvoicedDelayAndReset(){
   val x=FloatArray(4096);x[0]=1000f;val y=FloatArray(x.size);val engine=LiveTuneShift()
   engine.process(x,y,x.size,null,0.0,60f)
   assertEquals(1000f,y[LiveTuneShift.DELAY],0f);assertEquals(1,y.count{it!=0f})
-  engine.reset();engine.process(FloatArray(4096),y,y.size,null,0.0,60f);assertTrue(y.all{it==0f})
+  engine.reset();engine.process(FloatArray(4096),y,y.size,null,0.0,60f);assertTrue(y.all{it==0f});engine.close()
  }
 }

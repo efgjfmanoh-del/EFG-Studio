@@ -32,7 +32,7 @@ import kotlin.math.*
    Column(Modifier.weight(1f)){Text("Retorno afinado · experimental",fontWeight=FontWeight.Bold);Text("Só fones/USB, com monitoramento FX. Ative antes da sessão.",fontSize=11.sp,color=c.onSurfaceVariant)}
    Switch(checked=liveTuneEnabled,onCheckedChange=onLiveTuneEnabled,enabled=canToggleLiveTune)
   }
-  if(liveTuneEnabled)Text("Atraso nominal do algoritmo: 29,3 ms, além do hardware. Retorno limpo ignora o efeito. WAV sempre seco.",fontSize=11.sp,color=c.onSurfaceVariant)
+  if(liveTuneEnabled)Text("Atraso nominal do algoritmo: 16 ms (taps móveis), além do hardware. Retorno limpo ignora o efeito. WAV sempre seco.",fontSize=11.sp,color=c.onSurfaceVariant)
   if(liveEnabled||liveTuneEnabled){
    val pitch=liveReading
    if(pitch==null)Text("Aguardando voz tonal · inicie REC ou monitoramento",fontSize=12.sp,color=c.onSurfaceVariant)
