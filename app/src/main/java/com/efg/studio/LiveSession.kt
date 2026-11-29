@@ -169,7 +169,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     if(requested!=tapLane||requestedSlot!=tapSlot){tapLane=requested;tapSlot=requestedSlot;tapOffset=0;analysisFrame=null}
     if(tapLane.isNotEmpty()){
      val takeCount=min(n,tap.size-tapOffset)
-     if(dsp.copyStereoTap(tapLane,preL,preR,postL,postR,tapOffset,takeCount)){tapOffset+=takeCount;if(tapOffset==tap.size){analysisFrame=AnalysisFrame(tapLane,tapSlot,preL.copyOf(),preR.copyOf(),postL.copyOf(),postR.copyOf(),(MixRack.index(tapLane)?.let{state.rack.channel(it).inserts}?:state.channels[tapLane]?.inserts.orEmpty()).filter{it.enabled}.flatMap{s->listOf(s.id to dsp.gainReduction(tapLane,s.id))+(if(s.kind==Inserts.Kind.MULTI_EQ)s.bands.filter{it.enabled&&it.dynamic}.map{b->val key=s.id+"/"+b.id;key to dsp.gainReduction(tapLane,key)}else emptyList())}.toMap());tapOffset=0}}
+     if(dsp.copyStereoTap(tapLane,preL,preR,postL,postR,tapOffset,takeCount)){tapOffset+=takeCount;if(tapOffset==tap.size){analysisFrame=AnalysisFrame(tapLane,tapSlot,preL.copyOf(),preR.copyOf(),postL.copyOf(),postR.copyOf(),(MixRack.index(tapLane)?.let{state.rack.channel(it).inserts}?:state.channels[tapLane]?.inserts.orEmpty()).filter{it.enabled}.flatMap{s->listOf(s.id to dsp.gainReduction(tapLane,s.id))+(if(s.kind==Inserts.Kind.MULTI_EQ)s.bands.filter{it.enabled&&it.dynamic}.map{b->val key=s.id+"/"+b.id;key to dsp.gainReduction(tapLane,key)}else if(s.kind==Inserts.Kind.MULTIBAND)(0..2).map{k->val key=s.id+"/"+k;key to dsp.gainReduction(tapLane,key)}else emptyList())}.toMap());tapOffset=0}}
     }
     if(click!=null&&!listenOnly&&(micId==null||safe))click.mix(mixed,n,position)
     if((preferredOut!=null&&routedOut==null)||(listenOnly&&!monitorActive))mixed.fill(0,0,n*2)

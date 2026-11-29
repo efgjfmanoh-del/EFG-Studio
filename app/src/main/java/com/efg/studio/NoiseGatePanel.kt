@@ -30,8 +30,7 @@ object GatePresets {
  fun fmt(x:Float?)=x?.let{String.format(java.util.Locale.ROOT,"%.1f dB",it)}?:"—"
  Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
   Row(verticalAlignment=Alignment.CenterVertically){Text("EFG Noise Gate",fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));HelpDot("Noise Gate","Atenua o sinal abaixo do limiar; não remove ruído que coincide com a voz. Use Range moderado e Hold/Release para preservar finais de palavras.")}
-  Text("Presets iniciais · ajuste o Threshold ao ruído real",fontSize=11.sp,color=c.onSurfaceVariant)
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)){GatePresets.all.forEach{p->OutlinedButton(onClick={change{GatePresets.apply(it,p)}},enabled=on,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=2.dp)){Text(p.name,fontSize=10.sp)}}}
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){FilterChip(s.model!="expander",{change{it.copy(model="")}},label={Text("Gate")},enabled=on);FilterChip(s.model=="expander",{change{it.copy(model="expander")}},label={Text("Expander")},enabled=on)}
   Column(Modifier.fillMaxWidth().background(c.surfaceContainerLowest,RoundedCornerShape(8.dp)).padding(8.dp)){
    Text("Curva estática do gate · sem envelope temporal",fontSize=10.sp,color=c.onSurfaceVariant)
    Canvas(Modifier.fillMaxWidth().height(140.dp)){

@@ -40,6 +40,7 @@ object FxSuite {
   private val gains=FloatArray(3){1f}
   private var env=1f;private var hold=0;private var gateOpen=false
   var reduction=0f;private set
+  fun bandReduction(index:Int)=if(kind==Inserts.Kind.MULTIBAND&&index in gains.indices)(-20f*log10(gains[index].coerceAtLeast(.000001f))).coerceAtLeast(0f)else 0f
   private fun idx(n:Int)=(pos-n+size)%size
   private fun read(a:FloatArray,delay:Float):Float{val d=delay.coerceIn(1f,(size-2).toFloat());val i=d.toInt();val f=d-i;return a[idx(i)]*(1-f)+a[idx(i+1)]*f}
   private fun ensureDelay(frames:Int){val next=frames.coerceIn(2,288000)+2;if(next<=size)return;val a=FloatArray(next);val b=FloatArray(next);for(i in 1 until size){a[next-i]=dl[idx(i)];b[next-i]=dr[idx(i)]};dl=a;dr=b;size=next;pos=0}
@@ -85,14 +86,15 @@ object FxSuite {
     }
     Inserts.Kind.MULTIBAND->{
      val crossoverL=exp(-2f*PI.toFloat()*s.extra.coerceIn(100f,500f)/48000);val crossoverH=exp(-2f*PI.toFloat()*s.extra2.coerceIn(1500f,8000f)/48000)
-     val threshold=db(s.a.coerceIn(-48f,0f))*32768f;val ratio=s.b.coerceIn(1f,20f);val makeup=db(s.c.coerceIn(-6f,12f))
+     val bands=List(3){Inserts.bandDynamics(s,it)}
+     val thresholds=FloatArray(3){db(bands[it].threshold.coerceIn(-48f,0f))*32768f};val ratios=FloatArray(3){bands[it].ratio.coerceIn(1f,20f)};val makeup=FloatArray(3){db(bands[it].makeup.coerceIn(-6f,12f))};val attacks=FloatArray(3){smoothing(bands[it].attack.coerceIn(.1f,100f))};val releases=FloatArray(3){smoothing(bands[it].release.coerceIn(10f,1000f))}
      for(i in 0 until n){val x=l[i];val y=r[i]
       lo[0]=crossoverL*lo[0]+(1-crossoverL)*x;lo[1]=crossoverL*lo[1]+(1-crossoverL)*y
       hi[0]=crossoverH*hi[0]+(1-crossoverH)*x;hi[1]=crossoverH*hi[1]+(1-crossoverH)*y
       var outL=0f;var outR=0f
       for(k in 0..2){val a=when(k){0->lo[0];1->hi[0]-lo[0];else->x-hi[0]};val b=when(k){0->lo[1];1->hi[1]-lo[1];else->y-hi[1]}
-       val t=target(max(abs(a),abs(b)),threshold,ratio);val g=gains[k];val coef=if(t<g)attack else release;gains[k]=coef*g+(1-coef)*t;outL+=a*gains[k];outR+=b*gains[k]}
-      l[i]=x*(1-wet)+outL*makeup*wet;r[i]=y*(1-wet)+outR*makeup*wet
+       val t=if(bands[k].enabled)target(max(abs(a),abs(b)),thresholds[k],ratios[k])else 1f;val g=gains[k];val coef=if(t<g)attacks[k] else releases[k];gains[k]=if(bands[k].enabled)coef*g+(1-coef)*t else 1f;val gain=if(bands[k].enabled)gains[k]*makeup[k] else 1f;outL+=a*gain;outR+=b*gain}
+      l[i]=x*(1-wet)+outL*wet;r[i]=y*(1-wet)+outR*wet
      };env=gains.minOrNull()?:1f
     }
     Inserts.Kind.DELAY->{

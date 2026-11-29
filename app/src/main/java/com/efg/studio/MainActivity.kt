@@ -82,8 +82,10 @@ class MainActivity:ComponentActivity(){
  private fun slots(l:Lane)=l.inserts?:Inserts.legacy(l.hp,l.drive)
  private fun encodeBands(s:Inserts.Slot)=JSONArray().also{arr->s.bands.forEach{b->arr.put(JSONObject().put("id",b.id).put("type",b.type.name).put("hz",b.hz.toDouble()).put("gain",b.gain.toDouble()).put("q",b.q.toDouble()).put("enabled",b.enabled).put("dynamic",b.dynamic).put("threshold",b.threshold.toDouble()).put("range",b.range.toDouble()))}}
  private fun decodeBands(s:JSONObject):List<MultiEq.Band>{val arr=s.optJSONArray("bands")?:return emptyList();return (0 until minOf(arr.length(),MultiEq.MAX_BANDS)).mapNotNull{i->try{val b=arr.getJSONObject(i);MultiEq.Band(b.getString("id"),MultiEq.Type.valueOf(b.getString("type")),b.optDouble("hz",1000.0).toFloat().coerceIn(20f,20000f),b.optDouble("gain",0.0).toFloat().coerceIn(-18f,18f),b.optDouble("q",1.0).toFloat().coerceIn(.1f,12f),b.optBoolean("enabled",true),b.optBoolean("dynamic",false),b.optDouble("threshold",-24.0).toFloat().coerceIn(-60f,0f),b.optDouble("range",6.0).toFloat().coerceIn(0f,18f))}catch(_:Exception){null}}}
- private fun encodeSlots(l:Lane):JSONArray=JSONArray().also{arr->slots(l).forEach{s->arr.put(JSONObject().put("id",s.id).put("kind",s.kind.name).put("enabled",s.enabled).put("a",s.a.toDouble()).put("b",s.b.toDouble()).put("c",s.c.toDouble()).put("attack",s.attack.toDouble()).put("release",s.release.toDouble()).put("mix",s.mix.toDouble()).put("bands",encodeBands(s)).put("extra",s.extra.toDouble()).put("extra2",s.extra2.toDouble()).put("model",s.model).put("blend",s.blend.toDouble()))}}
- private fun decodeSlots(o:JSONObject):List<Inserts.Slot>?=o.optJSONArray("inserts")?.let{arr->(0 until minOf(arr.length(),12)).mapNotNull{i->try{val s=arr.getJSONObject(i);Inserts.Slot(s.getString("id"),Inserts.Kind.valueOf(s.getString("kind")),s.optBoolean("enabled",true),s.optDouble("a",0.0).toFloat(),s.optDouble("b",0.0).toFloat(),s.optDouble("c",0.0).toFloat(),s.optDouble("attack",5.0).toFloat(),s.optDouble("release",100.0).toFloat(),s.optDouble("mix",1.0).toFloat(),decodeBands(s),s.optDouble("extra",0.0).toFloat(),s.optDouble("extra2",0.0).toFloat(),s.optString("model"),s.optDouble("blend",1.0).toFloat().takeIf{it.isFinite()}?.coerceIn(0f,1f)?:1f)}catch(_:Exception){null}}}
+ private fun encodeCompressionBands(s:Inserts.Slot)=JSONArray().also{a->s.compressionBands.take(3).forEach{b->a.put(JSONObject().put("threshold",b.threshold.toDouble()).put("ratio",b.ratio.toDouble()).put("makeup",b.makeup.toDouble()).put("attack",b.attack.toDouble()).put("release",b.release.toDouble()).put("enabled",b.enabled))}}
+ private fun decodeCompressionBands(s:JSONObject):List<Inserts.BandDynamics>{val a=s.optJSONArray("compressionBands")?:return emptyList();if(a.length()!=3)return emptyList();return runCatching{List(3){i->val b=a.getJSONObject(i);Inserts.BandDynamics(b.optDouble("threshold",-18.0).toFloat().coerceIn(-48f,0f),b.optDouble("ratio",3.0).toFloat().coerceIn(1f,20f),b.optDouble("makeup",0.0).toFloat().coerceIn(-6f,12f),b.optDouble("attack",5.0).toFloat().coerceIn(.1f,100f),b.optDouble("release",100.0).toFloat().coerceIn(10f,1000f),b.optBoolean("enabled",true))}}.getOrDefault(emptyList())}
+ private fun encodeSlots(l:Lane):JSONArray=JSONArray().also{arr->slots(l).forEach{s->arr.put(JSONObject().put("id",s.id).put("kind",s.kind.name).put("enabled",s.enabled).put("a",s.a.toDouble()).put("b",s.b.toDouble()).put("c",s.c.toDouble()).put("attack",s.attack.toDouble()).put("release",s.release.toDouble()).put("mix",s.mix.toDouble()).put("bands",encodeBands(s)).put("extra",s.extra.toDouble()).put("extra2",s.extra2.toDouble()).put("model",s.model).put("blend",s.blend.toDouble()).put("compressionBands",encodeCompressionBands(s)))}}
+ private fun decodeSlots(o:JSONObject):List<Inserts.Slot>?=o.optJSONArray("inserts")?.let{arr->(0 until minOf(arr.length(),12)).mapNotNull{i->try{val s=arr.getJSONObject(i);Inserts.Slot(s.getString("id"),Inserts.Kind.valueOf(s.getString("kind")),s.optBoolean("enabled",true),s.optDouble("a",0.0).toFloat(),s.optDouble("b",0.0).toFloat(),s.optDouble("c",0.0).toFloat(),s.optDouble("attack",5.0).toFloat(),s.optDouble("release",100.0).toFloat(),s.optDouble("mix",1.0).toFloat(),decodeBands(s),s.optDouble("extra",0.0).toFloat(),s.optDouble("extra2",0.0).toFloat(),s.optString("model"),s.optDouble("blend",1.0).toFloat().takeIf{it.isFinite()}?.coerceIn(0f,1f)?:1f,decodeCompressionBands(s))}catch(_:Exception){null}}}
  private fun editSlots(id:String,edit:(List<Inserts.Slot>)->List<Inserts.Slot>){val i=MixRack.index(id);if(i!=null)updateRack(rack.edit(i){it.copy(inserts=edit(it.inserts).take(MixRack.SLOTS))})else change(id){it.copy(inserts=edit(slots(it)).take(12))}}
  private fun editSlot(id:String,sid:String,edit:(Inserts.Slot)->Inserts.Slot){editSlots(id){all->all.map{if(it.id==sid)edit(it)else it}}}
 
@@ -913,7 +915,7 @@ class MainActivity:ComponentActivity(){
    if((page=="FX"||floatingSlot!=null)&&(playing||recording||monitorOnly)&&session!=null){
     session.analysisSlot=meterSlot;session.analysisLane=fx
     var previous:LiveSession.AnalysisFrame?=null
-    try{while(true){val frame=session.analysisFrame;if(frame!=null&&frame.lane==fx&&frame.slot==meterSlot&&frame!==previous){previous=frame;reductions=frame.reduction;val isOpto=MixRack.index(fx)?.let{rack.channel(it).inserts}?.firstOrNull{it.id==meterSlot}?.kind==Inserts.Kind.OPTO||lanes.firstOrNull{it.id==fx}?.let{slots(it).firstOrNull{item->item.id==meterSlot}?.kind}==Inserts.Kind.OPTO;val measured=withContext(Dispatchers.Default){Pair((if(isOpto)null else SignalMeter.spectrum(frame.preL,frame.preR)) to (if(isOpto)null else SignalMeter.spectrum(frame.postL,frame.postR)),SignalMeter.measure(frame.preL,frame.preR) to SignalMeter.measure(frame.postL,frame.postR))};inputSpectrum=measured.first.first;spectrum=measured.first.second;preLevel=measured.second.first;postLevel=measured.second.second};delay(80)}}
+    try{while(true){val frame=session.analysisFrame;if(frame!=null&&frame.lane==fx&&frame.slot==meterSlot&&frame!==previous){previous=frame;reductions=frame.reduction;val selectedKind=MixRack.index(fx)?.let{rack.channel(it).inserts}?.firstOrNull{it.id==meterSlot}?.kind?:lanes.firstOrNull{it.id==fx}?.let{slots(it).firstOrNull{item->item.id==meterSlot}?.kind};val isOpto=selectedKind==Inserts.Kind.OPTO||selectedKind?.let{Inserts.analogCompressor(it)}==true||selectedKind in setOf(Inserts.Kind.GATE,Inserts.Kind.LIMITER,Inserts.Kind.TUNE,Inserts.Kind.DELAY,Inserts.Kind.REVERB,Inserts.Kind.CHORUS,Inserts.Kind.WIDTH,Inserts.Kind.DRIVE,Inserts.Kind.SATURATOR);val measured=withContext(Dispatchers.Default){Pair((if(isOpto)null else SignalMeter.spectrum(frame.preL,frame.preR)) to (if(isOpto)null else SignalMeter.spectrum(frame.postL,frame.postR)),SignalMeter.measure(frame.preL,frame.preR) to SignalMeter.measure(frame.postL,frame.postR))};inputSpectrum=measured.first.first;spectrum=measured.first.second;preLevel=measured.second.first;postLevel=measured.second.second};delay(80)}}
     finally{session.analysisLane="";session.analysisSlot=""}
    }
   }
@@ -943,34 +945,25 @@ class MainActivity:ComponentActivity(){
           val pre=if(analyzing)inputSpectrum else null;val post=if(analyzing)spectrum else null
           if(!Inserts.nativeMix(s.kind)&&(!floating||s.kind!=Inserts.Kind.MULTI_EQ))FxKnob("Intensidade",s.blend*100f,0f..100f,"%",canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(blend=v/100f)}}
           if(!floating)Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={presetTarget=lane.id to s;presetName=""},enabled=canMix){Text("Presets")};TextButton(onClick={meterSlot=s.id}){Text(if(analyzing)"✓ Analisando este FX" else "Analisar este FX")};HelpDot(s.kind.label,"Efeito individual da pista. Use bypass para comparar e Analisar para medir o sinal antes e depois deste plugin.")}
-          if(s.kind in listOf(Inserts.Kind.FILTER,Inserts.Kind.EQ,Inserts.Kind.PARAMETRIC,Inserts.Kind.COMP,Inserts.Kind.DRIVE))FxGraph(s,post,canMix&&s.enabled){f,g->editSlot(lane.id,s.id){it.copy(a=f,b=g)}}
-          if(s.kind!=Inserts.Kind.MULTI_EQ&&s.kind!=Inserts.Kind.OPTO)SpectrumPanel(pre,post,"Pré/pós deste plugin · selecione Analisar")
+          if(s.kind in listOf(Inserts.Kind.FILTER,Inserts.Kind.EQ,Inserts.Kind.PARAMETRIC,Inserts.Kind.DRIVE))FxGraph(s,post,canMix&&s.enabled){f,g->editSlot(lane.id,s.id){it.copy(a=f,b=g)}}
+          if(s.kind in listOf(Inserts.Kind.DEESSER,Inserts.Kind.DYNAMIC_EQ))FrequencyDynamicsPanel(s,pre,post,if(analyzing)reductions[s.id]else null)
+          if(s.kind in listOf(Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS,Inserts.Kind.LIMITER,Inserts.Kind.SATURATOR,Inserts.Kind.WIDTH,Inserts.Kind.TUNE))PluginSignalCard(s,if(analyzing)preLevel else null,if(analyzing)postLevel else null)
           when(s.kind){
            Inserts.Kind.MULTI_EQ->MultiEqPanel(s,pre,post,canMix&&s.enabled,bandReduction=reductions,output=if(analyzing)postLevel else null){v->editSlot(lane.id,s.id){it.copy(bands=v.take(MultiEq.MAX_BANDS))}}
            Inserts.Kind.FILTER->FxSlider("Corte",s.a,20f..500f,"Hz",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
            Inserts.Kind.EQ->{FxSlider("Graves",s.a,-12f..12f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}};FxSlider("Médios",s.b,-12f..12f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(b=v)}};FxSlider("Agudos",s.c,-12f..12f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(c=v)}}}
            Inserts.Kind.PARAMETRIC->{FxSlider("Frequência",s.a,20f..20000f,"Hz",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}};FxSlider("Ganho",s.b,-18f..18f,"dB",s.enabled){v->editSlot(lane.id,s.id){it.copy(b=v)}};FxSlider("Q",s.c,.1f..12f,"",s.enabled){v->editSlot(lane.id,s.id){it.copy(c=v)}}}
            Inserts.Kind.OPTO->OptoPanel(s,if(analyzing)reductions[s.id]else null,canMix&&s.enabled){f->editSlot(lane.id,s.id,f)}
-           Inserts.Kind.COMP->{
-            GainReductionMeter(if(analyzing)reductions[s.id]else null)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-             FxKnob("Threshold",s.a,-48f..0f,"dB",canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
-             FxKnob("Ratio",s.b,1f..20f,":1",canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(b=v)}}
-             FxKnob("Makeup",s.c,-6f..12f,"dB",canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(c=v)}}
-            }
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-             FxKnob("Attack",s.attack,.1f..100f,"ms",canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(attack=v)}}
-             FxKnob("Release",s.release,10f..1000f,"ms",canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(release=v)}}
-             FxKnob("Mix",s.mix*100f,0f..100f,"%",canMix&&s.enabled){v->editSlot(lane.id,s.id){it.copy(mix=v/100f)}}
-            }
-           }
+           Inserts.Kind.FET,Inserts.Kind.VCA,Inserts.Kind.VARIMU->AnalogCompressorPanel(s,if(analyzing)reductions[s.id]else null,canMix&&s.enabled){f->editSlot(lane.id,s.id,f)}
+           Inserts.Kind.COMP->DigitalCompressorPanel(s,pre,post,if(analyzing)reductions[s.id]else null,if(analyzing)preLevel else null,if(analyzing)postLevel else null,canMix&&s.enabled){f->editSlot(lane.id,s.id,f)}
+           Inserts.Kind.MULTIBAND->MultibandProPanel(s,pre,post,reductions,canMix&&s.enabled){f->editSlot(lane.id,s.id,f)}
            Inserts.Kind.TUNE->{
             TuneInsertPanel(s,songKey,canMix){f->editSlot(lane.id,s.id,f)}
             OutlinedButton(onClick={openTuneGraph(lane.id,s)},enabled=idle&&graphLane(lane.id)!=null,modifier=Modifier.fillMaxWidth()){Text("EFG Tune Graph · editar notas")}
             if(graphLane(lane.id)==null)Text("Selecione um clipe vocal mono ligado a este canal.",fontSize=11.sp)
            }
            Inserts.Kind.GATE->NoiseGatePanel(s,canMix,if(analyzing)reductions[s.id] else null,if(analyzing)preLevel else null,if(analyzing)postLevel else null){f->editSlot(lane.id,s.id,f)}
-           Inserts.Kind.DYNAMIC_EQ,Inserts.Kind.MULTIBAND,Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS,Inserts.Kind.DEESSER,Inserts.Kind.SATURATOR,Inserts.Kind.LIMITER,Inserts.Kind.WIDTH->SuitePanel(s,canMix,if(analyzing)reductions[s.id] else null,exactBpm){f->editSlot(lane.id,s.id,f)}
+           Inserts.Kind.DYNAMIC_EQ,Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS,Inserts.Kind.DEESSER,Inserts.Kind.SATURATOR,Inserts.Kind.LIMITER,Inserts.Kind.WIDTH->SuitePanel(s,canMix,if(analyzing)reductions[s.id] else null,exactBpm){f->editSlot(lane.id,s.id,f)}
            Inserts.Kind.DRIVE->FxSlider("Drive",s.a,0f..1f,"",s.enabled){v->editSlot(lane.id,s.id){it.copy(a=v)}}
           }
   }

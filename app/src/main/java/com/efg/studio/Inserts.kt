@@ -4,9 +4,13 @@ import kotlin.math.*
 
 /** Per-channel insert chain. Each instance owns its filter and envelope history. */
 object Inserts {
- enum class Kind(val label:String,val category:String){FILTER("EFG Filter","Equalizadores"),EQ("EFG EQ · 3 bandas","Equalizadores"),PARAMETRIC("EFG EQ · Paramétrico","Equalizadores"),MULTI_EQ("EFG EQ Professional","Equalizadores"),COMP("EFG Compressor","Compressores"),OPTO("EFG Opto Compressor","Compressores"),DRIVE("EFG Drive","Saturação"),DYNAMIC_EQ("EFG EQ Dynamic","Equalizadores"),MULTIBAND("EFG Multiband Compressor","Compressores"),REVERB("EFG Reverb","Ambiência"),DELAY("EFG Delay","Ambiência"),CHORUS("EFG Chorus","Modulação"),DEESSER("EFG De-Esser","Limpeza de áudio"),GATE("EFG Noise Gate","Limpeza de áudio"),SATURATOR("EFG Saturator","Saturação"),LIMITER("EFG Limiter","Limitação e estéreo"),WIDTH("EFG Stereo Width","Limitação e estéreo"),TUNE("EFG Tune · Auto-Tune","Afinação vocal")}
- data class Slot(val id:String,val kind:Kind,val enabled:Boolean=true,val a:Float=0f,val b:Float=0f,val c:Float=0f,val attack:Float=5f,val release:Float=100f,val mix:Float=1f,val bands:List<MultiEq.Band> = emptyList(),val extra:Float=0f,val extra2:Float=0f,val model:String="",val blend:Float=1f)
- fun nativeMix(kind:Kind)=kind in setOf(Kind.TUNE,Kind.COMP,Kind.OPTO,Kind.DYNAMIC_EQ,Kind.DEESSER,Kind.GATE,Kind.MULTIBAND,Kind.DELAY,Kind.REVERB,Kind.CHORUS,Kind.SATURATOR,Kind.WIDTH)
+ enum class Kind(val label:String,val category:String){FILTER("EFG Filter","Equalizadores"),EQ("EFG EQ · 3 bandas","Equalizadores"),PARAMETRIC("EFG EQ · Paramétrico","Equalizadores"),MULTI_EQ("EFG EQ Professional","Equalizadores"),COMP("EFG Compressor Digital Pro","Compressores"),FET("EFG FET Compressor","Compressores"),VCA("EFG VCA Compressor","Compressores"),VARIMU("EFG Vari-Mu Compressor","Compressores"),OPTO("EFG Opto Compressor","Compressores"),DRIVE("EFG Drive","Saturação"),DYNAMIC_EQ("EFG EQ Dynamic","Equalizadores"),MULTIBAND("EFG Multiband Compressor","Compressores"),REVERB("EFG Reverb","Ambiência"),DELAY("EFG Delay","Ambiência"),CHORUS("EFG Chorus","Modulação"),DEESSER("EFG De-Esser","Limpeza de áudio"),GATE("EFG Noise Gate","Limpeza de áudio"),SATURATOR("EFG Saturator","Saturação"),LIMITER("EFG Limiter","Limitação e estéreo"),WIDTH("EFG Stereo Width","Limitação e estéreo"),TUNE("EFG Tune · Auto-Tune","Afinação vocal")}
+ data class Slot(val id:String,val kind:Kind,val enabled:Boolean=true,val a:Float=0f,val b:Float=0f,val c:Float=0f,val attack:Float=5f,val release:Float=100f,val mix:Float=1f,val bands:List<MultiEq.Band> = emptyList(),val extra:Float=0f,val extra2:Float=0f,val model:String="",val blend:Float=1f,val compressionBands:List<BandDynamics> = emptyList())
+ data class BandDynamics(val threshold:Float=-18f,val ratio:Float=3f,val makeup:Float=0f,val attack:Float=5f,val release:Float=100f,val enabled:Boolean=true)
+ fun bandDynamics(s:Slot,index:Int)=s.compressionBands.getOrNull(index)?:BandDynamics(s.a,s.b,s.c,s.attack,s.release)
+ fun analogCompressor(kind:Kind)=kind==Kind.FET||kind==Kind.VCA||kind==Kind.VARIMU
+ fun compressionAnalyzer(kind:Kind)=kind==Kind.COMP||kind==Kind.MULTIBAND
+ fun nativeMix(kind:Kind)=kind in setOf(Kind.TUNE,Kind.COMP,Kind.FET,Kind.VCA,Kind.VARIMU,Kind.OPTO,Kind.DYNAMIC_EQ,Kind.DEESSER,Kind.GATE,Kind.MULTIBAND,Kind.DELAY,Kind.REVERB,Kind.CHORUS,Kind.SATURATOR,Kind.WIDTH)
  fun intensity(s:Slot)=if(nativeMix(s.kind))s.mix else s.blend
  fun intensity(s:Slot,value:Float)=if(nativeMix(s.kind))s.copy(mix=value.coerceIn(0f,1f))else s.copy(blend=value.coerceIn(0f,1f))
  fun legacy(hp:Boolean,drive:Float):List<Slot> = buildList{
@@ -19,6 +23,9 @@ object Inserts {
   Kind.MULTI_EQ->Slot(id,kind,bands=MultiEq.defaultBands())
   Kind.PARAMETRIC->Slot(id,kind,a=1000f,b=0f,c=1f)
   Kind.COMP->Slot(id,kind,a=-18f,b=3f,c=0f)
+  Kind.FET->Slot(id,kind,a=0f,b=4f,c=0f,attack=.3f,release=80f)
+  Kind.VCA->Slot(id,kind,a=-18f,b=4f,c=0f,attack=10f,release=100f,extra=4f)
+  Kind.VARIMU->Slot(id,kind,a=-16f,b=0f,c=0f,attack=30f,release=300f)
   Kind.OPTO->Slot(id,kind,a=35f,b=0f,c=0f,attack=15f,release=150f,mix=1f)
   Kind.DRIVE->Slot(id,kind,a=.25f)
   Kind.DYNAMIC_EQ->Slot(id,kind,a=3000f,b=-24f,c=2f,extra=9f)
@@ -37,10 +44,11 @@ object Inserts {
   private class State(val kind:Kind,val model:String){
    val low=FloatArray(2);val high=FloatArray(2);val prior=FloatArray(2);val hp=FloatArray(2)
    var gain=1f;var detectorPower=0f;val detectorLow=FloatArray(2)
-   val detectorAlign=if(kind==Kind.COMP||kind==Kind.OPTO)AlignmentDelay() else null
+   val detectorAlign=if(kind==Kind.COMP||kind==Kind.OPTO||analogCompressor(kind))AlignmentDelay() else null
+   val analog=if(analogCompressor(kind))AnalogCompressor.Processor(kind) else null
    val opto=if(kind==Kind.OPTO)OptoCompressor.Processor() else null
    val multi=if(kind==Kind.MULTI_EQ)MultiEq.Processor() else null
-   val suite=if(kind in listOf(Kind.FILTER,Kind.EQ,Kind.PARAMETRIC,Kind.MULTI_EQ,Kind.COMP,Kind.OPTO,Kind.DRIVE,Kind.TUNE))null else FxSuite.Processor(kind,model)
+   val suite=if(kind in listOf(Kind.FILTER,Kind.EQ,Kind.PARAMETRIC,Kind.MULTI_EQ,Kind.COMP,Kind.OPTO,Kind.FET,Kind.VCA,Kind.VARIMU,Kind.DRIVE,Kind.TUNE))null else FxSuite.Processor(kind,model)
    val tune=if(kind==Kind.TUNE)TuneInsert.Processor() else null
    fun close(){tune?.close()}
    val z1=DoubleArray(2);val z2=DoubleArray(2)
@@ -49,7 +57,7 @@ object Inserts {
   private var activeSlots:List<Slot>?=null
   private var dryL=FloatArray(256);private var dryR=FloatArray(256)
   override fun close(){states.values.forEach{it.close()};states.clear();activeSlots=null}
-  fun reductionDb(id:String):Float{val split=id.indexOf("/");if(split>=0)return states[id.substring(0,split)]?.multi?.reduction(id.substring(split+1))?:0f;return states[id]?.let{it.multi?.maximumReduction()?:it.opto?.reduction?:it.suite?.reduction?:if(it.kind==Kind.COMP)(-20f*log10(it.gain.coerceAtLeast(.000001f))).coerceAtLeast(0f)else 0f}?:0f}
+  fun reductionDb(id:String):Float{val split=id.indexOf("/");if(split>=0){val st=states[id.substring(0,split)]?:return 0f;val key=id.substring(split+1);return st.multi?.reduction(key)?:key.toIntOrNull()?.let{st.suite?.bandReduction(it)}?:0f};return states[id]?.let{it.multi?.maximumReduction()?:it.opto?.reduction?:it.analog?.reduction?:it.suite?.reduction?:if(it.kind==Kind.COMP)(-20f*log10(it.gain.coerceAtLeast(.000001f))).coerceAtLeast(0f)else 0f}?:0f}
   private fun db(v:Float)=10f.pow(v/20f)
   private fun coefficient(hz:Float)=exp(-2f*PI.toFloat()*hz/48000f)
   class Tap(val id:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray){var found=false}
@@ -78,6 +86,7 @@ object Inserts {
       for(i in 0 until n)for(k in 0..1){val buf=if(k==0)left else right;val x=buf[i].toDouble();val y=b.b0*x+state.z1[k];state.z1[k]=b.b1*x-b.a1*y+state.z2[k];state.z2[k]=b.b2*x-b.a2*y;buf[i]=y.toFloat()}
      }
      Kind.OPTO->state.opto!!.process(s,left,right,n,detectorL,detectorR,state.detectorAlign!!,prefixLatency)
+     Kind.FET,Kind.VCA,Kind.VARIMU->state.analog!!.process(s,left,right,n,detectorL,detectorR,state.detectorAlign!!,prefixLatency)
      Kind.COMP->{val threshold=db(s.a.coerceIn(-48f,0f))*32768f;val ratio=s.b.coerceIn(1f,20f);val makeup=db(s.c.coerceIn(-6f,12f));val attack=exp(-1f/(48f*s.attack.coerceIn(.1f,100f)));val release=exp(-1f/(48f*s.release.coerceIn(10f,1000f)));val wet=s.mix.coerceIn(0f,1f);val detectorPole=coefficient(80f);val rmsPole=exp(-1f/(48f*10f))
       // Bus detector is aligned at chain input by MixRack. Only its external
       // signal must follow latency accumulated inside this chain before COMP.
@@ -88,7 +97,7 @@ object Inserts {
        if(delay>0)align.push(detectorL?.get(i)?:0f,detectorR?.get(i)?:0f)
        val dl=if(detectorL==null)left[i]else if(delay>0)align.left else detectorL[i]
        val dr=if(detectorR==null)right[i]else if(delay>0)align.right else detectorR[i]
-       val peak=if(s.model=="glue"){state.detectorLow[0]=detectorPole*state.detectorLow[0]+(1-detectorPole)*dl;state.detectorLow[1]=detectorPole*state.detectorLow[1]+(1-detectorPole)*dr;val a=dl-state.detectorLow[0];val b=dr-state.detectorLow[1];state.detectorPower=rmsPole*state.detectorPower+(1-rmsPole)*max(a*a,b*b);sqrt(state.detectorPower)}else max(abs(dl),abs(dr));val target=if(s.model=="opto"||s.model=="glue"){val above=20f*log10((peak/threshold).coerceAtLeast(.000001f));val knee=if(s.model=="glue")8f else 6f;val gr=when{above<=-knee/2->0f;above>=knee/2->above*(1-1/ratio);else->(1-1/ratio)*(above+knee/2).pow(2)/(2*knee)};db(-gr)}else if(peak>threshold)(threshold/peak).pow(1-1/ratio)else 1f
+       val peak=if(s.model=="glue"){state.detectorLow[0]=detectorPole*state.detectorLow[0]+(1-detectorPole)*dl;state.detectorLow[1]=detectorPole*state.detectorLow[1]+(1-detectorPole)*dr;val a=dl-state.detectorLow[0];val b=dr-state.detectorLow[1];state.detectorPower=rmsPole*state.detectorPower+(1-rmsPole)*max(a*a,b*b);sqrt(state.detectorPower)}else max(abs(dl),abs(dr));val target=if(s.model=="opto"||s.model=="glue"||s.extra>0f){val above=20f*log10((peak/threshold).coerceAtLeast(.000001f));val knee=if(s.model=="glue")8f else if(s.model=="opto")6f else s.extra.coerceIn(.1f,24f);val gr=when{above<=-knee/2->0f;above>=knee/2->above*(1-1/ratio);else->(1-1/ratio)*(above+knee/2).pow(2)/(2*knee)};db(-gr)}else if(peak>threshold)(threshold/peak).pow(1-1/ratio)else 1f
        val coeff=if(target<state.gain)attack else release;state.gain=coeff*state.gain+(1-coeff)*target
        val g=1f-wet+wet*state.gain*makeup;left[i]*=g;right[i]*=g}
      }

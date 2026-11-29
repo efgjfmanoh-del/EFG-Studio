@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.sp
   Inserts.Kind.WIDTH->listOf(K("Width",s.a*100,0f..200f,"%"){s.copy(a=it/100)},mix)
   else->emptyList()
  }
- if(s.kind in listOf(Inserts.Kind.DYNAMIC_EQ,Inserts.Kind.DEESSER,Inserts.Kind.MULTIBAND,Inserts.Kind.GATE,Inserts.Kind.LIMITER))GainReductionMeter(gr)
+ if(s.kind in listOf(Inserts.Kind.MULTIBAND,Inserts.Kind.GATE,Inserts.Kind.LIMITER))GainReductionMeter(gr)
  if(s.kind==Inserts.Kind.DELAY){
   val sync=DelaySync.mode(s)!=0
   Text("Projeto: "+String.format(java.util.Locale.ROOT,"%.2f BPM",bpm.toDouble()),fontSize=12.sp)
