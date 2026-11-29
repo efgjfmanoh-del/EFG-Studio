@@ -9,6 +9,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.animateDpAsState
@@ -847,6 +852,8 @@ class MainActivity:ComponentActivity(){
 
   var mixOpen by remember{mutableStateOf(false)}
   var rackDock by remember(projectId){mutableStateOf(false)}
+  var studioSlotsVisible by remember(projectId){mutableStateOf(false)}
+  LaunchedEffect(rackDock){if(!rackDock)studioSlotsVisible=false}
   LaunchedEffect(inlineMixer){if(!inlineMixer&&rackDock){rackDock=false;if(page=="Estúdio")page="Mix"}}
   val laneHeight by animateDpAsState(if(mixOpen)158.dp else 76.dp,tween(if(motion=="Suave")220 else 0),label="mixHeight")
   var zoom by remember{mutableFloatStateOf(1f)}
@@ -1042,12 +1049,15 @@ class MainActivity:ComponentActivity(){
         val l=active
         AlertDialog(onDismissRequest={mixOpen=false},title={Text("Mix · "+l.name)},text={Column(Modifier.fillMaxWidth().heightIn(max=360.dp).verticalScroll(rememberScrollState())){MixerStrip(index=lanes.indexOf(l)+1,name=l.name,color=Color(laneColor(l)),gain=l.gain,pan=l.pan,muted=l.muted,solo=l.solo,selected=true,enabled=canMix,fxCount=slots(l).size,route=rack.assigned(l.id),channels=rack.channels,onRoute={assignLane(l,it)},onChannelFx={mixOpen=false;rackSelected=rack.assigned(l.id);fx=MixRack.id(rackSelected);fxFrom="Estúdio";page="FX"},onSelect={},onGain={v->change(l.id){it.copy(gain=v)}},onPan={v->change(l.id){it.copy(pan=v)}},onMute={change(l.id){it.copy(muted=!it.muted)}},onSolo={change(l.id){it.copy(solo=!it.solo)}},onFx={mixOpen=false;fx=l.id;fxFrom="Estúdio";page="FX"},position=l.start/48f,maxPosition=maxOf(1f,(Wav.MAX_FRAMES-length(l))/48f),positionEnabled=idle&&l.frames>0,onPosition={v->change(l.id){it.copy(start=v.toInt()*48)}})}},confirmButton={TextButton(onClick={mixOpen=false}){Text("Fechar")}})
        }
-       if(rackDock)Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface,RoundedCornerShape(8.dp)),verticalAlignment=Alignment.CenterVertically){
-        TextButton(onClick={rackDock=!rackDock;if(rackDock){mixOpen=false;rackSelected=active?.let{rack.assigned(it.id)}?:0}},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=4.dp)){MixerMark();Spacer(Modifier.width(6.dp));Text(if(rackDock)"Mix / Roteamento  ▾" else "Mix / Roteamento  ▸",fontSize=12.sp,fontWeight=FontWeight.SemiBold)}
-        TextButton(onClick={page="Mix"},contentPadding=PaddingValues(horizontal=4.dp)){Text("Expandir",fontSize=11.sp)}
-       }
        if(rackDock){
-        MixRackPanel(rack,rackSelected,{if(rackSelected==it)showChannelWave=!showChannelWave else{rackSelected=it;showChannelWave=true}},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1.35f).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(14.dp)).padding(4.dp),{updateRack(it)},{i->fx=MixRack.id(i);fxFrom="Estúdio";page="FX"},compact=true,masterPeak=peakFrame.master,metersLive=playing||recording||monitorOnly,rackPeaks=peakFrame.rack,channelPreview=if(showChannelWave){{SelectedBusWave()}}else null)
+        Column(Modifier.weight(if(studioSlotsVisible)1.8f else .95f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){
+         AnimatedVisibility(visible=studioSlotsVisible,enter=expandVertically(animationSpec=tween(if(motion=="Suave")180 else 0))+fadeIn(animationSpec=tween(if(motion=="Suave")150 else 0)),exit=shrinkVertically(animationSpec=tween(120))+fadeOut()){
+          Crossfade(targetState=rackSelected,animationSpec=tween(if(motion=="Suave")160 else 0),label="studioChannelSlots"){channel->
+           StudioSlotsStrip(channel,rack.channel(channel),canMix,Modifier.fillMaxWidth(),{editSlots(MixRack.id(channel),it)},{sid->fx=MixRack.id(channel);fxFrom="Estúdio";page="FX";meterSlot=sid})
+          }
+         }
+         MixRackPanel(rack,rackSelected,{rackSelected=it;studioSlotsVisible=true},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1f).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(10.dp)).padding(2.dp),{updateRack(it)},{i->rackSelected=i;studioSlotsVisible=true},compact=true,masterPeak=peakFrame.master,metersLive=metersLive,rackPeaks=peakFrame.rack,inlineControls=true)
+        }
        }
 
       }

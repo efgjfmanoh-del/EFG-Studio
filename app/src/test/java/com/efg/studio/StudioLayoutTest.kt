@@ -86,6 +86,7 @@ class StudioLayoutTest {
   assertEquals(34f,StudioLayoutPolicy.mixerFaderHeight(160f,false),.001f);assertEquals(122f,StudioLayoutPolicy.mixerFaderHeight(500f,false),.001f)
   assertEquals(76f,StudioLayoutPolicy.mixerFaderHeight(500f,true),.001f)
  }
+ @Test fun inlineFadersAdaptToAvailableSpace(){assertEquals(28f,StudioLayoutPolicy.inlineFaderHeight(150f),.001f);assertEquals(55f,StudioLayoutPolicy.inlineFaderHeight(200f),.001f);assertEquals(76f,StudioLayoutPolicy.inlineFaderHeight(300f),.001f)}
  @Test fun monitorRequestIsNotActiveWithoutSafeOutput(){
   assertEquals(0,StudioLayoutPolicy.monitorState(false,false));assertEquals(1,StudioLayoutPolicy.monitorState(true,false));assertEquals(2,StudioLayoutPolicy.monitorState(true,true))
  }

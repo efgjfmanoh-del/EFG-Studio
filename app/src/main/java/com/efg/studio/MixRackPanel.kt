@@ -38,8 +38,21 @@ import kotlin.math.*
    drawLine(Color(0xFF38454B),Offset(x-8.dp.toPx(),top+8.dp.toPx()),Offset(x+8.dp.toPx(),top+8.dp.toPx()),1.dp.toPx())
   }
 }
+@Composable private fun RackPan(value:Float,enabled:Boolean,change:(Float)->Unit){
+ val c=MaterialTheme.colorScheme;val callback by rememberUpdatedState(change)
+ fun at(x:Float,w:Float)=(x/w.coerceAtLeast(1f)*2f-1f).coerceIn(-1f,1f)
+ Column(Modifier.fillMaxWidth().height(22.dp).semantics{contentDescription="Pan do canal";progressBarRangeInfo=ProgressBarRangeInfo(value,-1f..1f);if(enabled)setProgress{callback(it.coerceIn(-1f,1f));true}},horizontalAlignment=Alignment.CenterHorizontally){
+  Text("PAN "+(value*100).roundToInt()+"%",fontSize=9.sp,lineHeight=10.sp,maxLines=1)
+  Canvas(Modifier.fillMaxWidth().weight(1f).pointerInput(enabled){if(enabled)detectTapGestures(onDoubleTap={callback(0f)},onTap={callback(at(it.x,size.width.toFloat()))})}.pointerInput(enabled){if(enabled)detectDragGestures{p,_->p.consume();callback(at(p.position.x,size.width.toFloat()))}}){
+   val y=size.height/2;val x=(value.coerceIn(-1f,1f)+1)*size.width/2
+   drawLine(c.outline,Offset(0f,y),Offset(size.width,y),2.dp.toPx())
+   drawLine(c.onSurfaceVariant,Offset(size.width/2,0f),Offset(size.width/2,size.height),1.dp.toPx())
+   drawCircle(c.primary,3.dp.toPx(),Offset(x.coerceIn(3.dp.toPx(),(size.width-3.dp.toPx()).coerceAtLeast(3.dp.toPx())),y))
+  }
+ }
+}
 private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.Locale.ROOT,"%.1f",20*log10(g))
-@Composable fun MixRackPanel(state:MixRack.State,selected:Int,select:(Int)->Unit,meters:List<MixRack.Meter>,lanes:List<Pair<String,String>>,enabled:Boolean,modifier:Modifier=Modifier,change:(MixRack.State)->Unit,fx:(Int)->Unit,compact:Boolean=false,masterPeak:PeakMeter.Reading?=null,metersLive:Boolean=false,rackPeaks:List<PeakMeter.Reading> = emptyList(),channelPreview:(@Composable ()->Unit)?=null){
+@Composable fun MixRackPanel(state:MixRack.State,selected:Int,select:(Int)->Unit,meters:List<MixRack.Meter>,lanes:List<Pair<String,String>>,enabled:Boolean,modifier:Modifier=Modifier,change:(MixRack.State)->Unit,fx:(Int)->Unit,compact:Boolean=false,masterPeak:PeakMeter.Reading?=null,metersLive:Boolean=false,rackPeaks:List<PeakMeter.Reading> = emptyList(),channelPreview:(@Composable ()->Unit)?=null,inlineControls:Boolean=false){
  val c=MaterialTheme.colorScheme;val ch=state.channel(selected)
  var routeError by remember{mutableStateOf<String?>(null)}
  var routeTarget by remember{mutableIntStateOf(-1)}
@@ -47,7 +60,7 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
  var renameOpen by remember{mutableStateOf(false)}
  var rename by remember(selected,ch.name){mutableStateOf(ch.name)}
  val scroll=rememberScrollState()
- val stripWidth=if(compact)88.dp else 92.dp
+ val stripWidth=if(inlineControls)76.dp else if(compact)88.dp else 92.dp
  val gap=4.dp
 
  val colors=listOf(0L,0xFF33D69BL,0xFFF06A70L,0xFFE9B62FL,0xFF4FB0D8L,0xFFB49DF8L)
@@ -63,15 +76,25 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
    }
    Text(rackDb(b.gain)+" dB",fontSize=10.sp,lineHeight=12.sp)
    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){
-    TrackPeakStrip(if(i==0)masterPeak else rackPeaks.getOrNull(i),metersLive,Modifier.width(44.dp).height(faderHeight+30.dp),floatStage=i!=0,expanded=true)
+    if(inlineControls){
+     val peak=if(i==0)masterPeak else rackPeaks.getOrNull(i)
+     Row(Modifier.width(27.dp).height(faderHeight),horizontalArrangement=Arrangement.spacedBy(2.dp)){
+      SegmentedPeakBar(if(metersLive)peak?.left?:0f else 0f,peak?.held?:0f,Modifier.weight(1f).fillMaxHeight(),vertical=true,segments=12,alerted=peak?.alarm==true)
+      SegmentedPeakBar(if(metersLive)peak?.right?:0f else 0f,peak?.held?:0f,Modifier.weight(1f).fillMaxHeight(),vertical=true,segments=12,alerted=peak?.alarm==true)
+     }
+    }else TrackPeakStrip(if(i==0)masterPeak else rackPeaks.getOrNull(i),metersLive,Modifier.width(44.dp).height(faderHeight+30.dp),floatStage=i!=0,expanded=true)
     RackFader(b.gain,enabled,{v->edit(i){it.copy(gain=v)}},height=faderHeight)
    }
-   Text("GR "+(met?.let{String.format(java.util.Locale.ROOT,"%.1f dB",it.gr)}?:"—"),fontSize=10.sp,lineHeight=12.sp,color=c.onSurfaceVariant,maxLines=1)
-   Row{listOf("M","S").forEach{label->val active=if(label=="M")b.mute else b.solo;Box(Modifier.weight(1f).height(if(dense)24.dp else if(compact)26.dp else 32.dp).padding(1.dp).background(if(active)c.primary.copy(alpha=.35f)else c.background,RoundedCornerShape(4.dp)).clickable(enabled=enabled&&(label=="M"||i!=0)){edit(i){if(label=="M")it.copy(mute=!it.mute)else it.copy(solo=!it.solo)}},contentAlignment=Alignment.Center){Text(label,fontSize=11.sp)}}}
-   Box(Modifier.fillMaxWidth().height(24.dp).clickable(enabled=enabled){edit(i){it.copy(fxBypass=!it.fxBypass)}},contentAlignment=Alignment.Center){Text(if(b.fxBypass)"FX OFF" else "FX ON",fontSize=10.sp,color=if(b.fxBypass)c.onSurfaceVariant else c.primary)}
-   @Composable fun Plugin(modifier:Modifier){Box(modifier.fillMaxWidth().height(if(dense)28.dp else if(compact)24.dp else 30.dp).clickable{select(i);fx(i)},contentAlignment=Alignment.Center){Text(if(b.inserts.isEmpty())"+ Plugin" else "FX "+b.inserts.size+"  +",fontSize=10.sp,color=c.primary,maxLines=1)}}
+   if(inlineControls){
+    val peak=if(i==0)masterPeak else rackPeaks.getOrNull(i)
+    Text((peak?.let{PeakMeter.label(if(metersLive)it.peak else it.held)}?:"—")+" dBFS",fontSize=9.sp,lineHeight=10.sp,maxLines=1,color=c.onSurfaceVariant)
+    RackPan(b.pan,enabled){value->edit(i){it.copy(pan=value)}}
+   }else Text("GR "+(met?.let{String.format(java.util.Locale.ROOT,"%.1f dB",it.gr)}?:"—"),fontSize=10.sp,lineHeight=12.sp,color=c.onSurfaceVariant,maxLines=1)
+   Row{listOf("M","S").forEach{label->val active=if(label=="M")b.mute else b.solo;Box(Modifier.weight(1f).height(if(inlineControls)20.dp else if(dense)24.dp else if(compact)26.dp else 32.dp).padding(1.dp).background(if(active)c.primary.copy(alpha=.35f)else c.background,RoundedCornerShape(4.dp)).clickable(enabled=enabled&&(label=="M"||i!=0)){edit(i){if(label=="M")it.copy(mute=!it.mute)else it.copy(solo=!it.solo)}},contentAlignment=Alignment.Center){Text(label,fontSize=11.sp)}}}
+   Box(Modifier.fillMaxWidth().height(if(inlineControls)18.dp else 24.dp).clickable(enabled=enabled){edit(i){it.copy(fxBypass=!it.fxBypass)}},contentAlignment=Alignment.Center){Text(if(b.fxBypass)"FX OFF" else "FX ON",fontSize=10.sp,color=if(b.fxBypass)c.onSurfaceVariant else c.primary)}
+   @Composable fun Plugin(modifier:Modifier){Box(modifier.fillMaxWidth().height(if(inlineControls)22.dp else if(dense)28.dp else if(compact)24.dp else 30.dp).clickable{select(i);fx(i)},contentAlignment=Alignment.Center){Text(if(b.inserts.isEmpty())"+ Plugin" else "FX "+b.inserts.size+"  +",fontSize=10.sp,color=c.primary,maxLines=1)}}
    @Composable fun Route(modifier:Modifier){Box(modifier){
-    Box(Modifier.fillMaxWidth().height(if(dense)28.dp else if(compact)28.dp else 36.dp).clickable(enabled=enabled&&selected!=0&&i!=selected){routeTarget=i}.semantics{contentDescription=if(i==selected)"Origem selecionada" else "Conectar a "+b.name},contentAlignment=Alignment.Center){Text(if(i==selected)"↓" else "↑",fontSize=if(dense)20.sp else 24.sp,color=if(i==selected||send)c.primary else if(side)Color(0xFFB49DF8)else c.onSurfaceVariant)}
+    Box(Modifier.fillMaxWidth().height(if(inlineControls)22.dp else if(dense)28.dp else if(compact)28.dp else 36.dp).clickable(enabled=enabled&&selected!=0&&i!=selected){routeTarget=i}.semantics{contentDescription=if(i==selected)"Origem selecionada" else "Conectar a "+b.name},contentAlignment=Alignment.Center){Text(if(i==selected)"↓" else "↑",fontSize=if(dense)20.sp else 24.sp,color=if(i==selected||send)c.primary else if(side)Color(0xFFB49DF8)else c.onSurfaceVariant)}
     DropdownMenu(routeTarget==i,{routeTarget=-1}){
      DropdownMenuItem(text={Text(if(send)"Remover envio" else "Rotear áudio")},onClick={routeTarget=-1;if(send)edit(selected){it.copy(sends=it.sends-i)}else route(i,false)})
      DropdownMenuItem(text={Text(if(side)"Remover sidechain" else "Sidechain")},onClick={routeTarget=-1;if(side)edit(i){it.copy(sidechain=null)}else route(i,true)})
@@ -79,17 +102,17 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
      if(b.sidechain!=null&&!side)Text("Sidechain atual: "+state.channel(b.sidechain).name,modifier=Modifier.padding(8.dp),fontSize=11.sp)
     }
    }}
-   if(dense)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Plugin(Modifier.weight(1.7f));Route(Modifier.weight(1f))}
+   if(dense||inlineControls)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Plugin(Modifier.weight(1.7f));Route(Modifier.weight(1f))}
    else{Plugin(Modifier.fillMaxWidth());Route(Modifier.fillMaxWidth())}
   }}
  }
  BoxWithConstraints(modifier.fillMaxWidth()){
-  val dense=StudioLayoutPolicy.denseMixer(maxHeight.value)
-  val faderHeight=StudioLayoutPolicy.mixerFaderHeight(maxHeight.value-(if(channelPreview!=null)80f else 24f),compact).dp
-  Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
-   Row(Modifier.fillMaxWidth().heightIn(min=32.dp),verticalAlignment=Alignment.CenterVertically){
-    Text(if(compact)ch.name else "Mix · Master + 16",fontSize=if(dense)12.sp else 15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
-    Box(Modifier.height(32.dp).clickable{details=true}.padding(horizontal=7.dp),contentAlignment=Alignment.Center){Text("Detalhes",fontSize=11.sp,color=c.primary)}
+  val dense=inlineControls||StudioLayoutPolicy.denseMixer(maxHeight.value)
+  val faderHeight=(if(inlineControls)StudioLayoutPolicy.inlineFaderHeight(maxHeight.value) else StudioLayoutPolicy.mixerFaderHeight(maxHeight.value-(if(channelPreview!=null)80f else 24f),compact)).dp
+  Column(Modifier.fillMaxWidth().then(if(inlineControls)Modifier else Modifier.verticalScroll(rememberScrollState())),verticalArrangement=Arrangement.spacedBy(3.dp)){
+   Row(Modifier.fillMaxWidth().heightIn(min=if(inlineControls)22.dp else 32.dp),verticalAlignment=Alignment.CenterVertically){
+    Text(if(inlineControls)"Canais de Mix" else if(compact)ch.name else "Mix · Master + 16",fontSize=if(dense)12.sp else 15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
+    Box(Modifier.height(if(inlineControls)22.dp else 32.dp).clickable{details=true}.padding(horizontal=7.dp),contentAlignment=Alignment.Center){Text("Detalhes",fontSize=11.sp,color=c.primary)}
     if(!dense)HelpDot("Roteamento","Selecione a origem e toque na seta de outro canal. Verde: envio de áudio. Roxo tracejado: sidechain.")
    }
   if(channelPreview!=null)channelPreview()
