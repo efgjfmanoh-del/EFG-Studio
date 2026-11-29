@@ -47,7 +47,7 @@ object Inserts {
   private var activeSlots:List<Slot>?=null
   private var dryL=FloatArray(256);private var dryR=FloatArray(256)
   override fun close(){states.values.forEach{it.close()};states.clear();activeSlots=null}
-  fun reductionDb(id:String):Float=states[id]?.let{it.suite?.reduction?:if(it.kind==Kind.COMP)(-20f*log10(it.gain.coerceAtLeast(.000001f))).coerceAtLeast(0f)else 0f}?:0f
+  fun reductionDb(id:String):Float{val split=id.indexOf("/");if(split>=0)return states[id.substring(0,split)]?.multi?.reduction(id.substring(split+1))?:0f;return states[id]?.let{it.multi?.maximumReduction()?:it.suite?.reduction?:if(it.kind==Kind.COMP)(-20f*log10(it.gain.coerceAtLeast(.000001f))).coerceAtLeast(0f)else 0f}?:0f}
   private fun db(v:Float)=10f.pow(v/20f)
   private fun coefficient(hz:Float)=exp(-2f*PI.toFloat()*hz/48000f)
   class Tap(val id:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray){var found=false}
