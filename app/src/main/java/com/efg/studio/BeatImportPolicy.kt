@@ -8,10 +8,11 @@ object BeatImportPolicy{
  fun resolve(bpm:Int,exactBpm:Double,key:String,result:BeatIntelligence.Result?):Settings{
   val detectedBpm=result?.bpm?.takeIf{it in 20..300}
   val detectedKey=result?.key?.takeIf{it.isNotBlank()}
+  val detectedExact=result?.exactBpm?.takeIf{detectedBpm!=null&&it.isFinite()&&it in 20.0..300.0}?:detectedBpm?.toDouble()
   val next=detectedBpm?:bpm
   val nextKey=detectedKey?:key
   val tempo=detectedBpm?.let{"$it BPM estimado"}?:"BPM inconclusivo; mantido $bpm"
   val tonality=detectedKey?.let{"Tom estimado: $it"}?:"Tom inconclusivo; mantido $key"
-  return Settings(next,detectedBpm?.toDouble()?:exactBpm,nextKey,"Autoanálise: $tempo · $tonality")
+  return Settings(next,detectedExact?:exactBpm,nextKey,"Autoanálise: $tempo · $tonality")
  }
 }

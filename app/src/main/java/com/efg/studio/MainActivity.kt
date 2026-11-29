@@ -778,6 +778,13 @@ class MainActivity:ComponentActivity(){
  private val diagnosticExporter=registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){uri->
   if(uri!=null)diagnostics.export({contentResolver.openOutputStream(uri,"w")}){ok->runOnUiThread{diagnosticMessage=if(ok)"Relatório exportado. Compartilhe o arquivo para análise." else "Falha ao exportar relatório."}}
  }
+ private var recoveredTakes by mutableStateOf<List<TakeRecovery.Entry>>(emptyList())
+ private var recoveryDialog by mutableStateOf(false)
+ private var recoveryFile:File?=null
+ private val recoveryExporter=registerForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")){uri->
+  val source=recoveryFile;recoveryFile=null
+  if(uri!=null&&source!=null&&idle){busy=true;thread{val result=runCatching{val temp=File(cacheDir,"recover-"+UUID.randomUUID()+".wav");contentResolver.openOutputStream(uri,"w")!!.use{TakeRecovery.export(filesDir,source,temp,it)}};runOnUiThread{if(!closed){busy=false;status=if(result.isSuccess)"Take recuperado exportado; original preservado." else "Erro de recuperação: "+result.exceptionOrNull()?.message}}}}
+ }
  private var exportName by mutableStateOf("")
  private var exportFormat by mutableStateOf(RenderFormat.PCM16)
  private var exportDither by mutableStateOf(false)
@@ -1239,7 +1246,8 @@ class MainActivity:ComponentActivity(){
          beatAnalysis?.let{result->
           Text("Estimativa BPM: "+(result.bpm?.toString()?:"inconclusiva")+" · Tom: "+(result.key?:"inconclusivo"),fontWeight=FontWeight.Bold,fontSize=12.sp)
           Text("Pontuação ritmo: "+String.format(java.util.Locale.ROOT,"%.2f",result.tempoScore)+" · margem tonal: "+String.format(java.util.Locale.ROOT,"%.2f",result.keyScore)+". BPM pode estar em metade/dobro; confirme pelo ouvido.",fontSize=11.sp)
-          Row{TextButton(onClick={result.bpm?.let{bpm=it;exactBpm=it.toDouble();tempo=it.toString();saveProjectInfo()}},enabled=idle&&result.bpm!=null){Text("Aplicar BPM")};TextButton(onClick={result.key?.let{songKey=it;saveProjectInfo()}},enabled=idle&&result.key!=null){Text("Aplicar tom")}}
+          if(result.alternatives.isNotEmpty())Row(Modifier.horizontalScroll(rememberScrollState())){result.alternatives.forEach{candidate->TextButton(onClick={exactBpm=candidate;bpm=candidate.roundToInt();tempo=bpm.toString();saveProjectInfo();live?.snapshot=liveSnapshot()},enabled=idle){Text(String.format(java.util.Locale.ROOT,"%.2f BPM",candidate))}}}
+          Row{TextButton(onClick={result.bpm?.let{bpm=it;exactBpm=result.exactBpm?:it.toDouble();tempo=it.toString();saveProjectInfo()}},enabled=idle&&result.bpm!=null){Text("Aplicar BPM")};TextButton(onClick={result.key?.let{songKey=it;saveProjectInfo()}},enabled=idle&&result.key!=null){Text("Aplicar tom")}}
          }
          Text("Grade: "+exactBpm+" BPM · "+projectMeter+"/4 · início "+firstBarOffset+" s. Delay sincronizado acompanha BPM exato do projeto. O beat importado não é transposto.",fontSize=11.sp)
          if(prefs.contains(projectKey("connectManifest")))Text("Origem: LyricLab · manifesto original, compassos, letra livre e intervalos preservados localmente.",fontSize=11.sp)
@@ -1323,6 +1331,10 @@ class MainActivity:ComponentActivity(){
          Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){OutlinedButton(onClick={diagnosticMark()}){Text("Marcar chiado/estalo",fontSize=11.sp)};OutlinedButton(onClick={diagnosticExporter.launch("EFG-audio-diagnostics.jsonl")}){Text("Exportar relatório",fontSize=11.sp)}}
          if(diagnosticMessage.isNotBlank())Text(diagnosticMessage,fontSize=11.sp)
          Text("O relatório pode identificar causas prováveis; ruído físico sem erro digital pode não gerar indicador. Envie o arquivo ao ChatGPT para análise.",fontSize=10.sp)
+        }
+        Disclosure("Recuperação de gravações",true){
+         Text("Exporte takes interrompidos sem sobrescrever gravações ou projetos.",fontSize=11.sp)
+         OutlinedButton(onClick={busy=true;thread{val found=TakeRecovery.list(filesDir);runOnUiThread{if(!closed){busy=false;recoveredTakes=found;recoveryDialog=true}}}},enabled=idle){Text("Procurar takes recuperáveis")}
         }
         Disclosure("Motor de áudio · Buffer Size",true){
          Row(verticalAlignment=Alignment.CenterVertically){Text((actualBackend?:plannedBackend()).label,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));HelpDot("Buffer Size","Buffer menor pode reduzir atraso de monitoramento, mas exige processamento mais rápido. Se houver estalos ou XRuns, aumente o tamanho. O Android pode aplicar um tamanho diferente.")}
@@ -1483,6 +1495,11 @@ class MainActivity:ComponentActivity(){
     Text("Restaurar uma versão cria uma cópia de segurança do estado atual.",fontSize=11.sp)
    }},confirmButton={TextButton(onClick={historyProject=""}){Text("Fechar")}})
   }
+  if(recoveryDialog)AlertDialog(onDismissRequest={recoveryDialog=false},title={Text("Takes recuperáveis")},text={Column(Modifier.heightIn(max=320.dp).verticalScroll(rememberScrollState())){
+   if(recoveredTakes.isEmpty())Text("Nenhum take parcial recuperável.")
+   recoveredTakes.forEachIndexed{i,e->TextButton(onClick={recoveryFile=e.file;recoveryDialog=false;recoveryExporter.launch("EFG-take-recuperado-"+(i+1)+".wav")},enabled=idle){Text("Take "+(i+1)+" · "+e.bits+" bits · "+String.format(java.util.Locale.ROOT,"%.1f s",e.frames/48000.0))}}
+   Text("A recuperação cria um WAV separado. Importe-o manualmente na pista desejada.",fontSize=11.sp)
+  }},confirmButton={TextButton(onClick={recoveryDialog=false}){Text("Fechar")}})
   if(exportName.isNotEmpty())AlertDialog(onDismissRequest={exportName=""},title={Text("Exportar WAV")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text("Mix estéreo · 48 kHz · offline",fontSize=12.sp)
    RenderFormat.entries.forEach{format->Row(Modifier.fillMaxWidth().clickable{exportFormat=format},verticalAlignment=Alignment.CenterVertically){RadioButton(selected=exportFormat==format,onClick={exportFormat=format});Text(format.label)}}

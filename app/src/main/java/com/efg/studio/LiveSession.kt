@@ -53,7 +53,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   val micIndex=if(micId==null)-1 else ids.lastIndex
   val files=ArrayList<RandomAccessFile>()
   val captureEffects=mutableListOf<android.media.audiofx.AudioEffect>()
-  var output:AudioTrack?=null;var input:AudioRecord?=null;var native:OboeIo?=null;var dry:RandomAccessFile?=null
+  var output:AudioTrack?=null;var input:AudioRecord?=null;var native:OboeIo?=null;var dry:DryTakeWriter?=null
   var captured=0;var error:String?=null
   var readFrames=0L;var firstSavedInputFrame=-1L;val offsets=ArrayList<Int>(9);var lastTimestampCheck=0L;val nativeClock=TakeTiming.ClockDiagnostics()
   val bits=if(capture24&&micId!=null)24 else 16
@@ -78,7 +78,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    }
    if(native!=null){
     actualOutput=preferredOut?.let{AudioRoutes.label(it)};actualInput=preferredIn?.let{AudioRoutes.label(it)}
-    if(micId!=null){actualCapture=captureMode;actualBits=bits;if(take!=null){val file=RandomAccessFile(take,"rw");dry=file;file.setLength(0);Wav.header(file,1,0,bits)}}
+    if(micId!=null){actualCapture=captureMode;actualBits=bits;if(take!=null){dry=DryTakeWriter(take,bits,block)}}
    }else{
    val outMin=AudioTrack.getMinBufferSize(Wav.RATE,AudioFormat.CHANNEL_OUT_STEREO,AudioFormat.ENCODING_PCM_16BIT)
    require(outMin>0){"Saída de áudio indisponível"}
@@ -118,7 +118,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     disable("AGC"){android.media.audiofx.AutomaticGainControl.create(session)}
     disable("NS"){android.media.audiofx.NoiseSuppressor.create(session)}
     disable("AEC"){android.media.audiofx.AcousticEchoCanceler.create(session)}
-    if(take!=null){val file=RandomAccessFile(take,"rw");dry=file;file.setLength(0);Wav.header(file,1,0,bits)}
+    if(take!=null){dry=DryTakeWriter(take,bits,block)}
     rec.startRecording();check(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING){"Microfone não iniciou"}
    }
    }
@@ -158,7 +158,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      for(j in 0 until n){val v=floatMic[j];micPeaks.add(v,v)}
      if(bits==24)diagnostic.captureFloat(floatMic,n)else diagnostic.capture(mic,n)
      if(livePitchEnabled&&sessionLimit==null){if(!tracking){pitchTracker.reset();tracking=true};pitchTracker.push(floatMic,n);livePitch=pitchTracker.reading}else if(tracking){pitchTracker.reset();tracking=false;livePitch=null}
-     if(dry!=null){if(firstSavedInputFrame<0)firstSavedInputFrame=readFrames-n;dry.write(rawMic,0,n*(bits/8));captured+=n};inputPeak=peak/32768f
+     if(dry!=null){if(firstSavedInputFrame<0)firstSavedInputFrame=readFrames-n;dry.offer(rawMic,n);captured+=n};inputPeak=peak/32768f
     }
     val state=if(sessionLimit!=null)fixedSnapshot else snapshot
     for(i in ids.indices){left[i].fill(0f,0,n);right[i].fill(0f,0,n)}
@@ -235,10 +235,9 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    try{native?.let{val v=it.info();underruns=v[5];actualBuffer=actualBuffer?.copy(queued=v[6].takeIf{q->q in 0..v[7]},inputXruns=v[8].takeIf{q->q>=0},lostCaptureFrames=v[9],captureQueued=v[10].takeIf{q->q>=0})}}catch(_:Exception){};try{native?.close()}catch(_:Exception){}
    try{input?.stop()}catch(_:Exception){};captureEffects.forEach{runCatching{it.release()}};try{input?.release()}catch(_:Exception){}
    try{output?.pause();output?.flush()}catch(_:Exception){};try{output?.release()}catch(_:Exception){}
-   try{dry?.let{Wav.header(it,1,captured,bits);PcmSamples.pad(it,captured,bits/8);it.fd.sync()}}catch(e:Exception){error="Falha ao finalizar take: "+e.message;captured=0}
-   try{dry?.close()}catch(_:Exception){}
+   try{dry?.finish()?.let{saved->captured=saved.frames;if(saved.error!=null)error=saved.error}}catch(e:Exception){error="Falha ao finalizar take; parcial preservado: "+e.message;captured=0}
    files.forEach{try{it.close()}catch(_:Exception){}}
-   if(take!=null&&captured==0)take.delete()
+   // DryTakeWriter owns the temporary file and never deletes an existing take.
    quality=diagnostic.snapshot();done(Result(captured,error,quality,actualCapture,underruns,if(error==null&&underruns==0)TakeTiming.stableOffset(offsets)else null))
   }
  }

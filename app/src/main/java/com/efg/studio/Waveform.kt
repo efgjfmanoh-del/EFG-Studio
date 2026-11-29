@@ -9,11 +9,19 @@ object Waveform {
  const val BIN_FRAMES=128
  data class Envelope(val frames:Int,val low:ShortArray,val high:ShortArray){
   init{require(frames>0&&low.size==(frames+BIN_FRAMES-1)/BIN_FRAMES&&high.size==low.size)}
+  // Each level stores extrema of pairs from the previous level. Exact range queries are O(log bins).
+  private val levels:List<Pair<ShortArray,ShortArray>> by lazy{
+   val out=mutableListOf(low to high);var l=low;var h=high
+   while(l.size>1){val n=(l.size+1)/2;val a=ShortArray(n);val b=ShortArray(n);for(i in 0 until n){val j=i*2;val k=min(j+1,l.lastIndex);a[i]=min(l[j],l[k]);b[i]=max(h[j],h[k])};out.add(a to b);l=a;h=b};out
+  }
   fun bounds(from:Int,to:Int):Pair<Float,Float>{
    val a=from.coerceIn(0,frames-1)/BIN_FRAMES
    val b=(to.coerceIn(from.coerceIn(0,frames-1)+1,frames)-1)/BIN_FRAMES
    var lo=32767;var hi=-32768
-   for(i in a..b){lo=min(lo,low[i].toInt());hi=max(hi,high[i].toInt())}
+   var i=a
+   while(i<=b){var level=0;while(level+1<levels.size&&i%(1 shl (level+1))==0&&(1 shl (level+1))<=b-i+1)level++
+    val (l,h)=levels[level];val at=i shr level;lo=min(lo,l[at].toInt());hi=max(hi,h[at].toInt());i+=1 shl level
+   }
    return lo/32768f to hi/32768f
   }
  }
@@ -37,7 +45,7 @@ object Waveform {
     offset+=frames
    }
   }
-  return Envelope(meta.frames,low,high)
+  return Envelope(meta.frames,low,high).also{it.bounds(0,meta.frames)}
  }
  /** Screen-column envelope, bounded by the visible portion of the trimmed clip. */
  fun viewport(data:Envelope,trimIn:Int,trimOut:Int,clipX:Float,clipWidth:Float,viewWidth:Int):Columns?{

@@ -5,11 +5,13 @@ import kotlin.math.*
 
 /** Local, bounded analysis. Estimates are applied only by explicit import policy or manual confirmation. */
 object BeatIntelligence{
- data class Result(val bpm:Int?,val tempoScore:Float,val key:String?,val keyScore:Float)
+ data class Result(val bpm:Int?,val tempoScore:Float,val key:String?,val keyScore:Float,val exactBpm:Double?=bpm?.toDouble()){val alternatives:List<Double> get()=exactBpm?.let{listOf(it/2,it*2).filter{v->v in 20.0..300.0}}.orEmpty()}
  private val names=listOf("C","C♯","D","E♭","E","F","F♯","G","A♭","A","B♭","B")
  private val major=doubleArrayOf(6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88)
  private val minor=doubleArrayOf(6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17)
- fun tempo(onsets:FloatArray,rate:Double=100.0):Pair<Int?,Float>{
+ fun tempo(onsets:FloatArray,rate:Double=100.0):Pair<Int?,Float>{val v=tempoExact(onsets,rate);return v.first?.roundToInt() to v.second}
+ fun tempoExact(onsets:FloatArray,rate:Double=100.0):Pair<Double?,Float>{
+  require(rate.isFinite()&&rate>0)
   if(onsets.size<rate*4)return null to 0f
   val mean=onsets.average();val x=DoubleArray(onsets.size){(onsets[it]-mean).coerceAtLeast(0.0)}
   val power=x.sumOf{it*it};if(power<1e-8)return null to 0f
@@ -26,7 +28,7 @@ object BeatIntelligence{
   val prev=score(best-1);val mid=score(best);val next=score(best+1)
   val denom=prev-2*mid+next
   val delta=if(abs(denom)>1e-9)(.5*(prev-next)/denom).coerceIn(-.5,.5)else 0.0
-  return (rate*60/(best+delta)).roundToInt().coerceIn(20,300) to s
+  return (rate*60/(best+delta)).coerceIn(20.0,300.0) to s
  }
  fun key(chroma:DoubleArray):Pair<String?,Float>{
   require(chroma.size==12)
@@ -72,7 +74,7 @@ object BeatIntelligence{
     val e=ln(1+energy*100);onset[i]=max(0.0,e-previous).toFloat();previous=e
    }
   }
-  val tempo=tempo(onset);val key=key(chroma)
-  return Result(tempo.first,tempo.second,key.first,key.second)
+  val tempo=tempoExact(onset);val key=key(chroma)
+  return Result(tempo.first?.roundToInt(),tempo.second,key.first,key.second,tempo.first)
  }
 }
