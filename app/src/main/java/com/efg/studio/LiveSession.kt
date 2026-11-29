@@ -34,6 +34,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var outputPeak=0f;private set
  @Volatile var monitorActive=false;private set
  @Volatile var livePitchEnabled=false
+ @Volatile internal var liveTuneSettings:TuneCorrection.Settings?=null
  @Volatile internal var livePitch:LivePitchTracker.Reading?=null;private set
  @Volatile var underruns=0;private set
  fun stop(){stopping=true}
@@ -57,6 +58,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   val inputEncoding=if(bits==24)AudioFormat.ENCODING_PCM_FLOAT else AudioFormat.ENCODING_PCM_16BIT
   val diagnostic=CaptureQuality.Meter()
   val pitchTracker=LivePitchTracker();var tracking=false
+  val liveShift=LiveTuneShift();var shifting=false
   try{
    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
    val infos=clips.map{Wav.info(it.file)}
@@ -106,7 +108,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    var dsp=LiveDsp.Mixer(ids,block)
    val micPeaks=PeakMeter.Accumulator(rawInput=true)
    val left=Array(ids.size){FloatArray(block)};val right=Array(ids.size){FloatArray(block)}
-   val raw=ByteArray(block*6);val rawMic=ByteArray(block*(bits/8));val mic=ShortArray(block);val floatMic=FloatArray(block);val mixed=ShortArray(block*2)
+   val raw=ByteArray(block*6);val rawMic=ByteArray(block*(bits/8));val mic=ShortArray(block);val floatMic=FloatArray(block);val tunedMic=FloatArray(block);val mixed=ShortArray(block*2)
    val tap=FloatArray(FxAnalysis.N);val preL=FloatArray(tap.size);val preR=FloatArray(tap.size);val postL=FloatArray(tap.size);val postR=FloatArray(tap.size);var tapOffset=0;var tapLane="";var tapSlot=""
    var position=startFrame;var origin=startFrame;var writtenFrames=0L;var headBase=0L
    track?.play()
@@ -135,7 +137,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      if(preferredIn!=null&&routed==null){inputChecks++;check(inputChecks<40){"Entrada não confirmada"};continue}
      for(j in 0 until n){val v=floatMic[j];micPeaks.add(v,v)}
      if(bits==24)diagnostic.captureFloat(floatMic,n)else diagnostic.capture(mic,n)
-     if(livePitchEnabled&&sessionLimit==null){if(!tracking){pitchTracker.reset();tracking=true};pitchTracker.push(floatMic,n);livePitch=pitchTracker.reading}else if(tracking){pitchTracker.reset();tracking=false;livePitch=null}
+     if((livePitchEnabled||liveTuneSettings!=null)&&sessionLimit==null){if(!tracking){pitchTracker.reset();tracking=true};pitchTracker.push(floatMic,n);livePitch=pitchTracker.reading}else if(tracking){pitchTracker.reset();tracking=false;livePitch=null}
      if(dry!=null){if(firstSavedInputFrame<0)firstSavedInputFrame=readFrames-n;dry.write(rawMic,0,n*(bits/8));captured+=n};inputPeak=peak/32768f
     }
     val state=if(sessionLimit!=null)fixedSnapshot else snapshot
@@ -160,6 +162,14 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     val requestedSlot=analysisSlot
     dsp.requestedSlot=requestedSlot
     dsp.requestedTap=analysisLane
+    val tune=liveTuneSettings
+    if(sessionLimit==null&&micIndex>=0&&monitorActive&&!state.monitorDry&&tune!=null){
+     if(!shifting){liveShift.reset();shifting=true}
+     val p=pitchTracker.reading
+     val semitones=if(p==null)0.0 else (TuneCorrection.targetMidi(p.midi,tune)-p.midi).coerceIn(-2.0,2.0)*tune.amount.coerceIn(0f,1f)
+     liveShift.process(floatMic,tunedMic,n,p?.hz,semitones,tune.speedMs)
+     for(j in 0 until n){left[micIndex][j]=tunedMic[j];right[micIndex][j]=tunedMic[j]}
+    }else if(shifting){liveShift.reset();shifting=false}
     outputPeak=dsp.render(left,right,n,state,micIndex,monitorActive,mixed)
     peakFrames+=n
     if(peakFrames>=3072){peakFrame=dsp.peakFrame(if(micIndex>=0)micPeaks.read()else null);peakFrames=0}
