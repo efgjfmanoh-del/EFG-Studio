@@ -1,0 +1,6 @@
+# Lab v93 — exportação de alta resolução e propriedade intelectual
+Base Lab v92 3102476b4b7ebb9ee1424e3582f763e56baeb87e, CI 46314555126 aprovado. Main v60 permanece congelada.
+- Wav.mix usa a mesma cadeia DSP e compensação existente, com amostras Float antes da quantização de saída. Export WAV estéreo 48 kHz PCM16 (default compatível), PCM24 e IEEE Float32 (fmt extensão zero e fact). Float mantém headroom acima de 0 dBFS; PCM inteiro limita picos. Dither TPDF opcional apenas PCM inteiro, após mix, desligado por padrão. Não muda captura, gravações, projetos, preview ou freeze legado; import Float32 e stems processados pendentes.
+- Testes: precisão sub-LSB de 16 bits, formato RIFF/fact, headroom float, TPDF, fonte imutável e regressões existentes. Validação CI e física pendentes; não afirmar qualidade sonora certificada.
+- EFG Intellectual Property Guard: somente documentação pública, ciência, comportamento observável, código próprio e dependências licenciadas. Sem código, binário, gráfico ou extração proprietária. Referências: https://www-mmsp.ece.mcgill.ca/Documents/AudioFormats/WAVE/WAVE.html ; https://learn.microsoft.com/windows/win32/api/mmreg/ns-mmreg-waveformatex ; https://aes.org/publications/elibrary/elibrary-page/?id=13757 . Nenhuma dependência nova.
+- Skill CI Recovery consultada; manter gates e certificado. Sync Dev Center não confirmado.

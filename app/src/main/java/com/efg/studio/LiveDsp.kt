@@ -92,8 +92,8 @@ object LiveDsp {
     priorSnapshot=snapshot
    }
   }
-  fun render(inputL:Array<FloatArray>,inputR:Array<FloatArray>,frames:Int,snapshot:Snapshot,micIndex:Int,monitor:Boolean,out:ShortArray):Float{
-   require(frames in 1..block && out.size>=frames*2)
+  fun render(inputL:Array<FloatArray>,inputR:Array<FloatArray>,frames:Int,snapshot:Snapshot,micIndex:Int,monitor:Boolean,out:ShortArray,floatOut:FloatArray?=null):Float{
+   require(frames in 1..block && out.size>=frames*2 && (floatOut==null||floatOut.size>=frames*2))
    prepare(snapshot,micIndex)
    tapId=ids.getOrNull(leaderFor(requestedTap)).orEmpty()
    if(tapSlot!=requestedSlot){tapSlot=requestedSlot;slotTap=if(tapSlot.isEmpty())null else Inserts.Chain.Tap(tapSlot,tapInL,tapInR,tapOutL,tapOutR)}
@@ -150,6 +150,7 @@ object LiveDsp {
     if(monitor&&snapshot.monitorDry&&micIndex in ids.indices){l+=inputL[micIndex][j]*.25f;r+=inputR[micIndex][j]*.25f}
     outputPeak.add(l,r)
     finalL=max(finalL,abs(l)/32768f);finalR=max(finalR,abs(r)/32768f)
+    if(floatOut!=null){floatOut[j*2]=l;floatOut[j*2+1]=r}
     val a=l.roundToInt().coerceIn(-32768,32767);val b=r.roundToInt().coerceIn(-32768,32767)
     out[j*2]=a.toShort();out[j*2+1]=b.toShort();peakOut=max(peakOut,max(abs(a),abs(b))/32768f)
    }
