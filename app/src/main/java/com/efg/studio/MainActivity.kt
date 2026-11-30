@@ -120,6 +120,7 @@ class MainActivity:ComponentActivity(){
  private var diagnosticCounters=AudioIncidentCounters()
  private var diagnosticMessage by mutableStateOf("")
  private var diagnosticExporting by mutableStateOf(false)
+ private var diagnosticReportFile:File?=null
  private fun diagnosticMark(){diagnostics.incident("audible_artifact_marker","session" to diagnosticSession,"position_ms" to cursor,"backend" to (actualBackend?:plannedBackend()).name,"xruns" to dropouts);diagnosticMessage="Ocorrência marcada no histórico."}
  private var actualBuffer by mutableStateOf<AudioBufferConfig.Actual?>(null)
  private var captureMode by mutableStateOf(CaptureQuality.Mode.RAW)
@@ -796,6 +797,26 @@ class MainActivity:ComponentActivity(){
    }
   }
  }
+ private fun deliverDiagnostic(share:Boolean){
+  if(diagnosticExporting)return
+  diagnosticExporting=true;diagnosticMessage="Preparando relatório interno…"
+  var file:File?=null
+  diagnostics.export({
+   DiagnosticDelivery.newFile(applicationContext).let{target->file=target;DiagnosticReport.privateOutput(target)}
+  },{file?.inputStream()}){result->
+   val target=file
+   if(!result.ok||target==null){target?.delete();runOnUiThread{diagnosticExporting=false;diagnosticMessage="Falha no relatório interno ("+result.error+"). Histórico preservado."};return@export}
+   val saved=if(share)result else DiagnosticDelivery.saveDownloads(applicationContext,target,result)
+   runOnUiThread{
+    diagnosticExporting=false;diagnosticReportFile=target
+    val info=result.bytes.toString()+" B · "+result.records+" registros"
+    if(share){
+     diagnosticMessage="Relatório interno verificado: "+info
+     runCatching{startActivity(DiagnosticDelivery.shareIntent(this,target))}.onFailure{diagnosticMessage="Relatório verificado ("+info+"), mas não foi possível abrir o compartilhamento. Use Compartilhar último."}
+    }else diagnosticMessage=if(saved.ok)"Salvo e verificado em Downloads/EFG Studio: "+info else "Downloads não confirmado ("+saved.error+"). Relatório interno preservado ("+info+"). Use Compartilhar último."
+   }
+  }
+ }
  private val diagnosticExporter=registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){uri->
   if(uri!=null){
    diagnosticExporting=true;diagnosticMessage="Gerando e verificando relatório…"
@@ -1365,7 +1386,12 @@ class MainActivity:ComponentActivity(){
          Text("Caixa-preta 2: registros por evento e histórico anterior a incidentes, além de sessões, rotas, XRuns, filas, sobrecarga, clipping e encerramentos. Não grava voz, letras ou nomes de projetos.",fontSize=11.sp)
          val signals=AudioDiagnosticPolicy.signals(dropouts,actualBuffer?.lostCaptureFrames?:0,captureStats.overBudget,captureStats.blocks,captureStats.clipped)
          Text(if(signals.isEmpty())"Sem indicadores de falha nos dados disponíveis." else "Indicadores: "+signals.joinToString(", "),fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
-         Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){OutlinedButton(onClick={diagnosticMark()}){Text("Marcar chiado/estalo",fontSize=11.sp)};OutlinedButton(onClick={diagnosticExporter.launch("EFG-audio-diagnostics.jsonl.txt")},enabled=!diagnosticExporting){Text(if(diagnosticExporting)"Verificando…" else "Exportar relatório",fontSize=11.sp)}}
+         Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){OutlinedButton(onClick={diagnosticMark()},modifier=Modifier.weight(1f)){Text("Marcar chiado/estalo",fontSize=11.sp)};Button(onClick={deliverDiagnostic(true)},enabled=!diagnosticExporting,modifier=Modifier.weight(1f)){Text(if(diagnosticExporting)"Verificando…" else "Compartilhar relatório",fontSize=11.sp)}}
+         Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+          OutlinedButton(onClick={if(android.os.Build.VERSION.SDK_INT>=29)deliverDiagnostic(false)else diagnosticExporter.launch("EFG-audio-diagnostics.jsonl.txt")},enabled=!diagnosticExporting,modifier=Modifier.weight(1f)){Text("Salvar em Downloads",fontSize=11.sp)}
+          OutlinedButton(onClick={diagnosticReportFile?.let{file->runCatching{startActivity(DiagnosticDelivery.shareIntent(this@MainActivity,file))}.onFailure{diagnosticMessage="Não foi possível compartilhar o último relatório. Gere outro."}}},enabled=!diagnosticExporting&&diagnosticReportFile!=null,modifier=Modifier.weight(1f)){Text("Compartilhar último",fontSize=11.sp)}
+         }
+         TextButton(onClick={diagnosticExporter.launch("EFG-audio-diagnostics.jsonl.txt")},enabled=!diagnosticExporting){Text("Escolher outra pasta",fontSize=11.sp)}
          if(diagnosticMessage.isNotBlank())Text(diagnosticMessage,fontSize=11.sp)
          Text("O relatório pode identificar causas prováveis; ruído físico sem erro digital pode não gerar indicador. Envie o arquivo ao ChatGPT para análise.",fontSize=10.sp)
         }

@@ -27,6 +27,18 @@ class DiagnosticReportTest {
   assertEquals("readback_unavailable",DiagnosticReport.writeVerified(snap,{discard},{null}).error)
   assertEquals("output_unavailable",DiagnosticReport.writeVerified(snap,{null},{null}).error)
  }
+ @Test fun privateReportCanBeSharedWithoutDocumentProvider(){
+  val dir=java.nio.file.Files.createTempDirectory("efg-private-report").toFile()
+  try{
+   val file=File(dir,"share/report.txt")
+   val snap=DiagnosticReport.build(header,emptyList(),listOf("""{"event":"audio_incident","xruns":2}"""))
+   val result=DiagnosticReport.writeVerified(snap,{DiagnosticReport.privateOutput(file)},{file.inputStream()})
+   assertTrue(result.ok);assertTrue(file.length()>0);assertEquals(1,result.records)
+   assertArrayEquals(snap.data,DiagnosticReport.loadVerified(file,result).data)
+   file.writeBytes(ByteArray(0))
+   assertTrue(runCatching{DiagnosticReport.loadVerified(file,result)}.isFailure)
+  }finally{dir.deleteRecursively()}
+ }
  @Test fun headerOnlyIsExplicitAndMemoryFallbackWorks(){
   val headerOnly=DiagnosticReport.build(header,emptyList());assertEquals(0,headerOnly.records);assertTrue(headerOnly.data.isNotEmpty())
   val snap=DiagnosticReport.build(header,emptyList(),listOf("""{"event":"session_start"}"""));assertEquals(1,snap.records)

@@ -10,6 +10,7 @@
  <provider android:name="com.efg.studio.UpdateFileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true">
  <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths"/>
  </provider>
+ <provider android:name="com.efg.studio.DiagnosticFileProvider" android:authorities="${applicationId}.diagnostics" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/diagnostic_paths"/></provider>
  <receiver android:name="com.efg.studio.ConnectReceiptReceiver" android:exported="false"/>
  <provider android:name="com.efg.studio.ConnectFileProvider" android:authorities="${applicationId}.connect" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/connect_paths"/></provider>
  <service android:name=".BackgroundPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" android:stopWithTask="true"/>

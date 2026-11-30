@@ -46,5 +46,18 @@ internal object DiagnosticReport {
   }catch(_:Exception){return Result(error="readback_failed")}
   return Result(snapshot.data.size,snapshot.records)
  }
+ fun privateOutput(file:File):OutputStream {
+  require(file.parentFile?.let{it.isDirectory||it.mkdirs()}==true)
+  val stream=java.io.FileOutputStream(file)
+  return object:java.io.FilterOutputStream(stream){
+   override fun write(b:ByteArray,off:Int,len:Int){stream.write(b,off,len)}
+   override fun close(){try{stream.flush();stream.fd.sync()}finally{stream.close()}}
+  }
+ }
+ fun loadVerified(file:File,result:Result):Snapshot {
+  require(result.ok&&file.length()==result.bytes.toLong()&&result.bytes in 1..MAX_BYTES)
+  val bytes=file.readBytes();require(bytes.size==result.bytes)
+  return Snapshot(bytes,result.records)
+ }
  fun safeValue(value:Any?):Any=when(value){null->JSONObject.NULL;is Double->if(value.isFinite())value else JSONObject.NULL;is Float->if(value.isFinite())value else JSONObject.NULL;else->value}
 }
