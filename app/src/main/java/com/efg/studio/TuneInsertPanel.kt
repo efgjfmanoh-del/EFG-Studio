@@ -28,36 +28,26 @@ import java.util.Locale
  val on=enabled&&s.enabled;val auto=s.c>=.5f;val effective=TuneInsert.resolve(s,key);val set=TuneInsert.settings(effective)
  val accent=MaterialTheme.colorScheme.primary;val fg=MaterialTheme.colorScheme.onSurface;val muted=MaterialTheme.colorScheme.onSurfaceVariant
  var advanced by remember{mutableStateOf(false)}
- Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(7.dp)){
+ Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-   Column(Modifier.weight(1f)){Text("EFG  /  TUNE",fontWeight=FontWeight.Black,fontSize=20.sp,color=accent);Text("VOCAL PITCH ENGINE",fontSize=10.sp,letterSpacing=2.sp,color=muted)}
+   Text("EFG / TUNE",Modifier.weight(1f),fontWeight=FontWeight.Black,fontSize=15.sp,color=accent)
    Text(if(!s.enabled)"BYPASS" else if(reading!=null)"●  VOZ" else "○  SEM VOZ",color=if(reading!=null&&s.enabled)accent else muted,fontSize=11.sp)
   }
   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){TuneInsert.Character.entries.forEach{mode->
    FilterChip(abs(s.mix-mode.amount)<.001f&&abs(s.attack-mode.speed)<.01f&&s.blend>=.999f&&s.tuneHumanize==0f&&s.tuneExpression==0f,{change{TuneInsert.character(it,mode)}},{Text(mode.label)},enabled=on)
   }}
-  Surface(shape=RoundedCornerShape(15.dp),color=MaterialTheme.colorScheme.surfaceContainerLowest,border=androidx.compose.foundation.BorderStroke(1.dp,accent.copy(alpha=.42f))){
-   Column(Modifier.fillMaxWidth().padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(3.dp)){
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("ENTRADA",fontSize=10.sp,color=muted);Text("ALVO TONAL",fontSize=10.sp,color=accent)}
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-     Text(reading?.let{VocalPitch.note(it.inputMidi.roundToInt())}?:"—",fontSize=27.sp,fontWeight=FontWeight.Bold,color=fg)
-     Text("→",fontSize=24.sp,color=muted)
-     Text(reading?.let{VocalPitch.note(it.targetMidi)}?:"—",fontSize=44.sp,fontWeight=FontWeight.Black,color=accent)
+  Surface(shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surfaceContainerLowest,border=androidx.compose.foundation.BorderStroke(1.dp,accent.copy(alpha=.45f))){
+   Column(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+     PitchCell("ENTRADA",reading?.let{VocalPitch.note(it.inputMidi.roundToInt())},reading?.let{String.format(Locale.ROOT,"%.1f Hz",it.inputHz)},fg,Modifier.weight(1f))
+     PitchCell("ALVO",reading?.let{VocalPitch.note(it.targetMidi)},reading?.let{String.format(Locale.ROOT,"%+.0f¢ comando",it.correctionCents)},accent,Modifier.weight(1f))
+     PitchCell("SAÍDA · YIN",output?.let{VocalPitch.note(it.midi.roundToInt())},output?.let{String.format(Locale.ROOT,"%.1f Hz",it.hz)},Color(0xFF62B9F4),Modifier.weight(1f))
     }
     val cents=reading?.let{(it.inputMidi-it.targetMidi)*100.0}
     PitchRail(cents,accent,muted)
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("−200¢",fontSize=10.sp,color=muted);Text("0",fontSize=10.sp,color=accent);Text("+200¢",fontSize=10.sp,color=muted)}
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-     Text(reading?.let{String.format(Locale.ROOT,"%.1f Hz",it.inputHz)}?:"Sem leitura",fontSize=11.sp,color=muted)
-     Text(reading?.let{String.format(Locale.ROOT,"Comando %+.0f¢",it.correctionCents)}?:"Aguardando",fontSize=11.sp,color=accent)
-    }
-    HorizontalDivider(color=muted.copy(alpha=.20f))
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-     Column{Text("SAÍDA MEDIDA · YIN",fontSize=10.sp,color=muted);Text(output?.let{String.format(Locale.ROOT,"%.1f Hz · %+.0f¢",it.hz,it.cents)}?:"Sem nota estável",fontSize=11.sp,color=fg)}
-     Text(output?.let{VocalPitch.note(it.midi.roundToInt())}?:"—",fontSize=30.sp,fontWeight=FontWeight.Black,color=accent)
-    }
-    Text(if(!analyzing)"Ative Analisar este FX" else "Trilho: entrada versus alvo. Saída: frequência do áudio pós-FX, janela 50 ms.",fontSize=10.sp,color=muted)
-    if(reading!=null&&abs(reading.inputMidi-reading.targetMidi)>2.0)Text("Alvo além do limite atual de correção (±2 semitons).",fontSize=10.sp,color=MaterialTheme.colorScheme.error)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("−200¢",fontSize=9.sp,color=muted);Text("DESVIO DA ENTRADA",fontSize=9.sp,color=muted);Text("+200¢",fontSize=9.sp,color=muted)}
+    if(!analyzing)Text("Ative Analisar este FX",fontSize=10.sp,color=muted)
+    if(reading!=null&&abs(reading.inputMidi-reading.targetMidi)>2.0)Text("Alvo além de ±2 semitons.",fontSize=10.sp,color=MaterialTheme.colorScheme.error)
    }
   }
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -68,9 +58,8 @@ import java.util.Locale
    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){TuneCorrection.Scale.entries.forEach{scale->FilterChip(set.scale==scale,{change{it.copy(b=scale.ordinal.toFloat(),tuneExcluded=0)}},{Text(scale.label)},enabled=on)}}
    if(set.scale!=TuneCorrection.Scale.CHROMATIC)Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(3.dp)){TuneCorrection.roots.forEachIndexed{i,label->FilterChip(set.root==i,{change{it.copy(a=i.toFloat(),tuneExcluded=0)}},{Text(label)},enabled=on)}}
   }
-  Text("MAPA TONAL  /  toque para excluir ou restaurar notas",fontSize=10.sp,color=muted)
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("MAPA TONAL · toque nas notas",Modifier.weight(1f),fontSize=10.sp,color=muted);TextButton(onClick={change{it.copy(tuneExcluded=0)}},enabled=on&&s.tuneExcluded!=0,contentPadding=PaddingValues(2.dp)){Text("Restaurar",fontSize=10.sp)}}
   TuneKeyboard(set,reading,on){pc->change{TuneInsert.toggleNote(it,TuneInsert.resolve(it,key),pc)}}
-  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Entrada: contorno  ·  Alvo: destaque",Modifier.weight(1f),fontSize=10.sp,color=muted);TextButton(onClick={change{it.copy(tuneExcluded=0)}},enabled=on&&s.tuneExcluded!=0,contentPadding=PaddingValues(3.dp)){Text("Restaurar",fontSize=11.sp)}}
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
    TuneDial("RESPOSTA",s.attack,250f,"ms",on,Modifier.weight(1f)){v->change{it.copy(attack=v)}}
    TuneDial("CORREÇÃO",s.mix*100,100f,"%",on,Modifier.weight(1f)){v->change{it.copy(mix=v/100)}}
@@ -86,12 +75,12 @@ import java.util.Locale
   if(dryMonitor)Text("Retorno limpo ativo: desative para ouvir FX.",color=MaterialTheme.colorScheme.error,fontSize=11.sp)
   if(s.blend<.999f)Text("Mix do slot abaixo de 100%: voz original misturada.",fontSize=11.sp,color=muted)
   if(auto&&set.scale==TuneCorrection.Scale.CHROMATIC)Text("Tom indefinido: escolha a tonalidade do beat.",fontSize=11.sp,color=muted)
-  Text("Mono vocal · original seco · atraso nominal 16 ms",fontSize=10.sp,color=muted)
+  if(advanced)Text("Mono vocal · original seco · atraso nominal 16 ms",fontSize=10.sp,color=muted)
  }
 }
 
 @Composable private fun PitchRail(cents:Double?,accent:Color,muted:Color){
- Canvas(Modifier.fillMaxWidth().height(40.dp)){
+ Canvas(Modifier.fillMaxWidth().height(27.dp)){
   val mid=size.width/2;val left=8.dp.toPx();val width=size.width-2*left;val y=size.height*.68f
   for(i in 0..40){val x=left+width*i/40;val major=i%5==0;drawLine(if(i==20)accent else muted.copy(alpha=if(major).55f else .22f),Offset(x,y-if(major)13.dp.toPx() else 6.dp.toPx()),Offset(x,y+5.dp.toPx()),strokeWidth=if(i==20)2.dp.toPx() else 1.dp.toPx(),cap=StrokeCap.Round)}
   if(cents!=null){val x=left+width*((cents.coerceIn(-200.0,200.0)+200)/400).toFloat();drawLine(accent.copy(alpha=.42f),Offset(mid,y),Offset(x,y),strokeWidth=5.dp.toPx(),cap=StrokeCap.Round);drawCircle(accent,5.dp.toPx(),Offset(x,y));drawLine(accent,Offset(x,0f),Offset(x,y-7.dp.toPx()),strokeWidth=2.dp.toPx())}
@@ -104,7 +93,7 @@ import java.util.Locale
  val input=reading?.inputMidi?.roundToInt()?.let{Math.floorMod(it,12)}
  val goal=reading?.targetMidi?.let{Math.floorMod(it,12)}
  val whites=listOf(0,2,4,5,7,9,11);val blacks=listOf(1 to 1,3 to 2,6 to 4,8 to 5,10 to 6)
- BoxWithConstraints(Modifier.fillMaxWidth().height(96.dp)){
+ BoxWithConstraints(Modifier.fillMaxWidth().height(68.dp)){
   val unit=maxWidth/7
   @Composable fun Key(pc:Int,black:Boolean,modifier:Modifier){
    val step=Math.floorMod(pc-set.root,12);val allowed=step in active;val eligible=step in set.scale.steps
@@ -115,25 +104,33 @@ import java.util.Locale
    }
   }
   Row(Modifier.fillMaxSize()){whites.forEach{pc->Key(pc,false,Modifier.weight(1f).fillMaxHeight())}}
-  blacks.forEach{(pc,boundary)->Key(pc,true,Modifier.offset(x=unit*boundary.toFloat()-unit*.31f).width(unit*.62f).height(59.dp))}
+  blacks.forEach{(pc,boundary)->Key(pc,true,Modifier.offset(x=unit*boundary.toFloat()-unit*.31f).width(unit*.62f).height(43.dp))}
  }
 }
 
 @Composable private fun TuneDial(label:String,value:Float,max:Float,unit:String,enabled:Boolean,modifier:Modifier,onChange:(Float)->Unit){
  val accent=MaterialTheme.colorScheme.primary;val track=MaterialTheme.colorScheme.surfaceVariant
  Surface(modifier,shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surfaceContainer,border=androidx.compose.foundation.BorderStroke(.5.dp,MaterialTheme.colorScheme.outline)){
-  Column(Modifier.padding(7.dp),horizontalAlignment=Alignment.CenterHorizontally){
+  Column(Modifier.padding(3.dp),horizontalAlignment=Alignment.CenterHorizontally){
    Text(label,fontSize=10.sp,fontWeight=FontWeight.Bold)
-   Box(Modifier.size(74.dp),contentAlignment=Alignment.Center){
+   Box(Modifier.size(54.dp),contentAlignment=Alignment.Center){
     Canvas(Modifier.fillMaxSize()){
      val inset=5.dp.toPx();val arc=Size(size.width-2*inset,size.height-2*inset)
      drawArc(track,135f,270f,false,Offset(inset,inset),arc,style=Stroke(5.dp.toPx(),cap=StrokeCap.Round))
      drawArc(accent,135f,270f*(value/max).coerceIn(0f,1f),false,Offset(inset,inset),arc,style=Stroke(5.dp.toPx(),cap=StrokeCap.Round))
     }
-    Text(value.roundToInt().toString(),fontSize=23.sp,fontWeight=FontWeight.Black,color=accent)
+    Text(value.roundToInt().toString(),fontSize=18.sp,fontWeight=FontWeight.Black,color=accent)
    }
    Text(unit,fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
    Slider(value.coerceIn(0f,max),onChange,enabled=enabled,valueRange=0f..max,modifier=Modifier.fillMaxWidth().height(34.dp))
   }
+ }
+}
+
+@Composable private fun PitchCell(label:String,note:String?,detail:String?,color:Color,modifier:Modifier){
+ Column(modifier, horizontalAlignment=Alignment.CenterHorizontally){
+  Text(label,fontSize=9.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
+  Text(note?:"—",fontSize=25.sp,fontWeight=FontWeight.Black,color=color,maxLines=1)
+  Text(detail?:"—",fontSize=10.sp,color=color,maxLines=1)
  }
 }

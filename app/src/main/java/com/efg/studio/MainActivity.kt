@@ -368,6 +368,8 @@ class MainActivity:ComponentActivity(){
  @Volatile private var closed=false
  @Volatile private var epoch=0
  private var live:LiveSession?=null
+ private var backgroundPlaybackToken:String?=null
+ private var activityVisible=false
  private var monitor by mutableStateOf(false)
  private var monitoring by mutableStateOf(false)
  private var monitorOnly by mutableStateOf(false)
@@ -681,6 +683,7 @@ class MainActivity:ComponentActivity(){
     if(automaticAudio&&chosenBackend==AudioBackend.OBOE&&sessionRouteKey.isNotEmpty()&&sessionRouteKey==usbRouteKey()&&(fallbackReason!=null||result.error!=null&&!interrupted||AudioBackend.unstable(result.xruns,lost)))oboeBlockedRoute=sessionRouteKey
     activeRouteIds=emptySet();routeInterrupted=false;actualBackend=if(interrupted)null else finishedBackend
     if(interrupted){actualIn=null;actualOut=null;actualBuffer=null}
+    backgroundPlaybackToken?.let{BackgroundPlaybackService.end(this,it)};backgroundPlaybackToken=null
     live=null;playing=false;recording=false;monitorOnly=false;monitorLane="";monitoring=false;inputLevel=0f;outputLevel=0f
     if(!listenOnly&&micId!=null&&result.frames>0&&projectId==activeProject){val takeOffset=if(finishedBackend==chosenBackend)offset else 0;val calibrated=fixedTiming&&finishedBackend==chosenBackend;val placement=TakeTiming.placement(at*48,result.frames,takeOffset,if(autoTakeTiming&&!calibrated)result.timestampOffset else null);change(micId){it.copy(file=filename,frames=result.frames,start=placement.start,trimIn=placement.trimIn)};takeTimingNote=if(autoTakeTiming&&!calibrated&&takeOffset==0&&result.timestampOffset!=null)"Relógios Android: "+String.format(java.util.Locale.ROOT,"%+.1f ms",result.timestampOffset/48f) else if(calibrated)"Calibração do perfil: $takeOffset ms" else if(autoTakeTiming&&takeOffset==0)"Sincronização automática indisponível; take preservado sem correção." else "Compensação manual: $takeOffset ms"}
     val pending=recordAfterStop;val nextPlay=playbackAfterStop;val nextMonitor=monitorAfterStop;recordAfterStop=null;playbackAfterStop=null;monitorAfterStop=false
@@ -691,10 +694,17 @@ class MainActivity:ComponentActivity(){
     else if(!closed&&oboeBlockedRoute==sessionRouteKey&&sessionRouteKey.isNotEmpty())status+=" · próxima sessão Android Standard (instabilidade Oboe)"
     if(stable&&projectId==activeProject&&finishedBackend==chosenBackend){val next=AudioBufferConfig.adaptiveNext(sessionBuffer,result.xruns,result.quality.overBudget,result.quality.blocks);prefs.edit().putInt(stableKey,next).apply();if(next>sessionBuffer)status+=" · próximo buffer $next frames"}
     if(!closed&&projectId==activeProject)saveProgress()
-    if(!closed&&!interrupted&&result.error==null&&projectId==activeProject){if(pending!=null){cursor=pending;requestRecord()}else if(nextPlay!=null){cursor=nextPlay;preview()}else if(nextMonitor)startMonitor()}
+    if(!closed&&activityVisible&&!interrupted&&result.error==null&&projectId==activeProject){if(pending!=null){cursor=pending;requestRecord()}else if(nextPlay!=null){cursor=nextPlay;preview()}else if(nextMonitor)startMonitor()}
    }
   }
-  session.livePitchEnabled=livePitchEnabled;live=session;session.start()
+  session.livePitchEnabled=livePitchEnabled;live=session
+  if(micId==null){
+   backgroundPlaybackToken=logId
+   val title=projects.firstOrNull{it.id==activeProject}?.name?:"Projeto"
+   if(!BackgroundPlaybackService.begin(this,logId,title,session)){
+    backgroundPlaybackToken=null;diagnostics.event("background_playback_unavailable","session" to logId);session.start();status="Reprodução ativa · segundo plano indisponível"
+   }
+  }else session.start()
  }
  private fun preview(){if(busy||recording)return;if(monitorOnly){playbackAfterStop=cursor;live?.stop();return};if(!idle)return;if(monitor&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){val id=selected.takeIf{v->lanes.any{it.id==v}};if(id!=null){startLive("monitor:"+id,true,true);return}};startLive(null)}
  private data class AudioImportResult(val frames:Int,val analysis:BeatIntelligence.Result?)
@@ -1589,8 +1599,15 @@ class MainActivity:ComponentActivity(){
   }
  }
 
- override fun onResume(){super.onResume();refreshDevices();usbPollHandler.removeCallbacks(usbPoll);usbPollHandler.post(usbPoll);if(::updates.isInitialized)updates.resume()}
+ override fun onStart(){super.onStart();activityVisible=true}
+ override fun onResume(){super.onResume();live?.let{if(playing)cursor=it.positionMs};refreshDevices();usbPollHandler.removeCallbacks(usbPoll);usbPollHandler.post(usbPoll);if(::updates.isInitialized)updates.resume()}
  override fun onPause(){usbPollHandler.removeCallbacks(usbPoll);if(::updates.isInitialized)updates.pause();super.onPause()}
- override fun onStop(){epoch++;capture=false;stopPlayer();saveProgress();super.onStop()}
- override fun onDestroy(){usbPollHandler.removeCallbacks(usbPoll);audioManager.unregisterAudioDeviceCallback(deviceCallback);if(::updates.isInitialized)updates.close();closed=true;capture=false;stopPlayer();super.onDestroy()}
+ override fun onStop(){activityVisible=false;epoch++;capture=false
+  val token=backgroundPlaybackToken
+  if(playing&&!recording&&!monitorOnly&&monitorLane.isEmpty()&&token!=null&&BackgroundPlaybackService.owns(token)){
+   live?.let{cursor=it.positionMs};diagnostics.event("background_playback","session" to token,"position_ms" to cursor)
+  }else stopPlayer()
+  saveProgress();super.onStop()
+ }
+ override fun onDestroy(){usbPollHandler.removeCallbacks(usbPoll);audioManager.unregisterAudioDeviceCallback(deviceCallback);if(::updates.isInitialized)updates.close();closed=true;capture=false;stopPlayer();backgroundPlaybackToken?.let{BackgroundPlaybackService.end(this,it)};backgroundPlaybackToken=null;super.onDestroy()}
 }

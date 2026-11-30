@@ -43,6 +43,7 @@ jobs:
       - run: python3 automation/test_eq_layout_contract.py
       - run: python3 automation/test_plugin_viewport_contract.py
       - run: python3 automation/test_playlist_navigation_contract.py
+      - run: python3 automation/test_background_playback_contract.py
       - run: python3 automation/check_connect_providers.py
       - run: bash automation/test_native_dsp.sh --jni
       - run: gradle :app:testDebugUnitTest --no-daemon
@@ -74,15 +75,15 @@ jobs:
       - name: Verify APK and checkpoint
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/EFG-Studio-Lab-0.5.85-dev.apk
-          unzip -l dist/EFG-Studio-Lab-0.5.85-dev.apk | grep "lib/arm64-v8a/libefgstudiooboe.so"
-          unzip -l dist/EFG-Studio-Lab-0.5.85-dev.apk | grep "lib/arm64-v8a/libefgdsp.so"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/EFG-Studio-Lab-0.5.85-dev.apk > dist/signature.txt
+          cp app/build/outputs/apk/debug/app-debug.apk dist/EFG-Studio-Lab-0.5.86-dev.apk
+          unzip -l dist/EFG-Studio-Lab-0.5.86-dev.apk | grep "lib/arm64-v8a/libefgstudiooboe.so"
+          unzip -l dist/EFG-Studio-Lab-0.5.86-dev.apk | grep "lib/arm64-v8a/libefgdsp.so"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs dist/EFG-Studio-Lab-0.5.86-dev.apk > dist/signature.txt
           echo "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT" > dist/provenance.txt
-          (cd dist && sha256sum EFG-Studio-Lab-0.5.85-dev.apk > SHA256SUMS)
+          (cd dist && sha256sum EFG-Studio-Lab-0.5.86-dev.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: EFG-Studio-Lab-0.5.85-dev
+          name: EFG-Studio-Lab-0.5.86-dev
           path: dist/
           if-no-files-found: error
           retention-days: 30

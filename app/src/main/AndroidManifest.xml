@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+ <uses-permission android:name="android.permission.WAKE_LOCK"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
  <queries><package android:name="com.lyriclab.efg"/><package android:name="com.lyriclab.efg.qa"/></queries>
@@ -9,6 +12,7 @@
  </provider>
  <receiver android:name="com.efg.studio.ConnectReceiptReceiver" android:exported="false"/>
  <provider android:name="com.efg.studio.ConnectFileProvider" android:authorities="${applicationId}.connect" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/connect_paths"/></provider>
+ <service android:name=".BackgroundPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" android:stopWithTask="true"/>
  <activity android:name="com.efg.studio.MainActivity" android:exported="true" android:screenOrientation="fullUser" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:launchMode="singleTop">
  <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
  <!-- Lab imports explicitly through file picker; no automatic official handoff. -->
