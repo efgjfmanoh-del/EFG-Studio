@@ -13,7 +13,7 @@ class PcmReadWindow(private val file:RandomAccessFile,private val start:Long,pri
  private var pending:java.util.concurrent.Future<Ahead>?=null
  private var ready:Ahead?=null
  private fun poll(){val task=pending?:return;if(!task.isDone)return;pending=null;ready=runCatching{task.get()}.getOrNull()?.also{fills++;diskBytes+=it.data.size;readNs+=it.ns;maxReadNs=maxOf(maxReadNs,it.ns)}}
- private fun schedule(next:Long){if(executor==null||next>=end||pending!=null||ready?.base==next)return;ready=null;pending=runCatching{executor.submit<Ahead>{val begin=System.nanoTime();val data=ByteArray(min(bytes.size.toLong(),end-next).toInt());val buffer=java.nio.ByteBuffer.wrap(data);var offset=next;while(buffer.hasRemaining()){val n=file.channel.read(buffer,offset);if(n<=0)throw java.io.EOFException();offset+=n};Ahead(next,data,System.nanoTime()-begin)}}.getOrNull()}
+ private fun schedule(next:Long){val worker=executor?:return;if(next>=end||pending!=null||ready?.base==next)return;ready=null;pending=runCatching{worker.submit<Ahead>{val begin=System.nanoTime();val data=ByteArray(min(bytes.size.toLong(),end-next).toInt());val buffer=java.nio.ByteBuffer.wrap(data);var offset=next;while(buffer.hasRemaining()){val n=file.channel.read(buffer,offset);if(n<=0)throw java.io.EOFException();offset+=n};Ahead(next,data,System.nanoTime()-begin)}}.getOrNull()}
  var fills=0L;private set
  var diskBytes=0L;private set
  var requestedBytes=0L;private set
