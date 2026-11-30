@@ -104,6 +104,7 @@ object MixRack {
   /** Read and reset publication-window peaks; retained maximum and OVER remain until mixer reset. */
   fun readPeakWindow(master:PeakMeter.Reading)=List(COUNT){i->if(i==0)master else peakWindows[i].read()}
   fun reduction(i:Int,slot:String)=chains[i].reductionDb(slot)
+  fun tuneReading(i:Int,slot:String)=chains[i].tuneReading(slot)
   fun copyTap(id:String,a:FloatArray,b:FloatArray,c:FloatArray,d:FloatArray,offset:Int,n:Int):Boolean{
    if(index(id)!=tapIndex||!captured)return false
    preL.copyInto(a,offset,0,n);preR.copyInto(b,offset,0,n);postL.copyInto(c,offset,0,n);postR.copyInto(d,offset,0,n);return true

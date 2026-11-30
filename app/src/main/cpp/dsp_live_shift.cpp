@@ -44,7 +44,7 @@ void LiveShift::process(const float* in,float* out,int n,double hz,double semito
  const bool voiced=std::isfinite(hz)&&hz>=75&&hz<=850&&std::isfinite(semitones);
  const double goal=voiced?std::clamp(semitones,-2.,2.):0.;
  const double targetPeriod=voiced?48000./hz:period_;
- const double speed=std::isfinite(speedMs)?std::clamp(speedMs,5.,250.):60.;
+ const double speed=std::isfinite(speedMs)?std::clamp(speedMs,.5,250.):60.;
  const double alpha=1-std::exp(-1/(48*speed));
  if(preserve!=envelopeActive_){envelope_.reset();envelopeActive_=preserve;}
  const double wet=voiced&&std::abs(goal)>.005?1.:0.;
@@ -53,7 +53,8 @@ void LiveShift::process(const float* in,float* out,int n,double hz,double semito
   ring_[written_&(size-1)]=sample;
   period_+=(targetPeriod-period_)*.002;
   shift_+=(goal-shift_)*alpha;
-  blend_+=(wet-blend_)*.003;
+  // Faster voiced transition for Hard Tune; retain a short anti-click crossfade.
+  blend_+=(wet-blend_)*(speedMs<=5.? .015 : .003);
   const double span=2*period_;
   // Max moving offset = 640 samples (75Hz), leaving >=128 causal samples.
   phase_+=(1-std::exp2(shift_/12))/span;

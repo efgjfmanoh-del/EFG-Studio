@@ -12,7 +12,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  private val take:File?,initial:LiveDsp.Snapshot,private val preferredIn:AudioDeviceInfo?,private val preferredOut:AudioDeviceInfo?,private val requestedBuffer:Int=0,private val captureMode:CaptureQuality.Mode=CaptureQuality.Mode.MIC,private val rawSupported:Boolean=false,private val sessionLimit:Int?=null,private val backend:AudioBackend=AudioBackend.STANDARD,private val clickBpm:Int=0,private val clickExactBpm:Double=clickBpm.toDouble(),private val clickMeter:Int=4,private val clickOffset:Double=0.0,private val capture24:Boolean=false,private val monitorPlayback:Boolean=false,private val done:(Result)->Unit){
  data class Clip(val id:String,val file:File,val start:Int,val trimIn:Int,val trimOut:Int,val clipGainDb:Float=0f,val envelope:ClipEnvelope=ClipEnvelope())
  data class Result(val frames:Int,val error:String?,val quality:CaptureQuality.Stats=CaptureQuality.Stats(),val source:CaptureQuality.Mode?=null,val xruns:Int=0,val timestampOffset:Int?=null)
- data class AnalysisFrame(val lane:String,val slot:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray,val reduction:Map<String,Float>)
+ data class AnalysisFrame(val lane:String,val slot:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray,val reduction:Map<String,Float>,val tuneReading:TuneInsert.Reading?=null)
  @Volatile var analysisLane=""
  @Volatile var analysisSlot=""
  @Volatile var analysisFrame:AnalysisFrame?=null;private set
@@ -190,7 +190,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     if(requested!=tapLane||requestedSlot!=tapSlot){tapLane=requested;tapSlot=requestedSlot;tapOffset=0;analysisFrame=null}
     if(tapLane.isNotEmpty()){
      val takeCount=min(n,tap.size-tapOffset)
-     if(dsp.copyStereoTap(tapLane,preL,preR,postL,postR,tapOffset,takeCount)){tapOffset+=takeCount;if(tapOffset==tap.size){analysisFrame=AnalysisFrame(tapLane,tapSlot,preL.copyOf(),preR.copyOf(),postL.copyOf(),postR.copyOf(),(MixRack.index(tapLane)?.let{state.rack.channel(it).inserts}?:state.channels[tapLane]?.inserts.orEmpty()).filter{it.enabled}.flatMap{s->listOf(s.id to dsp.gainReduction(tapLane,s.id))+(if(s.kind==Inserts.Kind.MULTI_EQ)s.bands.filter{it.enabled&&it.dynamic}.map{b->val key=s.id+"/"+b.id;key to dsp.gainReduction(tapLane,key)}else if(s.kind==Inserts.Kind.MULTIBAND)(0..2).map{k->val key=s.id+"/"+k;key to dsp.gainReduction(tapLane,key)}else emptyList())}.toMap());tapOffset=0}}
+     if(dsp.copyStereoTap(tapLane,preL,preR,postL,postR,tapOffset,takeCount)){tapOffset+=takeCount;if(tapOffset==tap.size){analysisFrame=AnalysisFrame(tapLane,tapSlot,preL.copyOf(),preR.copyOf(),postL.copyOf(),postR.copyOf(),(MixRack.index(tapLane)?.let{state.rack.channel(it).inserts}?:state.channels[tapLane]?.inserts.orEmpty()).filter{it.enabled}.flatMap{s->listOf(s.id to dsp.gainReduction(tapLane,s.id))+(if(s.kind==Inserts.Kind.MULTI_EQ)s.bands.filter{it.enabled&&it.dynamic}.map{b->val key=s.id+"/"+b.id;key to dsp.gainReduction(tapLane,key)}else if(s.kind==Inserts.Kind.MULTIBAND)(0..2).map{k->val key=s.id+"/"+k;key to dsp.gainReduction(tapLane,key)}else emptyList())}.toMap(),dsp.tuneReading(tapLane,tapSlot));tapOffset=0}}
     }
     if(click!=null&&!listenOnly&&(micId==null||safe))click.mix(mixed,n,position)
     if((preferredOut!=null&&routedOut==null)||(listenOnly&&!monitorActive))mixed.fill(0,0,n*2)

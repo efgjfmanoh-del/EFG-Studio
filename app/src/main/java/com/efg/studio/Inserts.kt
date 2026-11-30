@@ -34,7 +34,7 @@ object Inserts {
   Kind.GATE->Slot(id,kind,a=-48f,b=18f,c=90f,attack=2f,release=180f,extra=5f)
   Kind.LIMITER->Slot(id,kind,a=-1f,b=0f,release=80f)
   Kind.DELAY->Slot(id,kind,a=250f,b=.35f,c=1f,extra=.3f,extra2=1f,mix=.25f)
-  Kind.TUNE->Slot(id,kind,c=1f,attack=60f,mix=.8f)
+  Kind.TUNE->Slot(id,kind,c=1f,attack=15f,mix=.95f)
   Kind.REVERB->Slot(id,kind,a=.7f,b=1.8f,c=.4f,mix=.22f)
   Kind.CHORUS->Slot(id,kind,a=.7f,b=5f,mix=.25f)
   Kind.SATURATOR->Slot(id,kind,a=6f,b=-3f,mix=.5f)
@@ -60,6 +60,7 @@ object Inserts {
   private var dryL=FloatArray(256);private var dryR=FloatArray(256)
   override fun close(){states.values.forEach{it.close()};states.clear();activeSlots=null}
   fun reductionDb(id:String):Float{val split=id.indexOf("/");if(split>=0){val st=states[id.substring(0,split)]?:return 0f;val key=id.substring(split+1);return st.multi?.reduction(key)?:key.toIntOrNull()?.let{st.suite?.bandReduction(it)}?:0f};return states[id]?.let{it.multi?.maximumReduction()?:it.opto?.reduction?:it.analog?.reduction?:it.suite?.reduction?:if(it.kind==Kind.COMP)(-20f*log10(it.gain.coerceAtLeast(.000001f))).coerceAtLeast(0f)else 0f}?:0f}
+  fun tuneReading(id:String):TuneInsert.Reading?=states[id]?.tune?.reading
   private fun db(v:Float)=10f.pow(v/20f)
   private fun coefficient(hz:Float)=exp(-2f*PI.toFloat()*hz/48000f)
   class Tap(val id:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray){var found=false}

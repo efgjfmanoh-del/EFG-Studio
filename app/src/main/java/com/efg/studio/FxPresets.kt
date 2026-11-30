@@ -24,12 +24,12 @@ object FxPresets {
    Inserts.Kind.GATE->listOf(p("Limpeza leve",s.copy(a=-55f,b=12f)),p("Expander",s.copy(a=-45f,b=18f,model="expander")))
    Inserts.Kind.SATURATOR->listOf(p("Válvula",s.copy(a=5f,c=3f,model="tube")),p("Console",s.copy(a=7f,c=4f,model="console")),p("Fita",s.copy(a=8f,c=5f,model="tape")))
    Inserts.Kind.LIMITER->listOf(p("Pico seguro",s.copy(a=-1f,b=0f)),p("Soft clip",s.copy(a=-1f,b=3f,model="soft")))
-   Inserts.Kind.TUNE->listOf(p("Natural",s.copy(mix=.55f,attack=120f)),p("Melódico",s.copy(mix=.85f,attack=50f)),p("Hard Tune",s.copy(mix=1f,attack=5f)))
+   Inserts.Kind.TUNE->listOf(p("Natural",s.copy(mix=.55f,attack=120f)),p("Melódico",s.copy(mix=.85f,attack=50f)),p("Hard Tune",s.copy(mix=1f,attack=0f)))
    Inserts.Kind.WIDTH->listOf(p("Mono",s.copy(a=0f)),p("Aberto",s.copy(a=1.3f)))
   }
  }
  fun models(kind:Inserts.Kind)=factory(kind).filter{it.slot.model.isNotBlank()}
  fun label(s:Inserts.Slot)=PluginVariants.names[s.model]?:models(s.kind).firstOrNull{it.slot.model==s.model}?.let{"EFG "+it.name}?:s.kind.label
  fun forSlot(s:Inserts.Slot)=if(s.model in PluginVariants.names)listOf(Preset("Padrão",PluginVariants.create(s.id,s.kind,s.model)))else factory(s.kind)
- fun apply(current:Inserts.Slot,preset:Inserts.Slot):Inserts.Slot{require(current.kind==preset.kind);return if(current.kind==Inserts.Kind.TUNE)preset.copy(id=current.id,enabled=current.enabled,a=current.a,b=current.b,c=current.c,extra=current.extra,blend=current.blend)else preset.copy(id=current.id,enabled=current.enabled,blend=current.blend)}
+ fun apply(current:Inserts.Slot,preset:Inserts.Slot):Inserts.Slot{require(current.kind==preset.kind);return if(current.kind==Inserts.Kind.TUNE)preset.copy(id=current.id,enabled=current.enabled,a=current.a,b=current.b,c=current.c,extra=current.extra,blend=if(preset.attack==0f&&preset.mix>=.999f)1f else current.blend)else preset.copy(id=current.id,enabled=current.enabled,blend=current.blend)}
 }

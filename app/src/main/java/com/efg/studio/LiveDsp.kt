@@ -45,6 +45,7 @@ object LiveDsp {
   private var ceiling=32767f
   private val audible=BooleanArray(ids.size)
   private var initialized=false
+  fun tuneReading(lane:String,slot:String):TuneInsert.Reading?{MixRack.index(lane)?.let{return rackEngine.tuneReading(it,slot)};val i=leaderFor(lane);return if(i<0)null else chains[i].tuneReading(slot)}
   fun gainReduction(lane:String,slot:String):Float{MixRack.index(lane)?.let{return rackEngine.reduction(it,slot)};val i=leaderFor(lane);return if(i<0)0f else chains[i].reductionDb(slot)}
   private var tapId=""
   var requestedTap=""
