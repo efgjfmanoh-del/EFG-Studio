@@ -33,7 +33,7 @@ template<typename Sample> struct InputCallback final : InputState {
  }
 };
 struct OutputCallback final : AudioStreamDataCallback {
- efg::StereoQueue<4096> queue;
+ efg::StereoQueue<4096,2,float> queue;
  std::atomic<int64_t> delivered{0},lastValidEnd{0},firstValid{-1};
  std::atomic<int> starved{0};
  std::atomic<bool> draining{false};
@@ -47,10 +47,10 @@ struct OutputCallback final : AudioStreamDataCallback {
   const unsigned queued=queue.queued();
   if(!drain&&((!primed&&queued<std::max(need,primeFrames))||queued<need)){
    if(primed&&started)starved.fetch_add(1,std::memory_order_relaxed);
-   primed=false;std::fill_n(static_cast<int16_t*>(data),need*2,0);total+=frames;return DataCallbackResult::Continue;
+   primed=false;std::fill_n(static_cast<float*>(data),need*2,0);total+=frames;return DataCallbackResult::Continue;
   }
   primed=true;
-  const auto n=queue.pop(static_cast<int16_t*>(data),need);
+  const auto n=queue.pop(static_cast<float*>(data),need);
   if(n>0){if(!started)firstValid.store(total,std::memory_order_release);started=true;lastValidEnd.store(total+n,std::memory_order_relaxed);delivered.fetch_add(n,std::memory_order_release);}
   total+=frames;
   if(started&&n<static_cast<unsigned>(frames)&&!draining.load(std::memory_order_acquire))starved.fetch_add(1,std::memory_order_relaxed);
@@ -66,6 +66,7 @@ struct Session {
  std::shared_ptr<InputState> capture;
  bool highResolution=false;
  std::array<float,MAX_FRAMES> floatPcm{};
+ std::array<float,MAX_FRAMES*2> outputPcm{};
  std::array<int16_t,MAX_FRAMES*2> pcm{};
  ~Session(){if(output){output->stop();output->close();}if(input){input->stop();input->close();}}
 };
@@ -87,7 +88,7 @@ Result openStream(bool input,int device,int buffer,int source,std::shared_ptr<Au
 }
 Result openOutput(Session& s){
  s.callback=std::make_shared<OutputCallback>();s.lastHead=0;
- const auto result=openStream(false,s.outputId,s.buffer,s.source,s.output,s.callback);
+ const auto result=openStream(false,s.outputId,s.buffer,s.source,s.output,s.callback,AudioFormat::Float);
  if(result!=Result::OK)return result;
  const int target=s.buffer>0?s.buffer:256;
  s.queueLimit=static_cast<unsigned>(std::clamp(std::max(target,s.output->getFramesPerBurst()*2),128,4096));
@@ -144,15 +145,15 @@ extern "C" JNIEXPORT jint JNICALL Java_com_efg_studio_OboeNative_readFloat(JNIEn
  if(got>0)env->SetFloatArrayRegion(pcm,0,got,s->floatPcm.data());
  return got;
 }
-extern "C" JNIEXPORT jint JNICALL Java_com_efg_studio_OboeNative_write(JNIEnv* env,jclass,jlong h,jshortArray pcm,jint offset,jint samples){
+extern "C" JNIEXPORT jint JNICALL Java_com_efg_studio_OboeNative_writeFloat(JNIEnv* env,jclass,jlong h,jfloatArray pcm,jint offset,jint samples){
  auto* s=ptr(h);
  if(!s||!route(s->output,s->outputId)||(s->input&&!route(s->input,s->inputId))||samples<=0||samples>MAX_FRAMES*2||samples%2||offset<0||offset>env->GetArrayLength(pcm)-samples){error(env,"Oboe: output disconnected or invalid block");return -1;}
- env->GetShortArrayRegion(pcm,offset,samples,s->pcm.data());if(env->ExceptionCheck())return -1;
+ env->GetFloatArrayRegion(pcm,offset,samples,s->outputPcm.data());if(env->ExceptionCheck())return -1;
  // Bounded wait on worker only.
  const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(100);
  do{
   if(!route(s->output,s->outputId)||(s->input&&!route(s->input,s->inputId))){error(env,"Oboe: USB route changed");return -1;}
-  const unsigned n=s->callback->queue.push(s->pcm.data(),samples/2,s->queueLimit);
+  const unsigned n=s->callback->queue.push(s->outputPcm.data(),samples/2,s->queueLimit);
   if(n)return static_cast<int>(n*2);
   std::this_thread::sleep_for(std::chrono::microseconds(500));
  }while(std::chrono::steady_clock::now()<deadline);

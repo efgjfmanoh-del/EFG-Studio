@@ -23,7 +23,7 @@ internal class OboeIo(input:AudioDeviceInfo?,output:AudioDeviceInfo?,capture:Boo
  }
  fun read(target:ShortArray,n:Int)=OboeNative.read(handle,target,n)
  fun readFloat(target:FloatArray,n:Int)=OboeNative.readFloat(handle,target,n)
- fun write(source:ShortArray,offset:Int,n:Int)=OboeNative.write(handle,source,offset,n)
+ fun writeFloat(source:FloatArray,offset:Int,n:Int)=OboeNative.writeFloat(handle,source,offset,n)
  fun seek(){check(OboeNative.resetOutput(handle)){"Oboe: não foi possível reposicionar."}}
  fun head()=OboeNative.head(handle).coerceAtLeast(0L)
  fun info()=OboeNative.info(handle)

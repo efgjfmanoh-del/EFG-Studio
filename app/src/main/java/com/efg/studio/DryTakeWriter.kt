@@ -9,7 +9,7 @@ import kotlin.concurrent.thread
 /** Bounded preallocated queue. Disk work runs outside the audio worker.
  * A full queue stops capture explicitly instead of dropping or inventing samples. */
 internal class DryTakeWriter(private val target:File,private val bits:Int,private val blockFrames:Int,capacity:Int=128){
- data class Result(val frames:Int,val error:String?)
+ data class Result(val frames:Int,val error:String?,val payloadVerified:Boolean?=null,val payloadSha256:String?=null)
  private class Block(size:Int){val bytes=ByteArray(size);var frames=0}
  private val partial=File(target.parentFile,target.name+".part")
  private val free=ArrayBlockingQueue<Block>(capacity)
@@ -17,6 +17,7 @@ internal class DryTakeWriter(private val target:File,private val bits:Int,privat
  @Volatile private var accepting=true
  @Volatile private var failure:String?=null
  private val worker:Thread
+ private val digest=java.security.MessageDigest.getInstance("SHA-256")
  private var ended=false
  init{
   require(bits==16||bits==24);require(blockFrames>0&&capacity>0)
@@ -29,7 +30,7 @@ internal class DryTakeWriter(private val target:File,private val bits:Int,privat
      file.seek(44)
      while(accepting||ready.isNotEmpty()){
       val item=ready.poll(20,TimeUnit.MILLISECONDS)?:continue
-      try{file.write(item.bytes,0,item.frames*(bits/8))}finally{free.add(item)}
+      try{val size=item.frames*(bits/8);file.write(item.bytes,0,size);digest.update(item.bytes,0,size)}finally{free.add(item)}
      }
      file.fd.sync()
     }
@@ -50,8 +51,15 @@ internal class DryTakeWriter(private val target:File,private val bits:Int,privat
   if(count==0){partial.delete();return Result(0,failure)}
   return try{
    RandomAccessFile(partial,"rw").use{f->Wav.header(f,1,count,bits);PcmSamples.pad(f,count,bits/8);f.fd.sync()}
+   val expected=digest.digest()
+   val actual=java.security.MessageDigest.getInstance("SHA-256")
+   RandomAccessFile(partial,"r").use{f->f.seek(44);val buf=ByteArray(65536);var remaining=count.toLong()*(bits/8)
+    while(remaining>0){val n=minOf(remaining,buf.size.toLong()).toInt();f.readFully(buf,0,n);actual.update(buf,0,n);remaining-=n}}
+   val hash=actual.digest()
+   val verified=expected.contentEquals(hash)&&failure==null
+   check(expected.contentEquals(hash)){"Hash do PCM persistido diverge; arquivo parcial preservado"}
    check(!target.exists()&&partial.renameTo(target)){"Não foi possível concluir arquivo"}
-   Result(count,failure)
+   Result(count,failure,verified,hash.joinToString(""){(it.toInt() and 255).toString(16).padStart(2,'0')})
   }catch(e:Exception){Result(0,"Falha ao finalizar take; parcial preservado: "+e.message)}
  }
 }

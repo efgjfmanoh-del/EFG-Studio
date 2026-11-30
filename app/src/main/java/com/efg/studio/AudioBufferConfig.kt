@@ -7,9 +7,9 @@ object AudioBufferConfig {
  fun normalize(frames:Int)=if(frames in choices)frames else 0
  fun block(frames:Int)=if(normalize(frames)==128)128 else 256
  fun requested(frames:Int)=if(normalize(frames)==0)1024 else normalize(frames)
- fun allocationBytes(frames:Int,minBytes:Int,channels:Int):Int{
-  require(minBytes>0&&channels in 1..2)
-  return maxOf(minBytes,requested(frames)*channels*2)
+ fun allocationBytes(frames:Int,minBytes:Int,channels:Int,bytesPerSample:Int=2):Int{
+  require(minBytes>0&&channels in 1..2&&bytesPerSample in listOf(2,4))
+  return maxOf(minBytes,requested(frames)*channels*bytesPerSample)
  }
  fun nextStable(frames:Int,xruns:Int):Int{val current=if(frames==0)256 else normalize(frames).takeIf{it>0}?:256;return if(xruns>0)choices.firstOrNull{it>current}?:current else current}
  fun adaptiveAllowed(enabled:Boolean,requested:Int,usbOutput:Boolean,manualMs:Int,calibrated:Boolean=false)=enabled&&requested==0&&usbOutput&&manualMs==0&&!calibrated

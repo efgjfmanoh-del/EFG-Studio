@@ -34,6 +34,16 @@ object MusicalGrid{
    val t=i/48000.0
    (sin(2*PI*hz*t)*peak*min(1.0,i/24.0)*exp(-i/145.0)).roundToInt()
   }
+  fun mixFloat(pcm:FloatArray,frames:Int,start:Int){
+   require(frames>=0&&frames<=pcm.size/2&&start>=0)
+   var beat=floor((start-origin)/period).toLong().coerceAtLeast(0)
+   var onset=origin+(beat*period).roundToLong()
+   for(i in 0 until frames){val frame=start.toLong()+i
+    while(frame>=origin+((beat+1)*period).roundToLong()){beat++;onset=origin+(beat*period).roundToLong()}
+    val offset=frame-onset
+    if(offset in 0 until normal.size.toLong()){val value=if(beat%meter.coerceIn(1,16)==0L)accent[offset.toInt()]else normal[offset.toInt()];pcm[i*2]+=value;pcm[i*2+1]+=value}
+   }
+  }
   fun mix(pcm:ShortArray,frames:Int,start:Int){
    require(frames>=0&&frames<=pcm.size/2&&start>=0)
    var beat=floor((start-origin)/period).toLong().coerceAtLeast(0)

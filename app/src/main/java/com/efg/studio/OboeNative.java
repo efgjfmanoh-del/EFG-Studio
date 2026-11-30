@@ -6,7 +6,7 @@ final class OboeNative {
  static native long open(int input,int output,int buffer,int source,boolean highResolution);
  static native int read(long handle,short[] pcm,int frames);
  static native int readFloat(long handle,float[] pcm,int frames);
- static native int write(long handle,short[] pcm,int offset,int samples);
+ static native int writeFloat(long handle,float[] pcm,int offset,int samples);
  static native boolean resetOutput(long handle);
  static native long head(long handle);
  static native int[] info(long handle);

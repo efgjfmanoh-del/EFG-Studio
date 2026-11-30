@@ -18,7 +18,7 @@ object ProcessedStemExport {
   tracks.forEachIndexed{i,t->val id=t.id.ifBlank{i.toString()};if(seen.add(t.trackId.ifBlank{id}))visit(rack.assigned(id))}
   return (0 until MixRack.COUNT).filter{i->if(i==0)tracks.withIndex().distinctBy{(j,t)->t.trackId.ifBlank{t.id.ifBlank{j.toString()}}}.any{(j,t)->rack.assigned(t.id.ifBlank{j.toString()})==0}else reachable[i]&&(rack.channel(i).sends[0]?:0f)>0f}
  }
- fun render(tracks:List<Wav.Track>,archive:File,cache:File,master:Wav.Master,rack:MixRack.State){
+ fun render(tracks:List<Wav.Track>,archive:File,cache:File,master:Wav.Master,rack:MixRack.State,masterAnalysis:File?=null){
   require(tracks.isNotEmpty()&&tracks.size<=32&&!archive.exists())
   require(tracks.none{it.file.canonicalFile==archive.canonicalFile})
   val selected=channels(tracks,rack)
@@ -48,6 +48,7 @@ object ProcessedStemExport {
    val mix=File(work,"master-final.wav")
    Wav.mix(tracks,mix,master,rack,RenderFormat.FLOAT32,false,sink)
    check(written==total){"Stems com duração divergente"}
+   if(masterAnalysis!=null)masterAnalysis.writeText(AudioForensics.analyze(mix).toString(2))
    for(f in files.values){check(f.length()==58L+total*8L);f.close()};files.clear()
    ZipOutputStream(BufferedOutputStream(archive.outputStream())).use{zip->
     zip.setLevel(1)

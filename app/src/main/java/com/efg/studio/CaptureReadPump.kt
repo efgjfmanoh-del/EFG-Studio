@@ -47,6 +47,7 @@ internal class CaptureReadPump(
   return count
  }
  /** Caller first requests stop, then stops AudioRecord to unblock native read. */
+ fun failureReason():String?=failure
  fun requestStop(){running=false}
  fun awaitStop(){worker.join(2000);check(!worker.isAlive){"Thread de captura não encerrou"}}
 }

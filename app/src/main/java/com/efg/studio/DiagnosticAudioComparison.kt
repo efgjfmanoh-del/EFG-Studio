@@ -61,8 +61,10 @@ internal object DiagnosticAudioComparison {
   val temp=File.createTempFile("comparison-",".partial",out.parentFile)
   try{
    val stems=File(work,"processed.zip")
-   ProcessedStemExport.render(tracks,stems,cache,master,rack)
+   val masterAnalysis=File(work,"master-forensics.json")
+   ProcessedStemExport.render(tracks,stems,cache,master,rack,masterAnalysis)
    val entries=linkedMapOf<String,File>()
+   entries["forensics/master-final.json"]=masterAnalysis
    val descriptors=JSONArray()
    sources.forEachIndexed{i,src->
     val info=infos[i]
@@ -74,7 +76,7 @@ internal object DiagnosticAudioComparison {
     entries[forensicName]=forensicFile
     descriptors.put(JSONObject().put("forensics",forensicName).put("entry",name).put("provenance",src.provenance).put("bits",info.bits).put("channels",info.channels).put("frames",info.frames).put("clip_ids",JSONArray(src.clipIds)).put("track_ids",JSONArray(src.trackIds)).put("active_clip_ids",JSONArray(src.activeClipIds)))
    }
-   metadata.put("schema",3).put("sources",descriptors).put("sample_rate",Wav.RATE).put("processed_format","IEEE Float32").put("comparison_scope","selected or all vocal sources versus current full graph; processed stems are routed bus contributions, not isolated vocal unless its bus is exclusive; muted sources are not audible in render")
+   metadata.put("schema",4).put("master_forensics","forensics/master-final.json").put("sources",descriptors).put("sample_rate",Wav.RATE).put("processed_format","IEEE Float32").put("comparison_scope","selected or all vocal sources versus current full graph; processed stems are routed bus contributions, not isolated vocal unless its bus is exclusive; muted sources are not audible in render")
    val manifest=File(work,"comparison.json").apply{writeText(metadata.toString(2))}
    entries["processed.zip"]=stems;entries["comparison.json"]=manifest
    require(out.parentFile!!.usableSpace>=entries.values.sumOf{it.length()}+1048576L){"Espaço insuficiente"}
