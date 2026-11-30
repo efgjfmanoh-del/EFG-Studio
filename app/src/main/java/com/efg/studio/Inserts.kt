@@ -65,6 +65,12 @@ object Inserts {
   private fun db(v:Float)=10f.pow(v/20f)
   private fun coefficient(hz:Float)=exp(-2f*PI.toFloat()*hz/48000f)
   class Tap(val id:String,val preL:FloatArray,val preR:FloatArray,val postL:FloatArray,val postR:FloatArray){var found=false}
+  private fun stateFor(s:Slot):State{
+   val old=states[s.id]
+   return if(old?.kind==s.kind&&old.model==s.model)old else State(s.kind,s.model).also{old?.close();states[s.id]=it}
+  }
+  /** Allocate processor state without feeding samples or advancing envelopes/delay lines. */
+  fun prewarm(slots:List<Slot>){for(s in slots)if(s.enabled)stateFor(s)}
   fun process(slots:List<Slot>,left:FloatArray,right:FloatArray,n:Int,tap:Tap?=null,detectorL:FloatArray?=null,detectorR:FloatArray?=null){
    if(tap!=null)tap.found=false
    if(activeSlots!==slots){val keep=slots.map{it.id}.toSet();val iter=states.entries.iterator();while(iter.hasNext()){val e=iter.next();if(e.key !in keep){e.value.close();iter.remove()}};activeSlots=slots}
@@ -73,7 +79,7 @@ object Inserts {
     val capture=tap?.takeIf{it.id==s.id}
     if(capture!=null){left.copyInto(capture.preL,0,0,n);right.copyInto(capture.preR,0,0,n)}
     if(!s.enabled){states.remove(s.id)?.close();if(capture!=null){left.copyInto(capture.postL,0,0,n);right.copyInto(capture.postR,0,0,n);capture.found=true};continue}
-    val old=states[s.id];val state=if(old?.kind==s.kind&&old.model==s.model)old else State(s.kind,s.model).also{old?.close();states[s.id]=it}
+    val state=stateFor(s)
     val blend=s.blend.coerceIn(0f,1f)
     state.blendRamp.target(blend)
     val needsBlend=state.blendRamp.value!=1f||blend!=1f

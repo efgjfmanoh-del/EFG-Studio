@@ -80,6 +80,8 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val readers=infos.mapIndexed{i,info->PcmReadWindow(files[i],info.offset,info.offset+info.frames.toLong()*info.frameBytes,PcmReadWindow.capacityFor(infos.size),prefetch)}
    val end=sessionLimit?.coerceIn(1,Wav.MAX_FRAMES)?:if(micId!=null&&!monitorPlayback)Wav.MAX_FRAMES else ((clips.indices.maxOfOrNull{clips[it].start+lengths[it]}?:startFrame)+max(snapshot.channels.values.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0,snapshot.rack.tailFrames())+snapshot.rack.channels.sumOf{FxSuite.tuneTail(it.inserts)}).coerceAtMost(Wav.MAX_FRAMES)
    require(startFrame in 0..Wav.MAX_FRAMES)
+   // Allocate mixer/plugin state before either output or microphone starts.
+   var dsp=LiveDsp.Mixer(ids,block).also{ownedMixer=it;it.prewarm(snapshot,micIndex)}
    if(backend==AudioBackend.OBOE){
     try{native=OboeIo(preferredIn,preferredOut,micId!=null,requestedBuffer,captureMode,rawSupported,bits==24)}catch(e:Exception){
      // No audio has been written yet: retry with the same explicit routes and format.
@@ -135,7 +137,6 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val track=output
    val oboe=native
    val click=if(clickBpm in 20..300&&sessionLimit==null)MusicalGrid.Click(clickBpm,clickExactBpm,clickMeter,clickOffset)else null
-   var dsp=LiveDsp.Mixer(ids,block).also{ownedMixer=it}
    val micPeaks=PeakMeter.Accumulator(rawInput=true)
    val left=Array(ids.size){FloatArray(block)};val right=Array(ids.size){FloatArray(block)}
    val raw=ByteArray(block*6);val rawMic=ByteArray(block*(bits/8));val mic=ShortArray(block);val floatMic=FloatArray(block);val mixed=ShortArray(block*2)

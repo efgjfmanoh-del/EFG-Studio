@@ -56,6 +56,7 @@ object MixRack {
   private val directAlign=Array(COUNT){AlignmentDelay()};private val sideAlign=Array(COUNT){AlignmentDelay()}
   private val sendAlign=Array(COUNT){Array(COUNT){AlignmentDelay()}}
   private val preL=FloatArray(block);private val preR=FloatArray(block);private val postL=FloatArray(block);private val postR=FloatArray(block)
+  fun prewarm(state:State){for(i in 0 until COUNT){val c=state.channels[i];if(!c.fxBypass)chains[i].prewarm(c.inserts)}}
   fun begin(state:State,n:Int,requested:String,slot:String,plan:MixLatency.Plan?=null){
    if(priorPlan!==plan){for(i in 0 until COUNT){directAlign[i].configure(plan?.direct?.get(i)?:0);sideAlign[i].configure(plan?.side?.get(i)?:0);for(j in 0 until COUNT)sendAlign[i][j].configure(plan?.edges?.get(i)?.get(j)?:0)};priorPlan=plan}
    if(prior!==state){
@@ -96,6 +97,7 @@ object MixRack {
     var finalL=gl;var finalR=rr
     for(j in 0 until n){val t=(j+1f)/n
      if(automated){val frame=timelineFrame+j-automationDelay;val ag=if(c.mute||!allowed[i])0f else MixAutomation.value(c.gainAutomation,frame,g);val ap=MixAutomation.value(c.panAutomation,frame,pan);finalL=ag*min(1f,1-ap);finalR=ag*min(1f,1+ap);l[i][j]*=finalL;r[i][j]*=finalR}
+     else if(fromL==gl&&fromR==rr){l[i][j]*=gl;r[i][j]*=rr}
      else{l[i][j]*=fromL+(gl-fromL)*t;r[i][j]*=fromR+(rr-fromR)*t}
      pl=max(pl,abs(l[i][j])/32768f);pr=max(pr,abs(r[i][j])/32768f)}
     if(i!=0)peakWindows[i].add(pl*32768f,pr*32768f)

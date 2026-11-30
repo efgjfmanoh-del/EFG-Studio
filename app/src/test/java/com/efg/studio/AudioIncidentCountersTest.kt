@@ -10,6 +10,13 @@ class AudioIncidentCountersTest{
   assertEquals(listOf("capture_fifo_loss"),c.observe(1,2,0,10,0,1100))
   assertTrue(c.observe(1,2,0,10,0,3000).isEmpty())
  }
+ @Test fun isolatedSevereSpikeIsReportedWithoutXruns(){
+  val c=AudioIncidentCounters()
+  assertTrue(c.observe(0,0,0,10000,0,0,5.0).isEmpty())
+  assertEquals(listOf("processing_deadline_spike"),c.observe(0,0,1,10001,0,100,19.177))
+  assertTrue(c.observe(0,0,1,10002,0,2000,19.177).isEmpty())
+  assertEquals(listOf("processing_deadline_spike"),c.observe(0,0,2,10003,0,3000,21.0))
+ }
  @Test fun unknownCounterAndReset(){
   val c=AudioIncidentCounters()
   assertTrue(c.observe(-1,0,0,0,0,10).isEmpty())

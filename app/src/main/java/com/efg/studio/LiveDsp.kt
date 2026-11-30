@@ -97,6 +97,12 @@ object LiveDsp {
     priorSnapshot=snapshot
    }
   }
+  /** Prepare only initial live session before opening the audio route; no samples consumed. */
+  fun prewarm(snapshot:Snapshot,micIndex:Int=-1){
+   prepare(snapshot,micIndex)
+   for(i in ids.indices)if(leaders[i]==i&&(i!=micIndex||(snapshot.monitor&&!snapshot.monitorDry)))chains[i].prewarm(slotLists[i])
+   rackEngine.prewarm(snapshot.rack)
+  }
   fun render(inputL:Array<FloatArray>,inputR:Array<FloatArray>,frames:Int,snapshot:Snapshot,micIndex:Int,monitor:Boolean,out:ShortArray,floatOut:FloatArray?=null,masterInputs:Array<FloatArray>?=null,timelineFrame:Int=-1):Float{
    require(frames in 1..block && out.size>=frames*2 && (floatOut==null||floatOut.size>=frames*2))
    prepare(snapshot,micIndex)
@@ -115,7 +121,8 @@ object LiveDsp {
     if(tap&&tapSlot.isEmpty()){left[i].copyInto(tapInL,0,0,frames);right[i].copyInto(tapInR,0,0,frames)}
     chains[i].process(if(i==micIndex&&(!monitor||snapshot.monitorDry))emptyList()else slotLists[i],left[i],right[i],frames,if(tap)slotTap else null)
     if(tap&&tapSlot.isEmpty()){left[i].copyInto(tapOutL,0,0,frames);right[i].copyInto(tapOutR,0,0,frames)}
-    for(j in 0 until frames){val t=(j+1f)/frames
+    if(fromL==gl&&fromR==gr){for(j in 0 until frames){left[i][j]*=gl;right[i][j]*=gr}}
+    else for(j in 0 until frames){val t=(j+1f)/frames
      left[i][j]*=fromL+(gl-fromL)*t;right[i][j]*=fromR+(gr-fromR)*t
     }
     trackAlign[i].process(left[i],right[i],frames)

@@ -3,6 +3,15 @@ import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.*
 class LiveDspTest {
+ @Test fun prewarmPreservesFirstBlockAndStatefulTail(){
+  val n=256;val ids=listOf("voice")
+  val slots=listOf(Inserts.newSlot("eq",Inserts.Kind.EQ),Inserts.newSlot("delay",Inserts.Kind.DELAY),Inserts.newSlot("reverb",Inserts.Kind.REVERB))
+  val state=LiveDsp.Snapshot(mapOf("voice" to LiveDsp.Control(gain=.7f,inserts=slots)))
+  val cold=LiveDsp.Mixer(ids,n);val warm=LiveDsp.Mixer(ids,n)
+  try{warm.prewarm(state);val a=ShortArray(n*2);val b=ShortArray(n*2)
+   repeat(30){k->val input=arrayOf(FloatArray(n){j->if(k==0&&j==0)12000f else 0f});cold.render(input,input,n,state,-1,false,a);warm.render(input,input,n,state,-1,false,b);assertArrayEquals(a,b)}
+  }finally{cold.close();warm.close()}
+ }
  @Test fun liveParametersAndDryMic(){
   val n=256;val a=Array(2){FloatArray(n){10000f}};val b=Array(2){a[it].copyOf()};val original=a[1].copyOf();val out=ShortArray(n*2)
   val mixer=LiveDsp.Mixer(listOf("beat","mic"),n)
