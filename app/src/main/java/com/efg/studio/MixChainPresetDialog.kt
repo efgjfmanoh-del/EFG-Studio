@@ -23,7 +23,9 @@ import androidx.compose.ui.unit.sp
  var confirmDelete by remember{mutableStateOf<String?>(null)}
  var message by remember{mutableStateOf("")}
  val valid=initial.isSuccess
- val references=remember{ReferenceMixPresets.entries()}
+ val references=remember{MixPresetLibrary.factory()}
+ var expanded by remember(channel){mutableStateOf(setOf(MixPresetLibrary.initial(channel)))}
+ var showSave by remember(channel){mutableStateOf(false)}
  val available=references+entries
  val chosen=available.firstOrNull{it.id==selected}
  val duplicate=MixChainPresets.duplicate(entries,name)
@@ -41,27 +43,32 @@ import androidx.compose.ui.unit.sp
   Column(Modifier.fillMaxWidth().heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    if(!valid)Text("Biblioteca incompatível ou danificada. Nenhum dado será sobrescrito.",color=c.error)
    else{
-    Text("Salvar cadeia atual",fontWeight=FontWeight.SemiBold)
+    TextButton(onClick={showSave=!showSave},modifier=Modifier.fillMaxWidth(),contentPadding=PaddingValues(3.dp)){Text(if(showSave)"Salvar cadeia atual ▴" else "Salvar cadeia atual ▾",fontWeight=FontWeight.SemiBold)}
+    if(showSave){
     if(state.inserts.isEmpty())Text("Adicione efeitos ao canal para salvar.",fontSize=11.sp,color=c.onSurfaceVariant)
     else Text(state.inserts.joinToString(" → "){FxPresets.label(it)},fontSize=11.sp,color=c.onSurfaceVariant)
     OutlinedTextField(name,{name=it.take(64);message=""},label={Text("Nome do preset")},placeholder={Text("Ex.: Vocal principal")},singleLine=true,modifier=Modifier.fillMaxWidth(),isError=duplicate)
     if(duplicate)Text("Já existe um preset com este nome.",fontSize=11.sp,color=c.error)
-    Button(onClick={runCatching{MixChainPresets.capture(entries,name,state.inserts)}.onSuccess{p->if(persist(entries+p)){selected=p.id;name="";message="Preset salvo."}}.onFailure{message="Não foi possível salvar a cadeia."}},enabled=canSave&&state.inserts.isNotEmpty()&&name.isNotBlank()&&!duplicate&&entries.size<MixChainPresets.MAX_PRESETS,modifier=Modifier.fillMaxWidth()){Text("Salvar cadeia")}
+    Button(onClick={runCatching{MixChainPresets.capture(entries,name,state.inserts)}.onSuccess{p->if(persist(entries+p)){selected=p.id;expanded=expanded+MixPresetCategory.PERSONAL;name="";showSave=false;message="Preset salvo."}}.onFailure{message="Não foi possível salvar a cadeia."}},enabled=canSave&&state.inserts.isNotEmpty()&&name.isNotBlank()&&!duplicate&&entries.size<MixChainPresets.MAX_PRESETS,modifier=Modifier.fillMaxWidth()){Text("Salvar cadeia")}
+    }
     HorizontalDivider()
-    Text("Presets EFG · suas referências",fontWeight=FontWeight.SemiBold)
-    Text("Cadeias reconstruídas com DSP EFG. Alguns parâmetros usam equivalências aproximadas.",fontSize=11.sp,color=c.onSurfaceVariant)
-    references.forEach{p->TextButton(onClick={selected=p.id;message=""},modifier=Modifier.fillMaxWidth().background(if(p.id==selected)c.primaryContainer else c.surfaceContainerLow,RoundedCornerShape(6.dp))){Column(Modifier.fillMaxWidth()){Text(p.name,fontWeight=FontWeight.SemiBold);Text(p.slots.size.toString()+" plugins · "+p.slots.count{it.enabled}+" ativos",fontSize=11.sp)}}}
-    HorizontalDivider()
-    Text("Meus presets · "+entries.size,fontWeight=FontWeight.SemiBold)
-    if(entries.isEmpty())Text("Seus presets estarão disponíveis em todos os projetos.",fontSize=11.sp,color=c.onSurfaceVariant)
-    entries.forEach{p->
-     Row(Modifier.fillMaxWidth().background(if(p.id==selected)c.primaryContainer else c.surfaceContainerLow,RoundedCornerShape(6.dp)).padding(3.dp),verticalAlignment=Alignment.CenterVertically){
-      TextButton(onClick={selected=p.id;message=""},modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Column(Modifier.fillMaxWidth()){Text(p.name,maxLines=2,fontWeight=FontWeight.SemiBold);Text(p.slots.size.toString()+" plugins",fontSize=10.sp)}}
-      TextButton(onClick={confirmDelete=p.id},enabled=canSave,contentPadding=PaddingValues(3.dp)){Text("Excluir",fontSize=10.sp,color=c.error)}
+    Text("Biblioteca EFG",fontWeight=FontWeight.SemiBold)
+    for(category in MixPresetCategory.entries){
+     val items=if(category==MixPresetCategory.PERSONAL)entries else references.filter{MixPresetLibrary.category(it)==category}
+     PresetCategoryHeader(category,items.size,category in expanded){expanded=if(category in expanded)expanded-category else expanded+category}
+     if(category in expanded){
+      if(items.isEmpty())Text("Salve uma cadeia para reutilizá-la em outros projetos.",fontSize=11.sp,color=c.onSurfaceVariant)
+      for(p in items){
+       Row(Modifier.fillMaxWidth().background(if(p.id==selected)c.primaryContainer else c.surfaceContainerLow,RoundedCornerShape(7.dp)).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
+        TextButton(onClick={selected=p.id;message=""},modifier=Modifier.weight(1f),contentPadding=PaddingValues(5.dp)){Column(Modifier.fillMaxWidth()){Text(p.name,maxLines=2,fontWeight=FontWeight.SemiBold,fontSize=13.sp);Text(if(category==MixPresetCategory.PERSONAL)p.slots.size.toString()+" plugins" else if(category==MixPresetCategory.MASTER||category==MixPresetCategory.BEAT)MobileMixPresets.description(p.id) else p.slots.size.toString()+" plugins · "+p.slots.count{it.enabled}+" ativos",fontSize=10.sp,color=c.onSurfaceVariant)}}
+        if(category==MixPresetCategory.PERSONAL)TextButton(onClick={confirmDelete=p.id},enabled=canSave,contentPadding=PaddingValues(3.dp)){Text("Excluir",fontSize=10.sp,color=c.error)}
+       }
+      }
      }
     }
     chosen?.let{p->
      HorizontalDivider();Text(p.name+" · ordem dos efeitos",fontWeight=FontWeight.Bold)
+     if(p in references)Text(MobileMixPresets.advice(p.id),fontSize=11.sp,color=c.onSurfaceVariant)
      p.slots.forEachIndexed{i,s->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text((i+1).toString().padStart(2,'0'),fontSize=11.sp,color=c.primary);Spacer(Modifier.width(7.dp));Text(FxPresets.label(s),Modifier.weight(1f),fontSize=12.sp);Text(if(s.enabled)"ON" else "OFF",fontSize=10.sp,color=if(s.enabled)c.primary else c.onSurfaceVariant)}}
      val replaceProblem=MixChainPresets.problem(channel,state.inserts,p,false)
      val appendProblem=MixChainPresets.problem(channel,state.inserts,p,true)

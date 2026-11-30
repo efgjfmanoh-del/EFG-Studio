@@ -37,6 +37,8 @@ object MixChainPresets {
  fun problem(channel:Int,current:List<Inserts.Slot>,preset:Entry,append:Boolean):String?=when{
   channel !in 0 until MixRack.COUNT->"Canal inválido."
   preset.slots.isEmpty()||preset.slots.size>MixRack.SLOTS->"Cadeia inválida."
+  preset.id in setOf(MobileMixPresets.CLEAN,MobileMixPresets.LOUD)&&channel!=0->"Este preset é para o canal Master."
+  preset.id==MobileMixPresets.BEAT&&channel==0->"Escolha o canal do beat, não o Master."
   channel==0&&preset.slots.any{it.kind==Inserts.Kind.TUNE}->"O Master não aceita afinação vocal. Escolha outro canal."
   append&&current.size+preset.slots.size>MixRack.SLOTS->"Não há slots livres suficientes (máximo 10)."
   else->null
