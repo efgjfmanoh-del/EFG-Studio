@@ -10,11 +10,12 @@ internal class LiveTuneTarget {
  private var root=-1
  private var scale:TuneCorrection.Scale?=null
  private var fast=false
- fun reset(){note=null;pending=null;votes=0;lastFrame=Long.MIN_VALUE;root=-1;scale=null;fast=false}
+ private var excluded=0
+ fun reset(){note=null;pending=null;votes=0;lastFrame=Long.MIN_VALUE;root=-1;scale=null;fast=false;excluded=0}
  fun update(p:LivePitchTracker.Reading?,settings:TuneCorrection.Settings):Int? {
   if(p==null||!p.midi.isFinite()||p.confidence<.78){reset();return null}
   val rapid=settings.speedMs<=15f
-  if(root!=settings.root||scale!=settings.scale||fast!=rapid){reset();root=settings.root;scale=settings.scale;fast=rapid}
+  if(root!=settings.root||scale!=settings.scale||fast!=rapid||excluded!=settings.excluded){reset();root=settings.root;scale=settings.scale;fast=rapid;excluded=settings.excluded}
   if(p.inputFrame==lastFrame)return note
   lastFrame=p.inputFrame
   val candidate=TuneCorrection.targetMidi(p.midi,settings)

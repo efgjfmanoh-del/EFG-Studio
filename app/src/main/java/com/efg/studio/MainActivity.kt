@@ -1029,7 +1029,7 @@ class MainActivity:ComponentActivity(){
           if(!floating)Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={presetTarget=lane.id to s;presetName=""},enabled=canMix){Text("Presets")};TextButton(onClick={meterSlot=s.id}){Text(if(analyzing)"✓ Analisando este FX" else "Analisar este FX")};HelpDot(s.kind.label,"Efeito individual da pista. Use bypass para comparar e Analisar para medir o sinal antes e depois deste plugin.")}
           if(s.kind in listOf(Inserts.Kind.FILTER,Inserts.Kind.EQ,Inserts.Kind.PARAMETRIC,Inserts.Kind.DRIVE))FxGraph(s,post,canMix&&s.enabled){f,g->editSlot(lane.id,s.id){it.copy(a=f,b=g)}}
           if(s.kind in listOf(Inserts.Kind.DEESSER,Inserts.Kind.DYNAMIC_EQ))FrequencyDynamicsPanel(s,pre,post,if(analyzing)reductions[s.id]else null)
-          if(s.kind in listOf(Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS,Inserts.Kind.LIMITER,Inserts.Kind.SATURATOR,Inserts.Kind.WIDTH,Inserts.Kind.TUNE))PluginSignalCard(s,if(analyzing)preLevel else null,if(analyzing)postLevel else null)
+          if(s.kind in listOf(Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS,Inserts.Kind.LIMITER,Inserts.Kind.SATURATOR,Inserts.Kind.WIDTH))PluginSignalCard(s,if(analyzing)preLevel else null,if(analyzing)postLevel else null)
           if(s.model in PluginVariants.names){VariantPanel(s,if(analyzing)postLevel else null,canMix&&s.enabled){f->editSlot(lane.id,s.id,f)};return}
           when(s.kind){
            Inserts.Kind.MULTI_EQ->MultiEqPanel(s,pre,post,canMix&&s.enabled,bandReduction=reductions,output=if(analyzing)postLevel else null){v->editSlot(lane.id,s.id){it.copy(bands=v.take(MultiEq.MAX_BANDS))}}
@@ -1041,7 +1041,7 @@ class MainActivity:ComponentActivity(){
            Inserts.Kind.COMP->DigitalCompressorPanel(s,pre,post,if(analyzing)reductions[s.id]else null,if(analyzing)preLevel else null,if(analyzing)postLevel else null,canMix&&s.enabled){f->editSlot(lane.id,s.id,f)}
            Inserts.Kind.MULTIBAND->MultibandProPanel(s,pre,post,reductions,canMix&&s.enabled){f->editSlot(lane.id,s.id,f)}
            Inserts.Kind.TUNE->{
-            TuneInsertPanel(s,songKey,canMix,if(analyzing)tuneReading else null,analyzing,monitorDry&&recording){f->editSlot(lane.id,s.id,f)}
+            TuneInsertPanel(s,songKey,canMix,if(analyzing)tuneReading else null,analyzing,monitorDry&&(recording||monitorOnly||playing&&monitorLane.isNotEmpty())){f->editSlot(lane.id,s.id,f)}
             OutlinedButton(onClick={openTuneGraph(lane.id,s)},enabled=idle&&graphLane(lane.id)!=null,modifier=Modifier.fillMaxWidth()){Text("EFG Tune Graph · editar notas")}
             if(graphLane(lane.id)==null)Text("Selecione um clipe vocal mono ligado a este canal.",fontSize=11.sp)
            }

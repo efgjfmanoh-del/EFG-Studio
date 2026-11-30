@@ -13,7 +13,7 @@ object TuneCorrection {
  enum class Scale(val label:String,val steps:Set<Int>){
   CHROMATIC("Cromática",(0..11).toSet()),MAJOR("Maior",setOf(0,2,4,5,7,9,11)),MINOR("Menor natural",setOf(0,2,3,5,7,8,10))
  }
- data class Settings(val root:Int=0,val scale:Scale=Scale.CHROMATIC,val amount:Float=.8f,val speedMs:Float=60f,val preserveFormants:Boolean=true)
+ data class Settings(val root:Int=0,val scale:Scale=Scale.CHROMATIC,val amount:Float=.8f,val speedMs:Float=60f,val preserveFormants:Boolean=true,val excluded:Int=0)
  data class Result(val frames:Int,val voicedWindows:Int,val changedRegions:Int)
  fun fromKey(key:String):Settings{
   val k=key.trim().replace("♭","b").replace("♯","#")
@@ -22,10 +22,11 @@ object TuneCorrection {
   val note=k.substringBefore(' ');val root=flats[note]?:names.indexOf(note)
   return if(root<0)Settings()else Settings(root,if(k.contains("menor",true)||k.contains("minor",true))Scale.MINOR else if(k.contains("maior",true)||k.contains("major",true))Scale.MAJOR else Scale.CHROMATIC)
  }
+ fun activeSteps(s:Settings):Set<Int>{val active=s.scale.steps.filter{(s.excluded and (1 shl it))==0}.toSet();return active.ifEmpty{s.scale.steps}}
  fun targetMidi(midi:Double,s:Settings):Int{
   val center=midi.roundToInt()
-  var best=center;var distance=Double.POSITIVE_INFINITY
-  for(note in center-12..center+12){if(Math.floorMod(note-s.root,12) !in s.scale.steps)continue;val d=abs(note-midi);if(d<distance){distance=d;best=note}}
+  var best=center;var distance=Double.POSITIVE_INFINITY;val steps=activeSteps(s)
+  for(note in center-12..center+12){if(Math.floorMod(note-s.root,12) !in steps)continue;val d=abs(note-midi);if(d<distance){distance=d;best=note}}
   return best
  }
  private const val FORMANT_N=2048

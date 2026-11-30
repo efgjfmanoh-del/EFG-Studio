@@ -31,5 +31,5 @@ object FxPresets {
  fun models(kind:Inserts.Kind)=factory(kind).filter{it.slot.model.isNotBlank()}
  fun label(s:Inserts.Slot)=PluginVariants.names[s.model]?:models(s.kind).firstOrNull{it.slot.model==s.model}?.let{"EFG "+it.name}?:s.kind.label
  fun forSlot(s:Inserts.Slot)=if(s.model in PluginVariants.names)listOf(Preset("Padrão",PluginVariants.create(s.id,s.kind,s.model)))else factory(s.kind)
- fun apply(current:Inserts.Slot,preset:Inserts.Slot):Inserts.Slot{require(current.kind==preset.kind);return if(current.kind==Inserts.Kind.TUNE)preset.copy(id=current.id,enabled=current.enabled,a=current.a,b=current.b,c=current.c,extra=current.extra,blend=if(preset.attack==0f&&preset.mix>=.999f)1f else current.blend)else preset.copy(id=current.id,enabled=current.enabled,blend=current.blend)}
+ fun apply(current:Inserts.Slot,preset:Inserts.Slot):Inserts.Slot{require(current.kind==preset.kind);return if(current.kind==Inserts.Kind.TUNE)preset.copy(id=current.id,enabled=current.enabled,a=current.a,b=current.b,c=current.c,extra=current.extra,tuneExcluded=current.tuneExcluded,blend=if(preset.attack==0f&&preset.mix>=.999f)1f else current.blend)else preset.copy(id=current.id,enabled=current.enabled,blend=current.blend)}
 }
