@@ -26,7 +26,7 @@ internal class AudioDiagnostics private constructor(private val directory:File,p
  private val recent=ArrayDeque<String>(64)
  private val dropped=AtomicLong()
  private val executor=ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,ArrayBlockingQueue<Runnable>(128),ThreadFactory{r->Thread(r,"EFG-diagnostic-io").apply{isDaemon=true}},ThreadPoolExecutor.AbortPolicy())
- private fun line(kind:String,fields:Map<String,Any?>,utc:Long=System.currentTimeMillis(),mono:Long=SystemClock.elapsedRealtime()):String=JSONObject().put("utc_ms",utc).put("elapsed_ms",mono).put("version",version).put("event",kind).apply{fields.forEach{(k,v)->put(k,v?:JSONObject.NULL)}}.toString()+"\n"
+ private fun line(kind:String,fields:Map<String,Any?>,utc:Long=System.currentTimeMillis(),mono:Long=SystemClock.elapsedRealtime()):String=JSONObject().put("utc_ms",utc).put("elapsed_ms",mono).put("version",version).put("event",kind).apply{fields.forEach{(k,v)->put(k,DiagnosticReport.safeValue(v))}}.toString()+"\n"
  private fun rotate(file:File,old:File,max:Long){if(file.length()>=max){old.delete();if(!file.renameTo(old))file.delete()}}
  fun event(kind:String,vararg fields:Pair<String,Any?>)=enqueue(kind,fields.toMap(),false)
  fun incident(kind:String,vararg fields:Pair<String,Any?>)=enqueue(kind,fields.toMap(),true)
@@ -35,26 +35,26 @@ internal class AudioDiagnostics private constructor(private val directory:File,p
   try{executor.execute{runCatching{synchronized(lock){
    directory.mkdirs();rotate(current,previous,512*1024)
    val entry=line(kind,data,utc,mono)
+   val context=recent.takeLast(32)
+   if(recent.size>=64)recent.removeFirst();recent.addLast(entry)
    if(incident){
     rotate(incidents,oldIncidents,256*1024)
-    val context=recent.takeLast(32)
     incidents.appendText(line("incident_context_begin",mapOf("trigger" to kind,"count" to context.size),utc,mono)+context.joinToString("")+entry+line("incident_context_end",emptyMap(),utc,mono))
    }
    current.appendText(entry)
-   if(recent.size>=64)recent.removeFirst();recent.addLast(entry)
   }}.onFailure{dropped.incrementAndGet()}}}catch(_:RejectedExecutionException){dropped.incrementAndGet()}
  }
- fun export(open:()->OutputStream?,finished:(Boolean)->Unit){
+ fun export(open:()->OutputStream?,read:()->java.io.InputStream?,finished:(DiagnosticReport.Result)->Unit){
   try{executor.execute{
-   val success=runCatching{synchronized(lock){
-    val target=open()?:error("Output unavailable")
-    target.use{out->
-     out.write(line("report",mapOf("schema" to 2,"android_sdk" to Build.VERSION.SDK_INT,"privacy" to "no audio content","diagnostic_dropped" to dropped.get())).toByteArray())
-     for(file in listOf(oldIncidents,incidents,previous,current,crash))if(file.isFile)file.inputStream().use{it.copyTo(out)}
+   val result=runCatching{
+    val snapshot=synchronized(lock){
+     val header=line("report",mapOf("schema" to 2,"android_sdk" to Build.VERSION.SDK_INT,"privacy" to "no audio content","diagnostic_dropped" to dropped.get()))
+     DiagnosticReport.build(header,listOf(oldIncidents,incidents,previous,current,crash),recent.toList())
     }
-   }}.isSuccess
-   finished(success)
-  }}catch(_:RejectedExecutionException){finished(false)}
+    DiagnosticReport.writeVerified(snapshot,open,read)
+   }.getOrElse{DiagnosticReport.Result(error="snapshot_failed")}
+   finished(result)
+  }}catch(_:RejectedExecutionException){finished(DiagnosticReport.Result(error="queue_busy"))}
  }
  private fun installCrashHandler(){
   val delegate=Thread.getDefaultUncaughtExceptionHandler()

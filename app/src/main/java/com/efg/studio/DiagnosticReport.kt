@@ -1,0 +1,50 @@
+package com.efg.studio
+
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.ByteArrayOutputStream
+import org.json.JSONObject
+
+/** Bounded, validated JSONL snapshot and exact post-close readback. */
+internal object DiagnosticReport {
+ const val MAX_BYTES=2*1024*1024
+ data class Result(val bytes:Int=0,val records:Int=0,val error:String?=null){val ok get()=error==null&&bytes>0}
+ data class Snapshot(val data:ByteArray,val records:Int)
+ fun build(header:String,files:List<File>,memory:List<String> = emptyList()):Snapshot{
+  val out=ByteArrayOutputStream()
+  var records=0
+  fun add(raw:String){
+   if(raw.isBlank())return
+   val objectLine=runCatching{JSONObject(raw)}.getOrNull()?:return
+   if(!objectLine.has("event"))return
+   val bytes=(objectLine.toString()+"\n").toByteArray(Charsets.UTF_8)
+   require(out.size()+bytes.size<=MAX_BYTES){"report_too_large"}
+   out.write(bytes);records++
+  }
+  add(header)
+  require(records==1){"report_header_invalid"}
+  for(file in files)if(file.isFile)file.bufferedReader(Charsets.UTF_8).useLines{lines->lines.forEach{add(it)}}
+  if(records==1)memory.forEach{add(it)}
+  return Snapshot(out.toByteArray(),records-1)
+ }
+ fun writeVerified(snapshot:Snapshot,open:()->OutputStream?,read:()->InputStream?):Result{
+  if(snapshot.data.isEmpty())return Result(error="empty_snapshot")
+  try{val output=open()?:return Result(error="output_unavailable");output.use{it.write(snapshot.data);it.flush()}}catch(_:Exception){return Result(error="write_failed")}
+  try{
+   val input=read()?:return Result(error="readback_unavailable")
+   input.use{source->
+    val buffer=ByteArray(8192);var offset=0
+    while(offset<snapshot.data.size){
+     val n=source.read(buffer,0,minOf(buffer.size,snapshot.data.size-offset))
+     if(n<=0)return Result(error="incomplete_file")
+     for(i in 0 until n)if(buffer[i]!=snapshot.data[offset+i])return Result(error="content_mismatch")
+     offset+=n
+    }
+    if(source.read()!=-1)return Result(error="unexpected_tail")
+   }
+  }catch(_:Exception){return Result(error="readback_failed")}
+  return Result(snapshot.data.size,snapshot.records)
+ }
+ fun safeValue(value:Any?):Any=when(value){null->JSONObject.NULL;is Double->if(value.isFinite())value else JSONObject.NULL;is Float->if(value.isFinite())value else JSONObject.NULL;else->value}
+}

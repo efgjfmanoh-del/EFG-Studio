@@ -119,6 +119,7 @@ class MainActivity:ComponentActivity(){
  private var diagnosticLastTick=0L
  private var diagnosticCounters=AudioIncidentCounters()
  private var diagnosticMessage by mutableStateOf("")
+ private var diagnosticExporting by mutableStateOf(false)
  private fun diagnosticMark(){diagnostics.incident("audible_artifact_marker","session" to diagnosticSession,"position_ms" to cursor,"backend" to (actualBackend?:plannedBackend()).name,"xruns" to dropouts);diagnosticMessage="Ocorrência marcada no histórico."}
  private var actualBuffer by mutableStateOf<AudioBufferConfig.Actual?>(null)
  private var captureMode by mutableStateOf(CaptureQuality.Mode.RAW)
@@ -796,7 +797,13 @@ class MainActivity:ComponentActivity(){
   }
  }
  private val diagnosticExporter=registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){uri->
-  if(uri!=null)diagnostics.export({contentResolver.openOutputStream(uri,"w")}){ok->runOnUiThread{diagnosticMessage=if(ok)"Relatório exportado. Compartilhe o arquivo para análise." else "Falha ao exportar relatório."}}
+  if(uri!=null){
+   diagnosticExporting=true;diagnosticMessage="Gerando e verificando relatório…"
+   diagnostics.export({contentResolver.openOutputStream(uri,"wt")},{contentResolver.openInputStream(uri)}){result->runOnUiThread{
+    diagnosticExporting=false
+    diagnosticMessage=if(result.ok)"Relatório verificado: "+result.bytes+" B · "+result.records+" registros. "+(if(result.records==0)"Nenhum evento disponível; reproduza o problema e exporte novamente." else "Compartilhe o arquivo para análise.") else "Exportação não confirmada ("+result.error+"). Histórico preservado. Tente salvar em outra pasta."
+   }}
+  }else diagnosticMessage="Exportação cancelada."
  }
  private var recoveredTakes by mutableStateOf<List<TakeRecovery.Entry>>(emptyList())
  private var recoveryDialog by mutableStateOf(false)
@@ -1358,7 +1365,7 @@ class MainActivity:ComponentActivity(){
          Text("Caixa-preta 2: registros por evento e histórico anterior a incidentes, além de sessões, rotas, XRuns, filas, sobrecarga, clipping e encerramentos. Não grava voz, letras ou nomes de projetos.",fontSize=11.sp)
          val signals=AudioDiagnosticPolicy.signals(dropouts,actualBuffer?.lostCaptureFrames?:0,captureStats.overBudget,captureStats.blocks,captureStats.clipped)
          Text(if(signals.isEmpty())"Sem indicadores de falha nos dados disponíveis." else "Indicadores: "+signals.joinToString(", "),fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
-         Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){OutlinedButton(onClick={diagnosticMark()}){Text("Marcar chiado/estalo",fontSize=11.sp)};OutlinedButton(onClick={diagnosticExporter.launch("EFG-audio-diagnostics.jsonl")}){Text("Exportar relatório",fontSize=11.sp)}}
+         Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){OutlinedButton(onClick={diagnosticMark()}){Text("Marcar chiado/estalo",fontSize=11.sp)};OutlinedButton(onClick={diagnosticExporter.launch("EFG-audio-diagnostics.jsonl.txt")},enabled=!diagnosticExporting){Text(if(diagnosticExporting)"Verificando…" else "Exportar relatório",fontSize=11.sp)}}
          if(diagnosticMessage.isNotBlank())Text(diagnosticMessage,fontSize=11.sp)
          Text("O relatório pode identificar causas prováveis; ruído físico sem erro digital pode não gerar indicador. Envie o arquivo ao ChatGPT para análise.",fontSize=10.sp)
         }
