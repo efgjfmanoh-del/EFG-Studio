@@ -775,6 +775,16 @@ class MainActivity:ComponentActivity(){
    }
   }
  }
+ private val processedStemsExporter=registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")){uri->
+  if(uri!=null&&idle){
+   val tracks=audio();val mastering=master();val routing=TuneInsert.rack(DelaySync.rack(rack,exactBpm),songKey)
+   if(tracks.isNotEmpty()){
+    val archive=File(cacheDir,"processed-stems-"+UUID.randomUUID()+".zip")
+    busy=true;status="Renderizando stems processados…"
+    thread{try{ProcessedStemExport.render(tracks,archive,cacheDir,mastering,routing);contentResolver.openOutputStream(uri,"w")!!.use{out->archive.inputStream().use{it.copyTo(out)}};runOnUiThread{if(!closed){busy=false;status="Stems processados exportados."}}}catch(e:Exception){runOnUiThread{if(!closed){busy=false;status="Erro: "+e.message}}}finally{archive.delete()}}
+   }
+  }
+ }
  private val diagnosticExporter=registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){uri->
   if(uri!=null)diagnostics.export({contentResolver.openOutputStream(uri,"w")}){ok->runOnUiThread{diagnosticMessage=if(ok)"Relatório exportado. Compartilhe o arquivo para análise." else "Falha ao exportar relatório."}}
  }
@@ -1506,11 +1516,13 @@ class MainActivity:ComponentActivity(){
    Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=exportDither&&exportFormat!=RenderFormat.FLOAT32,onCheckedChange={exportDither=it},enabled=exportFormat!=RenderFormat.FLOAT32);Text("Dither TPDF (opcional)")}
    Text(if(exportFormat==RenderFormat.FLOAT32)"Float32 preserva valores acima de 0 dBFS para edição externa; reduza o ganho antes de converter. Importação Float32 ainda não suportada." else "PCM inteiro limita picos acima de 0 dBFS. Dither adiciona ruído de quantização controlado somente na exportação.",fontSize=11.sp)
   }},confirmButton={TextButton(onClick={val name=exportName;exportName="";exporter.launch(name)},enabled=idle){Text("Exportar")}},dismissButton={TextButton(onClick={exportName=""}){Text("Cancelar")}})
-  if(saveDialog)AlertDialog(onDismissRequest={saveDialog=false},title={Text("Salvar projeto / exportar")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+  if(saveDialog)AlertDialog(onDismissRequest={saveDialog=false},title={Text("Salvar projeto / exportar")},text={Column(Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
    OutlinedTextField(saveName,{saveName=it.take(64)},label={Text("Nome do projeto")},singleLine=true)
    Text("Salvar cria uma versão com data e hora. Exportação cria um arquivo de áudio separado.",fontSize=12.sp)
    Button(onClick={renameProject(saveName);if(saveRevision())saveDialog=false},enabled=idle&&saveName.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Salvar versão e continuar")}
    OutlinedButton(onClick={renameProject(saveName);saveDialog=false;stemsExporter.launch(saveName.trim().replace('/','_')+"-stems.zip")},enabled=idle&&lanes.any{it.frames>0}&&saveName.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Stems WAV secos · ZIP")}
+   OutlinedButton(onClick={renameProject(saveName);saveDialog=false;processedStemsExporter.launch(saveName.trim().replace('/','_')+"-stems-fx.zip")},enabled=idle&&audio().isNotEmpty()&&saveName.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Stems processados · Float32 ZIP")}
+   Text("Processados: contribuições dos buses ao Master, mais mix final. Pistas diretas ao Master são agrupadas; use canais separados para stems individuais.",fontSize=11.sp)
    OutlinedButton(onClick={renameProject(saveName);saveDialog=false;exportName=saveName.trim().replace('/','_')+".wav"},enabled=idle&&audio().isNotEmpty()&&saveName.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Exportar WAV · 48 kHz")}
   }},confirmButton={TextButton(onClick={renameProject(saveName);if(saveRevision()){saveDialog=false;leaveStudio()}},enabled=idle&&saveName.isNotBlank()){Text("Salvar e sair")}},dismissButton={TextButton(onClick={saveDialog=false}){Text("Cancelar")}})
   if(noiseLane.isNotEmpty()){

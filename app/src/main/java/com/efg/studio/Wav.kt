@@ -58,7 +58,11 @@ object Wav {
   require(frames>0 && trimIn>=0 && trimOut>=0 && trimIn.toLong()+trimOut<frames)
   return frames-trimIn-trimOut
  }
- fun mix(tracks:List<Track>,out:File,master:Master=Master(),rack:MixRack.State=MixRack.State(),format:RenderFormat=RenderFormat.PCM16,dither:Boolean=false) {
+ interface StemSink {
+  fun begin(frames:Int)
+  fun block(position:Int,frames:Int,latency:Int,inputs:Array<FloatArray>)
+ }
+ fun mix(tracks:List<Track>,out:File,master:Master=Master(),rack:MixRack.State=MixRack.State(),format:RenderFormat=RenderFormat.PCM16,dither:Boolean=false,stemSink:StemSink?=null) {
   require(tracks.isNotEmpty()&&tracks.none{it.file.canonicalFile==out.canonicalFile})
   require(!dither||format!=RenderFormat.FLOAT32)
   val files=mutableListOf<RandomAccessFile>();var engine:LiveDsp.Mixer?=null
@@ -76,6 +80,8 @@ object Wav {
    mixer.prepare(state);val latency=mixer.nominalLatencyFrames
    val left=Array(tracks.size){FloatArray(block)};val right=Array(tracks.size){FloatArray(block)}
    val raw=ByteArray(block*6);val output=ShortArray(block*2);val floatOutput=FloatArray(block*2);val frameBytes=2*format.bytes;val bytes=ByteArray(block*frameBytes);val encoder=RenderEncoder(format,dither)
+   val masterInputs=if(stemSink!=null)Array(MixRack.COUNT){FloatArray(block*2)}else null
+   stemSink?.begin(frames)
    RandomAccessFile(out,"rw").use{dest->
     dest.setLength(0);if(format==RenderFormat.FLOAT32){encoder.floatHeader(dest,frames)}else header(dest,2,frames,format.bytes*8)
     var pos=0
@@ -90,7 +96,8 @@ object Wav {
        for(j in 0 until count){val k=begin-pos+j;val p=j*info.frameBytes;val g=clipGains[i]*t.envelope.gainAt(begin-start+t.trimIn+j);left[i][k]=sample(p)*g;right[i][k]=if(ch==2)sample(p+info.sampleBytes)*g else left[i][k]}
       }
      }
-     mixer.render(left,right,n,state,-1,false,output,floatOutput)
+     mixer.render(left,right,n,state,-1,false,output,floatOutput,masterInputs)
+     if(stemSink!=null&&masterInputs!=null)stemSink.block(pos,n,mixer.masterInputLatencyFrames,masterInputs)
      val skip=(latency-pos).coerceIn(0,n)
      for(j in skip*2 until n*2){encoder.write(bytes,j*format.bytes,floatOutput[j])}
      if(skip<n)dest.write(bytes,skip*frameBytes,(n-skip)*frameBytes);pos+=n

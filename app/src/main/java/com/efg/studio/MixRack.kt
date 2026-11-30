@@ -77,8 +77,9 @@ object MixRack {
    captured=false
   }
   fun add(index:Int,j:Int,a:Float,b:Float){if(allowed[index]&&(index!=0||!soloActive)){l[index][j]+=a;r[index][j]+=b}}
-  fun process(state:State,n:Int){
+  fun process(state:State,n:Int,masterInputs:Array<FloatArray>?=null){
    for(i in 0 until COUNT)directAlign[i].process(l[i],r[i],n)
+   if(masterInputs!=null){require(masterInputs.size==COUNT&&masterInputs.all{it.size>=n*2});masterInputs.forEach{it.fill(0f,0,n*2)};for(j in 0 until n){masterInputs[0][j*2]=l[0][j];masterInputs[0][j*2+1]=r[0][j]}}
    for(i in order){
     val c=state.channels[i];val tapHere=tapIndex==i
     if(tapHere&&tapSlot.isEmpty()){l[i].copyInto(preL,0,0,n);r[i].copyInto(preR,0,0,n)}
@@ -93,7 +94,7 @@ object MixRack {
     if(i!=0)peakWindows[i].add(pl*32768f,pr*32768f)
     prevL[i]=gl;prevR[i]=rr;peakL[i]=pl;peakR[i]=pr;gr[i]=c.inserts.maxOfOrNull{chains[i].reductionDb(it.id)}?:0f
     if(allowed[i])for((to,level) in c.sends){if(!allowed[to]||(to==0&&!direct[i]))continue
-     val align=sendAlign[i][to];for(j in 0 until n){align.push(l[i][j]*level,r[i][j]*level);l[to][j]+=align.left;r[to][j]+=align.right}}
+     val align=sendAlign[i][to];for(j in 0 until n){align.push(l[i][j]*level,r[i][j]*level);l[to][j]+=align.left;r[to][j]+=align.right;if(to==0&&masterInputs!=null){masterInputs[i][j*2]+=align.left;masterInputs[i][j*2+1]+=align.right}}}
    }
    initialized=true
   }

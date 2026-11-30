@@ -38,6 +38,7 @@ object LiveDsp {
   private val trackAlign=Array(ids.size){AlignmentDelay()}
   private var rackPlan:MixLatency.Plan?=null
   var nominalLatencyFrames=0;private set
+  var masterInputLatencyFrames=0;private set
   private var hasSolo=false
   private val masterDynamics=MasterDynamics.Processor()
   private var masterGain=1f
@@ -88,11 +89,12 @@ object LiveDsp {
     }
     rackPlan=if(compensate)MixLatency.plan(snapshot.rack,direct)else null
     nominalLatencyFrames=maxTrack+(rackPlan?.master?:0)
+    masterInputLatencyFrames=maxTrack+(rackPlan?.input?.get(0)?.coerceAtLeast(0)?:0)
     priorMicIndex=micIndex
     priorSnapshot=snapshot
    }
   }
-  fun render(inputL:Array<FloatArray>,inputR:Array<FloatArray>,frames:Int,snapshot:Snapshot,micIndex:Int,monitor:Boolean,out:ShortArray,floatOut:FloatArray?=null):Float{
+  fun render(inputL:Array<FloatArray>,inputR:Array<FloatArray>,frames:Int,snapshot:Snapshot,micIndex:Int,monitor:Boolean,out:ShortArray,floatOut:FloatArray?=null,masterInputs:Array<FloatArray>?=null):Float{
    require(frames in 1..block && out.size>=frames*2 && (floatOut==null||floatOut.size>=frames*2))
    prepare(snapshot,micIndex)
    tapId=ids.getOrNull(leaderFor(requestedTap)).orEmpty()
@@ -133,7 +135,7 @@ object LiveDsp {
      if(i!=micIndex||(monitor&&!snapshot.monitorDry)){rackEngine.add(destinations[i],j,postL,postR)}
     }
    }
-   rackEngine.process(snapshot.rack,frames)
+   rackEngine.process(snapshot.rack,frames,masterInputs)
    var peakOut=0f;var finalL=0f;var finalR=0f;var legacyMinGain=1f
    for(j in 0 until frames){
     var l=rackEngine.left(j);var r=rackEngine.right(j)
