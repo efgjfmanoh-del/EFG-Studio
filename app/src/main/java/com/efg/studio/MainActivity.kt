@@ -696,6 +696,11 @@ class MainActivity:ComponentActivity(){
     if(interrupted){actualIn=null;actualOut=null;actualBuffer=null}
     backgroundPlaybackToken?.let{BackgroundPlaybackService.end(this,it)};backgroundPlaybackToken=null
     live=null;playing=false;recording=false;monitorOnly=false;monitorLane="";monitoring=false;inputLevel=0f;outputLevel=0f
+    if(!listenOnly&&micId!=null&&result.frames>0&&projectId==activeProject&&file!=null){
+     // The finalized dry writer file is immutable; retain its reference, never re-encode it.
+     prefs.edit().putString(projectKey("diagnosticTake"),filename).putString(projectKey("diagnosticTakeSession"),logId).putString(projectKey("diagnosticTakeSource"),result.source?.name?:"UNKNOWN").putString(projectKey("diagnosticTakeInput"),actualIn?:"UNKNOWN").apply()
+     diagnostics.event("diagnostic_take_retained","session" to logId,"source" to result.source?.name,"input_reported" to actualIn,"input_route_verified" to (finishedBackend!=AudioBackend.OBOE&&actualIn!=null),"frames" to result.frames,"partial" to (result.error!=null||interrupted))
+    }
     if(!listenOnly&&micId!=null&&result.frames>0&&projectId==activeProject){val takeOffset=if(finishedBackend==chosenBackend)offset else 0;val calibrated=fixedTiming&&finishedBackend==chosenBackend;val placement=TakeTiming.placement(at*48,result.frames,takeOffset,if(autoTakeTiming&&!calibrated)result.timestampOffset else null);change(micId){it.copy(file=filename,frames=result.frames,start=placement.start,trimIn=placement.trimIn)};takeTimingNote=if(autoTakeTiming&&!calibrated&&takeOffset==0&&result.timestampOffset!=null)"Relógios Android: "+String.format(java.util.Locale.ROOT,"%+.1f ms",result.timestampOffset/48f) else if(calibrated)"Calibração do perfil: $takeOffset ms" else if(autoTakeTiming&&takeOffset==0)"Sincronização automática indisponível; take preservado sem correção." else "Compensação manual: $takeOffset ms"}
     val pending=recordAfterStop;val nextPlay=playbackAfterStop;val nextMonitor=monitorAfterStop;recordAfterStop=null;playbackAfterStop=null;monitorAfterStop=false
     if(listenOnly&&pending==null&&nextPlay==null&&!nextMonitor)monitor=false
@@ -705,7 +710,7 @@ class MainActivity:ComponentActivity(){
     else if(!closed&&oboeBlockedRoute==sessionRouteKey&&sessionRouteKey.isNotEmpty())status+=" · próxima sessão Android Standard (instabilidade Oboe)"
     if(stable&&projectId==activeProject&&finishedBackend==chosenBackend){val next=AudioBufferConfig.adaptiveNext(sessionBuffer,result.xruns,result.quality.overBudget,result.quality.blocks);prefs.edit().putInt(stableKey,next).apply();if(next>sessionBuffer)status+=" · próximo buffer $next frames"}
     if(!closed&&projectId==activeProject)saveProgress()
-    if(!closed&&activityVisible&&!interrupted&&result.error==null&&projectId==activeProject){if(pending!=null){cursor=pending;requestRecord()}else if(nextPlay!=null){cursor=nextPlay;preview()}else if(nextMonitor)startMonitor()}
+    if(!closed&&activityVisible&&!interrupted&&result.error==null&&projectId==activeProject){if(pending!=null){cursor=pending;requestRecord()}else if(nextPlay!=null){cursor=nextPlay;preview()}else if(nextMonitor)startMonitor() else if(micId==null&&!listenOnly&&prefs.getBoolean(projectKey("diagnosticAudioOptIn"),false))saveAudioComparison(false)}
    }
   }
   session.livePitchEnabled=livePitchEnabled;live=session
@@ -805,6 +810,44 @@ class MainActivity:ComponentActivity(){
     val archive=File(cacheDir,"processed-stems-"+UUID.randomUUID()+".zip")
     busy=true;status="Renderizando stems processados…"
     thread{try{ProcessedStemExport.render(tracks,archive,cacheDir,mastering,routing);contentResolver.openOutputStream(uri,"w")!!.use{out->archive.inputStream().use{it.copyTo(out)}};runOnUiThread{if(!closed){busy=false;status="Stems processados exportados."}}}catch(e:Exception){runOnUiThread{if(!closed){busy=false;status="Erro: "+e.message}}}finally{archive.delete()}}
+   }
+  }
+ }
+ private fun diagnosticTake():File? {
+  val name=prefs.getString(projectKey("diagnosticTake"),"").orEmpty()
+  if(!name.matches(Regex("take-[0-9a-fA-F-]+[.]wav")))return null
+  return File(filesDir,name).takeIf{it.isFile}
+ }
+ private fun comparisonFile():File=File(File(filesDir,"diagnostic-audio"),"comparison-"+java.security.MessageDigest.getInstance("SHA-256").digest(projectId.toByteArray(Charsets.UTF_8)).joinToString(""){ "%02x".format(it.toInt() and 255) }+".zip")
+ private var comparisonRevision by mutableIntStateOf(0)
+ private fun saveAudioComparison(share:Boolean){
+  if(!idle||diagnosticExporting)return
+  val raw=diagnosticTake()?:return
+  val tracks=audio()
+  if(tracks.none{it.file.canonicalFile==raw.canonicalFile}){if(share)diagnosticMessage="O take original não está na mix ativa. Selecione a gravação correspondente.";return}
+  val routing=TuneInsert.rack(DelaySync.rack(rack,exactBpm),songKey);val mastering=master()
+  val destination=comparisonFile()
+  val meta=JSONObject().put("take_session",prefs.getString(projectKey("diagnosticTakeSession"),"")).put("source_reported",prefs.getString(projectKey("diagnosticTakeSource"),"UNKNOWN")).put("input_reported",prefs.getString(projectKey("diagnosticTakeInput"),"UNKNOWN")).put("render_utc_ms",System.currentTimeMillis()).put("render_type","offline_current_graph").put("raw_track_ids",JSONArray(tracks.filter{it.file.canonicalFile==raw.canonicalFile}.map{it.id}))
+  busy=true;diagnosticExporting=true;diagnosticMessage="Salvando comparação de áudio fora da reprodução…"
+  thread{
+   val result=runCatching{
+    DiagnosticAudioComparison.render(raw,tracks,mastering,routing,meta,destination,cacheDir)
+   }
+   if(result.isFailure||!share){
+    runOnUiThread{busy=false;diagnosticExporting=false;diagnosticMessage=if(result.isSuccess)"Comparação local salva: original + mix processada." else "Comparação não salva; original preservado: "+result.exceptionOrNull()?.message}
+   }else{
+    val report=DiagnosticDelivery.newFile(applicationContext)
+    diagnostics.export({DiagnosticReport.privateOutput(report)},{report.inputStream()}){check->
+     val packaged=runCatching{
+      require(check.ok){"Falha ao verificar histórico"}
+      val out=File(report.parentFile,"EFG-audio-comparison-"+UUID.randomUUID()+".zip")
+      DiagnosticAudioComparison.withReport(destination,report,out);out
+     }
+     report.delete()
+     runOnUiThread{busy=false;diagnosticExporting=false;diagnosticMessage=if(packaged.isSuccess)"ZIP com áudio e histórico pronto para compartilhar." else "Falha ao preparar ZIP; comparação local preservada."
+      packaged.getOrNull()?.let{runCatching{startActivity(DiagnosticDelivery.shareIntent(this,it))}.onFailure{diagnosticMessage="ZIP salvo localmente, compartilhamento indisponível."}}
+     }
+    }
    }
   }
  }
@@ -1396,7 +1439,11 @@ class MainActivity:ComponentActivity(){
          }
         }
         Disclosure("Diagnóstico de áudio · caixa-preta",true){
-         Text("Caixa-preta 2: registros por evento e histórico anterior a incidentes, além de sessões, rotas, XRuns, filas, sobrecarga, clipping e encerramentos. Não grava voz, letras ou nomes de projetos.",fontSize=11.sp)
+         Text("Caixa-preta: histórico técnico sem áudio por padrão. Comparação PCM opcional, local, com original intacto e render atual após efeitos; só compartilha mediante sua ação.",fontSize=11.sp)
+         val audioOptIn=remember(projectId,comparisonRevision){prefs.getBoolean(projectKey("diagnosticAudioOptIn"),false)}
+         Row(verticalAlignment=Alignment.CenterVertically){Switch(audioOptIn,{enabled->prefs.edit().putBoolean(projectKey("diagnosticAudioOptIn"),enabled).apply();comparisonRevision++},enabled=idle);Text("Salvar comparação após reprodução",fontSize=11.sp)}
+         OutlinedButton(onClick={saveAudioComparison(true)},enabled=idle&&!diagnosticExporting&&diagnosticTake()!=null,modifier=Modifier.fillMaxWidth()){Text("Gerar e compartilhar ZIP com áudio",fontSize=11.sp)}
+         Text("Original = PCM recebido do Android, sem FX do EFG. A origem RAW depende do dispositivo. Render offline inclui canais e Master; não captura falhas exclusivas da saída física.",fontSize=10.sp)
          val signals=AudioDiagnosticPolicy.signals(dropouts,actualBuffer?.lostCaptureFrames?:0,captureStats.overBudget,captureStats.blocks,captureStats.clipped)
          Text(if(signals.isEmpty())"Sem indicadores de falha nos dados disponíveis." else "Indicadores: "+signals.joinToString(", "),fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
          Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){OutlinedButton(onClick={diagnosticMark()},modifier=Modifier.weight(1f)){Text("Marcar chiado/estalo",fontSize=11.sp)};Button(onClick={deliverDiagnostic(true)},enabled=!diagnosticExporting,modifier=Modifier.weight(1f)){Text(if(diagnosticExporting)"Verificando…" else "Compartilhar relatório",fontSize=11.sp)}}

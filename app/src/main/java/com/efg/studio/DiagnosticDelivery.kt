@@ -16,14 +16,14 @@ internal object DiagnosticDelivery{
   val dir=File(context.cacheDir,"efg-diagnostic-share")
   require(dir.isDirectory||dir.mkdirs())
   val cutoff=System.currentTimeMillis()-24*60*60*1000L
-  dir.listFiles()?.filter{it.isFile&&it.name.startsWith("EFG-audio-diagnostics-")&&it.lastModified()<cutoff}?.forEach{it.delete()}
+  dir.listFiles()?.filter{it.isFile&&(it.name.startsWith("EFG-audio-diagnostics-")||it.name.startsWith("EFG-audio-comparison-"))&&it.lastModified()<cutoff}?.forEach{it.delete()}
   return File(dir,"EFG-audio-diagnostics-"+System.currentTimeMillis()+"-"+UUID.randomUUID().toString().take(8)+".txt")
  }
  fun shareIntent(context:Context,file:File):Intent {
   require(file.isFile&&file.length()>0)
   val uri=FileProvider.getUriForFile(context,context.packageName+".diagnostics",file)
   return Intent.createChooser(Intent(Intent.ACTION_SEND).apply{
-   type="text/plain";putExtra(Intent.EXTRA_STREAM,uri);clipData=ClipData.newRawUri("EFG Studio · diagnóstico",uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+   type=if(file.extension=="zip")"application/zip" else "text/plain";putExtra(Intent.EXTRA_STREAM,uri);clipData=ClipData.newRawUri("EFG Studio · diagnóstico",uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
   },"Compartilhar diagnóstico EFG")
  }
  fun saveDownloads(context:Context,file:File,result:DiagnosticReport.Result):DiagnosticReport.Result{
