@@ -29,6 +29,13 @@ object TakeTiming {
   fun add(ns:Long,offset:Int){if(ns<=0||ns<=lastNs)return;if(firstNs==0L){firstNs=ns;firstOffset=offset};lastNs=ns;lastOffset=offset}
   fun ppm():Double?{val elapsed=lastNs-firstNs;if(elapsed<10_000_000_000L)return null;return (lastOffset-firstOffset).toDouble()*1e15/(Wav.RATE*elapsed.toDouble())}
  }
+ /** Client-stream clock rate only; never a claim about the physical ADC/DAC rate.
+  * Require 10 seconds and monotonic frame/timestamp pairs, reject implausible slopes. */
+ class RateDiagnostics{
+  private var firstFrame=-1L;private var firstNs=0L;private var lastFrame=-1L;private var lastNs=0L
+  fun add(frame:Long,ns:Long){if(frame<0||ns<=0||ns<=lastNs||frame<=lastFrame)return;if(firstFrame<0){firstFrame=frame;firstNs=ns};lastFrame=frame;lastNs=ns}
+  fun hz():Double?{val span=lastNs-firstNs;if(span<10_000_000_000L||firstFrame<0)return null;val rate=(lastFrame-firstFrame)*1e9/span;return rate.takeIf{it in Wav.RATE*0.98..Wav.RATE*1.02}}
+ }
  data class Placement(val start:Int,val trimIn:Int)
  fun placement(start:Int,frames:Int,manualMs:Int,measured:Int?):Placement{
   require(frames in 1..Wav.MAX_FRAMES)

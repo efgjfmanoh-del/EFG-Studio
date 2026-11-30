@@ -9,7 +9,7 @@ import kotlin.concurrent.thread
 internal class CaptureReadPump(
  private val block:Int,private val floating:Boolean,capacity:Int=32,
  private val readSource:(ShortArray,FloatArray,Int)->Int,
- private val beforeRead:()->Unit={}
+ private val beforeRead:()->Unit={},threadName:String="EFG-standard-capture"
 ){
  private class Packet(block:Int){val shorts=ShortArray(block);val floats=FloatArray(block);var count=0}
  private val free=ArrayBlockingQueue<Packet>(capacity)
@@ -20,7 +20,7 @@ internal class CaptureReadPump(
  @Volatile var sourceFrames=0L;private set
  private var current:Packet?=null;private var offset=0
  init{require(block>0&&capacity>=2);repeat(capacity){free.add(Packet(block))}}
- private val worker=thread(name="EFG-standard-capture",isDaemon=true){
+ private val worker=thread(name=threadName,isDaemon=true){
   try{
    beforeRead()
    while(running){
@@ -50,4 +50,5 @@ internal class CaptureReadPump(
  fun failureReason():String?=failure
  fun requestStop(){running=false}
  fun awaitStop(){worker.join(2000);check(!worker.isAlive){"Thread de captura não encerrou"}}
+ fun joinForCleanup(){worker.join()}
 }
