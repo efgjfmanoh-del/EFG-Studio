@@ -23,6 +23,12 @@ object TakeTiming {
   fun spread():Int?=if(count>=3)high-low else null
   fun estimate():Int?=if(count>=3&&high-low<=Wav.RATE/100)(total/count).toInt()else null
  }
+ /** Diagnostic slope, not resampling or automatic correction. Requires >= 10 seconds. */
+ class DriftDiagnostics{
+  private var firstNs=0L;private var firstOffset=0;private var lastNs=0L;private var lastOffset=0
+  fun add(ns:Long,offset:Int){if(ns<=0||ns<=lastNs)return;if(firstNs==0L){firstNs=ns;firstOffset=offset};lastNs=ns;lastOffset=offset}
+  fun ppm():Double?{val elapsed=lastNs-firstNs;if(elapsed<10_000_000_000L)return null;return (lastOffset-firstOffset).toDouble()*1e15/(Wav.RATE*elapsed.toDouble())}
+ }
  data class Placement(val start:Int,val trimIn:Int)
  fun placement(start:Int,frames:Int,manualMs:Int,measured:Int?):Placement{
   require(frames in 1..Wav.MAX_FRAMES)

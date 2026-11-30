@@ -32,6 +32,9 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var outputRouteVerified=false;private set
  @Volatile var recordingConfiguration:String?=null;private set
  @Volatile var acceptedDryFrames=0L;private set
+ @Volatile var captureQueuePeak:Int?=null;private set
+ @Volatile var clockDriftPpm:Double?=null;private set
+ @Volatile var pluginProfile:String?=null;private set
  @Volatile var actualOutputType:Int?=null;private set
  data class CacheStats(val fills:Long=0,val diskBytes:Long=0,val requestedBytes:Long=0,val readNs:Long=0,val maxReadNs:Long=0,val prefetchHits:Long=0,val synchronousFills:Long=0)
  @Volatile var cacheStats=CacheStats();private set
@@ -65,9 +68,9 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   val files=ArrayList<RandomAccessFile>()
   val prefetch=java.util.concurrent.Executors.newSingleThreadExecutor{r->Thread(r,"EFG-pcm-prefetch").apply{isDaemon=true}}
   val captureEffects=mutableListOf<android.media.audiofx.AudioEffect>()
-  var output:AudioTrack?=null;var input:AudioRecord?=null;var native:OboeIo?=null;var dry:DryTakeWriter?=null
+  var output:AudioTrack?=null;var input:AudioRecord?=null;var native:OboeIo?=null;var dry:DryTakeWriter?=null;var pump:CaptureReadPump?=null
   var captured=0;var error:String?=null
-  var readFrames=0L;var firstSavedInputFrame=-1L;val offsets=ArrayList<Int>(9);var lastTimestampCheck=0L;val nativeClock=TakeTiming.ClockDiagnostics()
+  var readFrames=0L;var firstSavedInputFrame=-1L;val offsets=ArrayList<Int>(9);var lastTimestampCheck=0L;val nativeClock=TakeTiming.ClockDiagnostics();val drift=TakeTiming.DriftDiagnostics()
   val bits=if(capture24&&micId!=null)24 else 16
   val inputEncoding=if(bits==24)AudioFormat.ENCODING_PCM_FLOAT else AudioFormat.ENCODING_PCM_16BIT
   val diagnostic=CaptureQuality.Meter()
@@ -77,6 +80,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   var ownedMixer:LiveDsp.Mixer?=null
   try{
    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+   val profiler=PluginWorkProfiler();PluginWorkProfiler.current.set(profiler)
    val infos=clips.map{Wav.info(it.file)}
    val lengths=clips.indices.map{Wav.clipLength(infos[it].frames,clips[it].trimIn,clips[it].trimOut)}
    clips.forEach{files.add(RandomAccessFile(it.file,"r"))}
@@ -147,6 +151,14 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val tap=FloatArray(TuneOutputMeter.FRAMES);val preL=FloatArray(tap.size);val preR=FloatArray(tap.size);val postL=FloatArray(tap.size);val postR=FloatArray(tap.size);var tapOffset=0;var tapLane="";var tapSlot=""
    var position=startFrame;var origin=startFrame;var writtenFrames=0L;var headBase=0L
    track?.play()
+   if(input!=null&&sessionLimit==null){
+    val rec=input!!
+    pump=CaptureReadPump(block,bits==24,readSource={shorts,floats,count->
+     val n=if(bits==24)rec.read(floats,0,count,AudioRecord.READ_BLOCKING)else rec.read(shorts,0,count,AudioRecord.READ_BLOCKING)
+     if(n>0&&preferredIn!=null){val routed=rec.routedDevice;check(routed==null||routed.id==preferredIn.id){"Rota de entrada mudou durante captura"}}
+     n
+    },beforeRead={Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)})
+   }
    fun head():Long=oboe?.head()?:((track!!.playbackHeadPosition.toLong()) and 0xffffffffL)
    fun reportBuffer(queued:Long?){
     if(oboe!=null){val v=oboe.info();underruns=v[5];actualBuffer=AudioBufferConfig.Actual(requestedBuffer,block,v[0].takeIf{it>=0},v[1],v[2],v[3],v[4]==1,v[6].takeIf{it in 0..v[7]},v[8].takeIf{it>=0},v[9],v[10].takeIf{it>=0},nativeClock.estimate().takeIf{v[5]==0},nativeClock.spread().takeIf{v[5]==0})}
@@ -163,8 +175,8 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     val rec=input
     var workStart=System.nanoTime()
     if(rec!=null||oboe!=null&&micId!=null){
-     val read=if(oboe!=null){if(bits==24)oboe.readFloat(floatMic,n)else oboe.read(mic,n)}else if(bits==24)rec!!.read(floatMic,0,n,AudioRecord.READ_BLOCKING)else rec!!.read(mic,0,n,AudioRecord.READ_BLOCKING)
-     check(read>=0){"Captura interrompida: $read"};if(read==0){if(oboe!=null)check(++readTimeouts<20){"Oboe: entrada sem resposta"};continue};readTimeouts=0;n=read;readFrames+=n;workStart=System.nanoTime()
+     val read=if(oboe!=null){if(bits==24)oboe.readFloat(floatMic,n)else oboe.read(mic,n)}else if(pump!=null)pump!!.read(mic,floatMic,n)else if(bits==24)rec!!.read(floatMic,0,n,AudioRecord.READ_BLOCKING)else rec!!.read(mic,0,n,AudioRecord.READ_BLOCKING)
+     check(read>=0){"Captura interrompida: $read"};if(read==0){check(++readTimeouts<20){"Entrada sem resposta"};continue};readTimeouts=0;n=read;readFrames+=n;workStart=System.nanoTime()
      val routed=if(oboe!=null)preferredIn else rec?.routedDevice;actualInput=routed?.let{AudioRoutes.label(it)};actualInputType=routed?.type
      if(preferredIn!=null){check(routed?.id==preferredIn.id || (routed==null&&inputChecks<40)){"Entrada solicitada não é a rota real; captura interrompida"}}
      var peak=0f
@@ -229,19 +241,19 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     writtenFrames+=sent/2;position+=n
     val consumedNow=if(oboe!=null)(head()-headBase).coerceAtLeast(0L)else (head()-headBase) and 0xffffffffL
     positionMs=(origin+consumedNow.coerceIn(0L,writtenFrames)).toInt()/48
-    if(take!=null&&sessionLimit==null&&rec!=null&&track!=null&&firstSavedInputFrame>=0&&offsets.size<9&&writtenFrames-lastTimestampCheck>=4800){
+    if(take!=null&&sessionLimit==null&&rec!=null&&track!=null&&firstSavedInputFrame>=0&&writtenFrames-lastTimestampCheck>=4800){
      lastTimestampCheck=writtenFrames
      val ti=AudioTimestamp();val to=AudioTimestamp()
      if(rec.getTimestamp(ti,AudioTimestamp.TIMEBASE_MONOTONIC)==AudioRecord.SUCCESS&&track.getTimestamp(to)&&ti.framePosition>=firstSavedInputFrame&&to.framePosition>=headBase){
-      TakeTiming.timestampOffset(ti.framePosition,ti.nanoTime,to.framePosition-headBase,to.nanoTime,firstSavedInputFrame)?.let{offsets.add(it)}
+      TakeTiming.timestampOffset(ti.framePosition,ti.nanoTime,to.framePosition-headBase,to.nanoTime,firstSavedInputFrame)?.let{if(offsets.size<9)offsets.add(it);drift.add(ti.nanoTime,it);clockDriftPpm=drift.ppm()}
      }
     }
     if(oboe!=null&&take!=null&&sessionLimit==null&&firstSavedInputFrame>=0&&writtenFrames-lastTimestampCheck>=4800){
      lastTimestampCheck=writtenFrames
-     oboe.timestamps()?.let{t->if(t.size==4&&t[0]>=firstSavedInputFrame)TakeTiming.timestampOffset(t[0],t[1],t[2],t[3],firstSavedInputFrame)?.let(nativeClock::add)}
+     oboe.timestamps()?.let{t->if(t.size==4&&t[0]>=firstSavedInputFrame)TakeTiming.timestampOffset(t[0],t[1],t[2],t[3],firstSavedInputFrame)?.let{nativeClock.add(it);drift.add(t[1],it);clockDriftPpm=drift.ppm()}}
     }
     if(track!=null)underruns=track.underrunCount
-    if(meterTick==0){quality=diagnostic.snapshot();renderedQuality=renderedDiagnostic.snapshot();cacheStats=CacheStats(readers.sumOf{it.fills},readers.sumOf{it.diskBytes},readers.sumOf{it.requestedBytes},readers.sumOf{it.readNs},readers.maxOfOrNull{it.maxReadNs}?:0L,readers.sumOf{it.prefetchHits},readers.sumOf{it.synchronousFills});val consumed=if(oboe!=null)(head()-headBase).coerceAtLeast(0)else (head()-headBase) and 0xffffffffL;reportBuffer(writtenFrames-consumed)}
+    if(meterTick==0){captureQueuePeak=pump?.maximumQueued;pluginProfile=profiler.report();quality=diagnostic.snapshot();renderedQuality=renderedDiagnostic.snapshot();cacheStats=CacheStats(readers.sumOf{it.fills},readers.sumOf{it.diskBytes},readers.sumOf{it.requestedBytes},readers.sumOf{it.readNs},readers.maxOfOrNull{it.maxReadNs}?:0L,readers.sumOf{it.prefetchHits},readers.sumOf{it.synchronousFills});val consumed=if(oboe!=null)(head()-headBase).coerceAtLeast(0)else (head()-headBase) and 0xffffffffL;reportBuffer(writtenFrames-consumed)}
    }
    if(peakFrames>0)peakFrame=dsp.peakFrame(if(micIndex>=0)micPeaks.read()else null)
    // Let queued playback finish on natural completion, not on user stop.
@@ -256,6 +268,8 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   }catch(e:Exception){error=e.message?:e.javaClass.simpleName}
   finally{
    monitorActive=false;livePitch=null
+   captureQueuePeak=pump?.maximumQueued;pluginProfile=PluginWorkProfiler.current.get()?.report();PluginWorkProfiler.current.remove()
+   pump?.requestStop();try{input?.stop()}catch(_:Exception){};try{pump?.awaitStop()}catch(e:Exception){if(error==null)error=e.message}
    try{ownedMixer?.close()}catch(_:Exception){}
    try{native?.let{val v=it.info();underruns=v[5];actualBuffer=actualBuffer?.copy(queued=v[6].takeIf{q->q in 0..v[7]},inputXruns=v[8].takeIf{q->q>=0},lostCaptureFrames=v[9],captureQueued=v[10].takeIf{q->q>=0})}}catch(_:Exception){};try{native?.close()}catch(_:Exception){}
    try{input?.stop()}catch(_:Exception){};captureEffects.forEach{runCatching{it.release()}};try{input?.release()}catch(_:Exception){}

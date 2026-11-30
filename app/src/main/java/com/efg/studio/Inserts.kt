@@ -75,10 +75,12 @@ object Inserts {
    if(tap!=null)tap.found=false
    if(activeSlots!==slots){val keep=slots.map{it.id}.toSet();val iter=states.entries.iterator();while(iter.hasNext()){val e=iter.next();if(e.key !in keep){e.value.close();iter.remove()}};activeSlots=slots}
    var prefixLatency=0
+   val profiler=PluginWorkProfiler.current.get()
    for(s in slots){
     val capture=tap?.takeIf{it.id==s.id}
     if(capture!=null){left.copyInto(capture.preL,0,0,n);right.copyInto(capture.preR,0,0,n)}
     if(!s.enabled){states.remove(s.id)?.close();if(capture!=null){left.copyInto(capture.postL,0,0,n);right.copyInto(capture.postR,0,0,n);capture.found=true};continue}
+    val profileStart=if(profiler!=null)System.nanoTime()else 0L
     val state=stateFor(s)
     val blend=s.blend.coerceIn(0f,1f)
     state.blendRamp.target(blend)
@@ -122,6 +124,7 @@ object Inserts {
     }
     if(needsBlend)for(i in 0 until n){val b=state.blendRamp.next();left[i]=dryL[i]+(left[i]-dryL[i])*b;right[i]=dryR[i]+(right[i]-dryR[i])*b}
     if(capture!=null){left.copyInto(capture.postL,0,0,n);right.copyInto(capture.postR,0,0,n);capture.found=true}
+    if(profiler!=null)profiler.add(s.id,s.kind.name,System.nanoTime()-profileStart)
    }
   }
  }

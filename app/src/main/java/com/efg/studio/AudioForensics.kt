@@ -36,6 +36,7 @@ internal object AudioForensics {
  fun analyze(file:File):JSONObject {
   val info=Wav.info(file)
   val channels=info.channels
+  val loudness=OfflineLoudness(channels)
   val prev=DoubleArray(channels);val prev2=DoubleArray(channels)
   val run=IntArray(channels);val longest=IntArray(channels)
   val sum=DoubleArray(channels);val sq=DoubleArray(channels);val peak=DoubleArray(channels)
@@ -55,6 +56,7 @@ internal object AudioForensics {
      var mono=0.0
      for(c in 0 until channels){
       val v=PcmSamples.read(raw,i*info.frameBytes+c*info.sampleBytes,info.bits).toDouble()/32768.0
+      loudness.sample(c,v)
       val a=abs(v);sum[c]+=v;sq[c]+=v*v;peak[c]=max(peak[c],a);mono+=v
       if(v<=-1.0||v>=1.0-1.0/(if(info.bits==24)8388608.0 else 32768.0))clip[c]++
       if(v==0.0){run[c]++;longest[c]=max(longest[c],run[c]);if(run[c]==240)zeroRuns[c]++}else run[c]=0
@@ -63,6 +65,7 @@ internal object AudioForensics {
       prev2[c]=prev[c];prev[c]=v
       windowSq+=v*v
      }
+     loudness.frame()
      windowFrames++
      if(windowFrames==4800){windows.add(sqrt(windowSq/(windowFrames*channels)));windowSq=0.0;windowFrames=0}
      if(spectral)re[i]=mono/channels*hann[i]
@@ -81,6 +84,6 @@ internal object AudioForensics {
   for(c in 0 until channels)perChannel.put(JSONObject().put("channel",c+1).put("peak_dbfs",number(db(peak[c]))).put("rms_dbfs",number(db(sqrt(sq[c]/frames)))).put("dc_offset",sum[c]/frames).put("clipped_samples",clip[c]).put("isolated_impulse_candidates",impulses[c]).put("zero_runs_at_least_5ms",zeroRuns[c]).put("longest_zero_run_frames",longest[c]))
   val total=bands.sum();val spectrum=JSONArray()
   for(i in bands.indices)spectrum.put(JSONObject().put("from_hz",edges[i]).put("to_hz",min(edges[i+1],24000)).put("relative_energy",if(total>0)bands[i]/total else JSONObject.NULL))
-  return JSONObject().put("schema",1).put("sha256",sha(file)).put("bytes",file.length()).put("frames",frames).put("sample_rate",Wav.RATE).put("bits",info.bits).put("channels",perChannel).put("quiet_window_p10_dbfs",number(db(quiet))).put("loud_window_p90_dbfs",number(db(loud))).put("window_level_spread_db",number(if(quiet>0&&loud>0)db(loud/quiet)else null)).put("spectral_windows",spectra).put("spectrum_bin_hz",Wav.RATE.toDouble()/N).put("mono_band_energy",spectrum).put("limitations","Quiet-window level is not calibrated noise floor; level spread is not SNR; zero runs and impulses are candidates, not proof of transport loss. Mono spectrum may cancel stereo signals. Not LUFS, true peak, THD or AGC detection.")
+  return JSONObject().put("schema",1).put("sha256",sha(file)).put("bytes",file.length()).put("frames",frames).put("sample_rate",Wav.RATE).put("bits",info.bits).put("channels",perChannel).put("quiet_window_p10_dbfs",number(db(quiet))).put("loud_window_p90_dbfs",number(db(loud))).put("window_level_spread_db",number(if(quiet>0&&loud>0)db(loud/quiet)else null)).put("spectral_windows",spectra).put("spectrum_bin_hz",Wav.RATE.toDouble()/N).put("mono_band_energy",spectrum).put("integrated_lufs",number(loudness.integrated())).put("true_peak_estimate_dbtp",number(loudness.truePeakEstimate())).put("loudness_method","BS.1770 48 kHz mono/stereo gating, not externally certified").put("limitations","Quiet-window level is not calibrated noise floor; level spread is not SNR; zero runs and impulses are candidates, not proof of transport loss. Mono spectrum may cancel stereo signals. True peak is estimated by 4x interpolation; LUFS/true peak require reference-vector validation. Not THD or AGC detection.")
  }
 }
