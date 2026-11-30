@@ -1,7 +1,7 @@
 name: EFG Studio Lab preview
 on:
   push:
-    branches: ['dev/native-audio-lab']
+    branches: ['dev/native-audio-lab', 'dev/pitch-precision-lab']
   workflow_dispatch:
     inputs:
       publish_qa:
