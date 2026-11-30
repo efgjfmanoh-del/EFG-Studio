@@ -7,7 +7,7 @@ object FxSuite {
  fun smoothing(ms:Float)=exp(-1f/(48f*ms.coerceAtLeast(.1f)))
  fun tuneTail(slots:List<Inserts.Slot>?):Int=slots.orEmpty().count{it.enabled&&it.kind==Inserts.Kind.TUNE}*1408
  fun tailFrames(slots:List<Inserts.Slot>?):Int=tuneTail(slots)+(if(slots.orEmpty().any{it.enabled&&it.mix>0f&&it.kind in listOf(Inserts.Kind.REVERB,Inserts.Kind.DELAY,Inserts.Kind.CHORUS)})48000*8 else 0)
- private class StereoRoom(model:String) {
+ private class StereoRoom(private val model:String) {
   private class Line(val length:Int){
    val data=FloatArray(length);var pos=0;var filtered=0f
    fun comb(input:Float,feedback:Float,damping:Float):Float{val y=data[pos];filtered+=(1-damping)*(y-filtered);data[pos]=input+feedback*filtered;if(++pos==length)pos=0;return y}
@@ -18,14 +18,17 @@ object FxSuite {
   private val feedback=Array(2){FloatArray(8)}
   private var priorDecay=Float.NaN
   fun process(s:Inserts.Slot,l:FloatArray,r:FloatArray,n:Int){
-   val room=s.a.coerceIn(.1f,1f);val decay=s.b.coerceIn(.1f,5f);val damping=s.c.coerceIn(0f,.95f);val wet=s.mix.coerceIn(0f,1f)
+   val room=s.a.coerceIn(.1f,1f);val decay=s.b.coerceIn(.1f,5f);val ambience=model==ReferenceMixPresets.AMBIENCE;val damping=if(ambience)exp(-2f*PI.toFloat()*s.c.coerceIn(200f,16000f)/48000f)else s.c.coerceIn(0f,.95f);val wet=s.mix.coerceIn(0f,1f)
+   val width=if(ambience)s.extra.coerceIn(0f,1f)*2f else 1f
    if(decay!=priorDecay){for(ch in 0..1)for(k in 0..7)feedback[ch][k]=10f.pow(-3f*combs[ch][k].length/(48000f*decay)).coerceAtMost(.96f);priorDecay=decay}
-   for(i in 0 until n){val x=l[i];val y=r[i];val cross=.35f*room
+   for(i in 0 until n){val x=l[i];val y=r[i];val cross=.35f*room;var wetL=0f;var wetR=0f
     for(ch in 0..1){val dry=if(ch==0)x else y;val other=if(ch==0)y else x;val input=(dry*(1-cross)+other*cross)*.25f
      var sum=0f;for(k in 0..7)sum+=combs[ch][k].comb(input,feedback[ch][k],damping)
      var value=sum*.5f;for(line in allpass[ch])value=line.diffuse(value)
-     val out=dry*(1-wet)+value*wet;if(ch==0)l[i]=out else r[i]=out
+     if(ch==0)wetL=value else wetR=value
     }
+    val mid=(wetL+wetR)*.5f;val side=(wetL-wetR)*.5f*width
+    l[i]=x*(1-wet)+(mid+side)*wet;r[i]=y*(1-wet)+(mid-side)*wet
    }
   }
  }
@@ -121,6 +124,10 @@ object FxSuite {
     }
     Inserts.Kind.REVERB->roomNetwork!!.process(s,l,r,n)
     Inserts.Kind.CHORUS->{
+     if(model==ReferenceMixPresets.STEREO_TREMOLO){
+      val rate=.05+11.95*s.a.coerceIn(0f,100f)/100.0;val depth=s.b.coerceIn(0f,100f)/100f*wet;val spread=s.c.coerceIn(0f,180f)*PI/180
+      for(i in 0 until n){l[i]*=(1-depth*(1-sin(phase))*.5).toFloat();r[i]*=(1-depth*(1-sin(phase+spread))*.5).toFloat();phase+=2*PI*rate/48000;if(phase>=2*PI)phase-=2*PI};return
+     }
      val rate=s.a.coerceIn(.1f,5f);val depth=s.b.coerceIn(1f,12f)*48
      for(i in 0 until n){val x=l[i];val y=r[i];val a=read(dl,720f+depth*sin(phase).toFloat());val b=read(dr,720f+depth*sin(phase+PI/2).toFloat())
       dl[pos]=x;dr[pos]=y;val ca=if(model=="bbd"){damp[0]+=.35f*(a-damp[0]);damp[0]}else a;val cb=if(model=="bbd"){damp[1]+=.35f*(b-damp[1]);damp[1]}else b;l[i]=x*(1-wet)+ca*wet;r[i]=y*(1-wet)+cb*wet;phase+=2*PI*rate/48000;if(phase>2*PI)phase-=2*PI;step()}
@@ -139,6 +146,7 @@ object FxSuite {
      }
     }
     Inserts.Kind.WIDTH->{
+     if(model==ReferenceMixPresets.GAIN){widthRamp.target(db(s.a.coerceIn(-24f,24f)));for(i in 0 until n){val gain=widthRamp.next();l[i]*=gain;r[i]*=gain};return}
      val width=s.a.coerceIn(0f,2f);widthRamp.target(1-wet+wet*width)
      for(i in 0 until n){val g=widthRamp.next();val mid=(l[i]+r[i])*.5f;val side=(l[i]-r[i])*.5f*g;l[i]=mid+side;r[i]=mid-side}
     }

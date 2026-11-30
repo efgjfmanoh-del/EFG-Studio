@@ -2,6 +2,9 @@ package com.efg.studio
 /** User-provided screenshots. Original EFG DSP; non-equivalent control scales are approximations. */
 object ReferenceMixPresets {
  const val FILTERED_DELAY="efg-filtered-stereo-delay"
+ const val STEREO_TREMOLO="efg-stereo-tremolo"
+ const val AMBIENCE="efg-medium-ambience"
+ const val GAIN="efg-linear-gain"
  private fun slot(id:String,kind:Inserts.Kind)=Inserts.newSlot(id,kind)
  fun entries():List<MixChainPresets.Entry>{
   val vocal=listOf(
@@ -23,6 +26,15 @@ object ReferenceMixPresets {
    slot("ad-delay",Inserts.Kind.DELAY).copy(a=500f,b=.60f,c=-5f,attack=100f,release=16000f,extra=.704f,extra2=1f,mix=.28f,model=FILTERED_DELAY),
    slot("ad-reverb",Inserts.Kind.REVERB).copy(a=.9f,b=2.8f,c=.35f,mix=.60f)
   )
-  return listOf(MixChainPresets.Entry("reference-vocal-chien","vocal chien",vocal),MixChainPresets.Entry("reference-ad-lib-1","ad lib 1",adlib))
+  val back=listOf(
+   slot("bv-echo",Inserts.Kind.DELAY).copy(a=600f,b=.32f,c=0f,attack=20f,release=5187f,extra=0f,extra2=0f,mix=.10f,model=FILTERED_DELAY),
+   slot("bv-space",Inserts.Kind.REVERB).copy(a=.94f,b=2.8f,c=4001f,extra=.8f,mix=.63f,model=AMBIENCE),
+   slot("bv-trem",Inserts.Kind.CHORUS).copy(a=74.4f,b=12f,c=145f,mix=1f,model=STEREO_TREMOLO),
+   slot("bv-shelf",Inserts.Kind.MULTI_EQ).copy(bands=listOf(MultiEq.Band("high",MultiEq.Type.HIGH_SHELF,2308f,3.2f))),
+   slot("bv-gain",Inserts.Kind.WIDTH).copy(a=1.5f,mix=1f,model=GAIN),
+   slot("bv-room",Inserts.Kind.REVERB).copy(a=.45f,b=1.8f,c=.10f,mix=.44f),
+   slot("bv-eq",Inserts.Kind.MULTI_EQ).copy(bands=listOf(MultiEq.Band("low",MultiEq.Type.LOW_SHELF,250f,0f),MultiEq.Band("mid",MultiEq.Type.BELL,1007f,-6.5f),MultiEq.Band("high",MultiEq.Type.HIGH_SHELF,4000f,0f)))
+  )
+  return listOf(MixChainPresets.Entry("reference-vocal-chien","vocal chien",vocal),MixChainPresets.Entry("reference-ad-lib-1","ad lib 1",adlib),MixChainPresets.Entry("reference-back-vocal","back vocal",back))
  }
 }
