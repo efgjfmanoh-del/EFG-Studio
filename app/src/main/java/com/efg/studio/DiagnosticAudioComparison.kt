@@ -69,9 +69,12 @@ internal object DiagnosticAudioComparison {
     val prefix=if(src.provenance=="recorded_take")"raw-vocal" else "source-unverified"
     val name=if(sources.size==1)"$prefix.wav" else "originals/"+prefix+"-"+(i+1).toString().padStart(2,'0')+".wav"
     entries[name]=src.file
-    descriptors.put(JSONObject().put("entry",name).put("provenance",src.provenance).put("bits",info.bits).put("channels",info.channels).put("frames",info.frames).put("clip_ids",JSONArray(src.clipIds)).put("track_ids",JSONArray(src.trackIds)).put("active_clip_ids",JSONArray(src.activeClipIds)))
+    val forensicName="forensics/source-"+(i+1).toString().padStart(2,'0')+".json"
+    val forensicFile=File(work,"forensic-"+i+".json").apply{writeText(AudioForensics.analyze(src.file).toString(2))}
+    entries[forensicName]=forensicFile
+    descriptors.put(JSONObject().put("forensics",forensicName).put("entry",name).put("provenance",src.provenance).put("bits",info.bits).put("channels",info.channels).put("frames",info.frames).put("clip_ids",JSONArray(src.clipIds)).put("track_ids",JSONArray(src.trackIds)).put("active_clip_ids",JSONArray(src.activeClipIds)))
    }
-   metadata.put("schema",2).put("sources",descriptors).put("sample_rate",Wav.RATE).put("processed_format","IEEE Float32").put("comparison_scope","selected or all vocal sources versus current full graph; processed stems are routed bus contributions, not isolated vocal unless its bus is exclusive; muted sources are not audible in render")
+   metadata.put("schema",3).put("sources",descriptors).put("sample_rate",Wav.RATE).put("processed_format","IEEE Float32").put("comparison_scope","selected or all vocal sources versus current full graph; processed stems are routed bus contributions, not isolated vocal unless its bus is exclusive; muted sources are not audible in render")
    val manifest=File(work,"comparison.json").apply{writeText(metadata.toString(2))}
    entries["processed.zip"]=stems;entries["comparison.json"]=manifest
    require(out.parentFile!!.usableSpace>=entries.values.sumOf{it.length()}+1048576L){"Espaço insuficiente"}

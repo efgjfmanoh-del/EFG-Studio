@@ -1,0 +1,86 @@
+package com.efg.studio
+
+import java.io.File
+import java.io.RandomAccessFile
+import java.security.MessageDigest
+import kotlin.math.*
+import org.json.JSONObject
+import org.json.JSONArray
+
+/** Offline, read-only PCM measurements. Heuristics are not causal diagnoses. */
+internal object AudioForensics {
+ private const val N=1024
+ private val edges=intArrayOf(20,80,250,500,1000,2000,4000,8000,16000,24001)
+ private fun db(v:Double):Double?=if(v>0.0&&v.isFinite())20*log10(v)else null
+ private fun number(v:Double?):Any=v?:JSONObject.NULL
+ private fun sha(file:File):String {
+  val d=MessageDigest.getInstance("SHA-256")
+  file.inputStream().buffered().use{input->val b=ByteArray(65536);while(true){val n=input.read(b);if(n<0)break;d.update(b,0,n)}}
+  return d.digest().joinToString(""){(it.toInt() and 255).toString(16).padStart(2,'0')}
+ }
+ private fun fft(re:DoubleArray,im:DoubleArray){
+  var j=0
+  for(i in 1 until N){var bit=N shr 1;while(j and bit !=0){j=j xor bit;bit=bit shr 1};j=j xor bit
+   if(i<j){val t=re[i];re[i]=re[j];re[j]=t}
+  }
+  var len=2
+  while(len<=N){val angle=-2*PI/len;val cr=cos(angle);val ci=sin(angle)
+   for(start in 0 until N step len){var wr=1.0;var wi=0.0
+    for(k in 0 until len/2){val a=start+k;val b=a+len/2;val r=re[b]*wr-im[b]*wi;val m=re[b]*wi+im[b]*wr
+     re[b]=re[a]-r;im[b]=im[a]-m;re[a]+=r;im[a]+=m
+     val next=wr*cr-wi*ci;wi=wr*ci+wi*cr;wr=next
+    }
+   };len*=2
+  }
+ }
+ fun analyze(file:File):JSONObject {
+  val info=Wav.info(file)
+  val channels=info.channels
+  val prev=DoubleArray(channels);val prev2=DoubleArray(channels)
+  val run=IntArray(channels);val longest=IntArray(channels)
+  val sum=DoubleArray(channels);val sq=DoubleArray(channels);val peak=DoubleArray(channels)
+  val clip=LongArray(channels);val impulses=LongArray(channels)
+  val zeroRuns=LongArray(channels)
+  val bands=DoubleArray(edges.size-1);val re=DoubleArray(N);val im=DoubleArray(N)
+  val hann=DoubleArray(N){0.5-0.5*cos(2*PI*it/(N-1))}
+  val windows=ArrayList<Double>();var windowSq=0.0;var windowFrames=0
+  var frames=0;var spectra=0;val stride=max(1,ceil(info.frames.toDouble()/N/2048).toInt())
+  RandomAccessFile(file,"r").use{f->
+   f.seek(info.offset);val raw=ByteArray(N*info.frameBytes)
+   while(frames<info.frames){
+    val n=min(N,info.frames-frames);f.readFully(raw,0,n*info.frameBytes)
+    val spectral=n==N&&(frames/N)%stride==0
+    if(spectral){re.fill(0.0);im.fill(0.0)}
+    for(i in 0 until n){
+     var mono=0.0
+     for(c in 0 until channels){
+      val v=PcmSamples.read(raw,i*info.frameBytes+c*info.sampleBytes,info.bits).toDouble()/32768.0
+      val a=abs(v);sum[c]+=v;sq[c]+=v*v;peak[c]=max(peak[c],a);mono+=v
+      if(v<=-1.0||v>=1.0-1.0/(if(info.bits==24)8388608.0 else 32768.0))clip[c]++
+      if(v==0.0){run[c]++;longest[c]=max(longest[c],run[c]);if(run[c]==240)zeroRuns[c]++}else run[c]=0
+      // Isolated impulse candidate; legitimate transients may also match.
+      if(frames+i>=2&&abs(prev[c]-prev2[c])>0.20&&abs(prev[c]-v)>0.20&&abs(v-prev2[c])<0.035)impulses[c]++
+      prev2[c]=prev[c];prev[c]=v
+      windowSq+=v*v
+     }
+     windowFrames++
+     if(windowFrames==4800){windows.add(sqrt(windowSq/(windowFrames*channels)));windowSq=0.0;windowFrames=0}
+     if(spectral)re[i]=mono/channels*hann[i]
+    }
+    if(spectral){
+     fft(re,im)
+     for(k in 1..N/2){val hz=k*Wav.RATE.toDouble()/N;val b=(0 until edges.size-1).firstOrNull{hz>=edges[it]&&hz<edges[it+1]}?:continue;bands[b]+=re[k]*re[k]+im[k]*im[k]}
+     spectra++
+    }
+    frames+=n
+   }
+  }
+  if(windowFrames>0)windows.add(sqrt(windowSq/(windowFrames*channels)))
+  val sorted=windows.sorted();val quiet=sorted[(sorted.lastIndex*0.1).toInt()];val loud=sorted[(sorted.lastIndex*0.9).toInt()]
+  val perChannel=JSONArray()
+  for(c in 0 until channels)perChannel.put(JSONObject().put("channel",c+1).put("peak_dbfs",number(db(peak[c]))).put("rms_dbfs",number(db(sqrt(sq[c]/frames)))).put("dc_offset",sum[c]/frames).put("clipped_samples",clip[c]).put("isolated_impulse_candidates",impulses[c]).put("zero_runs_at_least_5ms",zeroRuns[c]).put("longest_zero_run_frames",longest[c]))
+  val total=bands.sum();val spectrum=JSONArray()
+  for(i in bands.indices)spectrum.put(JSONObject().put("from_hz",edges[i]).put("to_hz",min(edges[i+1],24000)).put("relative_energy",if(total>0)bands[i]/total else JSONObject.NULL))
+  return JSONObject().put("schema",1).put("sha256",sha(file)).put("bytes",file.length()).put("frames",frames).put("sample_rate",Wav.RATE).put("bits",info.bits).put("channels",perChannel).put("quiet_window_p10_dbfs",number(db(quiet))).put("loud_window_p90_dbfs",number(db(loud))).put("window_level_spread_db",number(if(quiet>0&&loud>0)db(loud/quiet)else null)).put("spectral_windows",spectra).put("spectrum_bin_hz",Wav.RATE.toDouble()/N).put("mono_band_energy",spectrum).put("limitations","Quiet-window level is not calibrated noise floor; level spread is not SNR; zero runs and impulses are candidates, not proof of transport loss. Mono spectrum may cancel stereo signals. Not LUFS, true peak, THD or AGC detection.")
+ }
+}

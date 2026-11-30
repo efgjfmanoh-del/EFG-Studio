@@ -28,6 +28,10 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var renderedQuality=CaptureQuality.Stats();private set
  @Volatile var worstWorkPositionMs:Int?=null;private set
  @Volatile var actualInputType:Int?=null;private set
+ @Volatile var inputRouteVerified=false;private set
+ @Volatile var outputRouteVerified=false;private set
+ @Volatile var recordingConfiguration:String?=null;private set
+ @Volatile var acceptedDryFrames=0L;private set
  @Volatile var actualOutputType:Int?=null;private set
  data class CacheStats(val fills:Long=0,val diskBytes:Long=0,val requestedBytes:Long=0,val readNs:Long=0,val maxReadNs:Long=0,val prefetchHits:Long=0,val synchronousFills:Long=0)
  @Volatile var cacheStats=CacheStats();private set
@@ -166,10 +170,17 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      var peak=0f
      for(j in 0 until n){val v=if(bits==24)floatMic[j].also{check(it.isFinite()){"PCM Float inválido; captura interrompida sem substituir amostras por silêncio"}}.coerceIn(-1f,1f)*32768f else mic[j].toFloat();floatMic[j]=v;PcmSamples.write(rawMic,j*(bits/8),v,bits);peak=max(peak,abs(v))}
      if(preferredIn!=null&&routed==null){inputChecks++;check(inputChecks<40){"Entrada não confirmada"};continue}
+     // Native read validates the actual AAudio device IDs before returning PCM.
+     inputRouteVerified=routed!=null
+     if(android.os.Build.VERSION.SDK_INT>=29&&rec!=null&&(recordingConfiguration==null||meterTick==0)){
+      recordingConfiguration=runCatching{rec.activeRecordingConfiguration?.let{cfg->
+       org.json.JSONObject().put("client_rate",cfg.clientFormat.sampleRate).put("device_rate",cfg.format.sampleRate).put("client_encoding",cfg.clientFormat.encoding).put("device_encoding",cfg.format.encoding).put("client_channels",cfg.clientFormat.channelCount).put("device_channels",cfg.format.channelCount).put("device_type",cfg.audioDevice?.type?:org.json.JSONObject.NULL).put("client_silenced",cfg.isClientSilenced).put("client_effects",org.json.JSONArray(cfg.clientEffects.map{it.type.toString()})).put("device_effects",org.json.JSONArray(cfg.effects.map{it.type.toString()})).toString()
+      }}.getOrNull()
+     }
      for(j in 0 until n){val v=floatMic[j];micPeaks.add(v,v)}
      if(bits==24)diagnostic.captureFloat(floatMic,n)else diagnostic.capture(mic,n)
      if(livePitchEnabled&&sessionLimit==null){if(!tracking){pitchTracker.reset();tracking=true};pitchTracker.push(floatMic,n);livePitch=pitchTracker.reading}else if(tracking){pitchTracker.reset();tracking=false;livePitch=null}
-     if(dry!=null){if(firstSavedInputFrame<0)firstSavedInputFrame=readFrames-n;dry.offer(rawMic,n);captured+=n};inputPeak=peak/32768f
+     if(dry!=null){if(firstSavedInputFrame<0)firstSavedInputFrame=readFrames-n;dry.offer(rawMic,n);acceptedDryFrames+=n;captured+=n};inputPeak=peak/32768f
     }
     val state=if(sessionLimit!=null)fixedSnapshot else snapshot
     for(i in ids.indices){left[i].fill(0f,0,n);right[i].fill(0f,0,n)}
@@ -214,7 +225,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      if(k==0&&oboe!=null){check(++writeTimeouts<20){"Oboe: saída sem resposta"};continue}
      check(k>0){"Saída interrompida: $k"};writeTimeouts=0;sent+=k
     }
-    if(sent>0)renderedDiagnostic.capture(mixed,sent)
+    if(sent>0){renderedDiagnostic.capture(mixed,sent);outputRouteVerified=routedOut!=null}
     writtenFrames+=sent/2;position+=n
     val consumedNow=if(oboe!=null)(head()-headBase).coerceAtLeast(0L)else (head()-headBase) and 0xffffffffL
     positionMs=(origin+consumedNow.coerceIn(0L,writtenFrames)).toInt()/48
@@ -249,7 +260,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    try{native?.let{val v=it.info();underruns=v[5];actualBuffer=actualBuffer?.copy(queued=v[6].takeIf{q->q in 0..v[7]},inputXruns=v[8].takeIf{q->q>=0},lostCaptureFrames=v[9],captureQueued=v[10].takeIf{q->q>=0})}}catch(_:Exception){};try{native?.close()}catch(_:Exception){}
    try{input?.stop()}catch(_:Exception){};captureEffects.forEach{runCatching{it.release()}};try{input?.release()}catch(_:Exception){}
    try{output?.pause();output?.flush()}catch(_:Exception){};try{output?.release()}catch(_:Exception){}
-   try{dry?.finish()?.let{saved->captured=saved.frames;if(saved.error!=null)error=saved.error}}catch(e:Exception){error="Falha ao finalizar take; parcial preservado: "+e.message;captured=0}
+   try{dry?.finish()?.let{saved->captured=saved.frames;if(saved.error!=null)error=saved.error else if(saved.frames.toLong()!=acceptedDryFrames)error="Integridade PCM: frames aceitos e persistidos divergentes"}}catch(e:Exception){error="Falha ao finalizar take; parcial preservado: "+e.message;captured=0}
    prefetch.shutdownNow();files.forEach{try{it.close()}catch(_:Exception){}}
    // DryTakeWriter owns the temporary file and never deletes an existing take.
    quality=diagnostic.snapshot();renderedQuality=renderedDiagnostic.snapshot();done(Result(captured,error,quality,actualCapture,underruns,if(error==null&&underruns==0)TakeTiming.stableOffset(offsets)else null))

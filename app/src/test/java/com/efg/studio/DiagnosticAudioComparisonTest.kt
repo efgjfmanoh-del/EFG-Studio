@@ -16,7 +16,7 @@ class DiagnosticAudioComparisonTest {
    val out=File(dir,"compare.zip")
    DiagnosticAudioComparison.render(raw,listOf(Wav.Track(raw,0.5f,0f,id="voice")),Wav.Master(),MixRack.State(),JSONObject(),out,dir)
    assertArrayEquals(before,raw.readBytes())
-   ZipFile(out).use{z->assertArrayEquals(before,z.getInputStream(z.getEntry("raw-vocal.wav")).use{it.readBytes()});assertTrue(z.getEntry("processed.zip").size>0);assertTrue(z.getEntry("comparison.json").size>0)}
+   ZipFile(out).use{z->assertArrayEquals(before,z.getInputStream(z.getEntry("raw-vocal.wav")).use{it.readBytes()});assertTrue(z.getEntry("processed.zip").size>0);assertTrue(z.getEntry("comparison.json").size>0);val forensic=JSONObject(z.getInputStream(z.getEntry("forensics/source-01.json")).bufferedReader().readText());assertEquals(480,forensic.getInt("frames"));assertEquals(64,forensic.getString("sha256").length)}
    val report=File(dir,"report.txt").apply{writeText("test")}
    val bundle=File(dir,"bundle.zip")
    DiagnosticAudioComparison.withReport(out,report,bundle)
