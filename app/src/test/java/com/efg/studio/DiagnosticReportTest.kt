@@ -43,6 +43,10 @@ class DiagnosticReportTest {
    assertTrue(runCatching{DiagnosticReport.loadVerified(file,result)}.isFailure)
   }finally{dir.deleteRecursively()}
  }
+ @Test fun incidentCopiesAreDeduplicatedAndChronologicallySorted(){
+  val a=File.createTempFile("efg-incidents",".jsonl");val b=File.createTempFile("efg-history",".jsonl")
+  try{val late="""{"event":"audio_incident","utc_ms":30,"elapsed_ms":30}""";val early="""{"event":"session_start","utc_ms":10,"elapsed_ms":10}""";a.writeText(late+"\n"+early);b.writeText(early+"\n"+"""{"event":"audio_snapshot","utc_ms":20,"elapsed_ms":20}""");val snap=DiagnosticReport.build(header,listOf(a,b));val rows=snap.data.toString(Charsets.UTF_8).trim().lines().map{JSONObject(it)};assertEquals("report",rows.first().getString("event"));assertEquals(listOf(10L,20L,30L),rows.drop(1).map{it.getLong("utc_ms")});assertEquals(3,snap.records)}finally{a.delete();b.delete()}
+ }
  @Test fun headerOnlyIsExplicitAndMemoryFallbackWorks(){
   val headerOnly=DiagnosticReport.build(header,emptyList());assertEquals(0,headerOnly.records);assertTrue(headerOnly.data.isNotEmpty())
   val snap=DiagnosticReport.build(header,emptyList(),listOf("""{"event":"session_start"}"""));assertEquals(1,snap.records)

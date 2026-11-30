@@ -24,6 +24,11 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var backendFallback:String?=null;private set
  @Volatile var actualBits:Int?=null;private set
  @Volatile var quality=CaptureQuality.Stats();private set
+ /** PCM actually submitted to the output; independent of microphone statistics. */
+ @Volatile var renderedQuality=CaptureQuality.Stats();private set
+ @Volatile var worstWorkPositionMs:Int?=null;private set
+ @Volatile var actualInputType:Int?=null;private set
+ @Volatile var actualOutputType:Int?=null;private set
  data class CacheStats(val fills:Long=0,val diskBytes:Long=0,val requestedBytes:Long=0,val readNs:Long=0,val maxReadNs:Long=0,val prefetchHits:Long=0,val synchronousFills:Long=0)
  @Volatile var cacheStats=CacheStats();private set
  @Volatile var actualInput:String?=null;private set
@@ -62,6 +67,8 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   val bits=if(capture24&&micId!=null)24 else 16
   val inputEncoding=if(bits==24)AudioFormat.ENCODING_PCM_FLOAT else AudioFormat.ENCODING_PCM_16BIT
   val diagnostic=CaptureQuality.Meter()
+  val renderedDiagnostic=CaptureQuality.Meter()
+  var worstWorkNs=0L
   val pitchTracker=LivePitchTracker();var tracking=false
   var ownedMixer:LiveDsp.Mixer?=null
   try{
@@ -153,7 +160,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     if(rec!=null||oboe!=null&&micId!=null){
      val read=if(oboe!=null){if(bits==24)oboe.readFloat(floatMic,n)else oboe.read(mic,n)}else if(bits==24)rec!!.read(floatMic,0,n,AudioRecord.READ_BLOCKING)else rec!!.read(mic,0,n,AudioRecord.READ_BLOCKING)
      check(read>=0){"Captura interrompida: $read"};if(read==0){if(oboe!=null)check(++readTimeouts<20){"Oboe: entrada sem resposta"};continue};readTimeouts=0;n=read;readFrames+=n;workStart=System.nanoTime()
-     val routed=if(oboe!=null)preferredIn else rec?.routedDevice;actualInput=routed?.let{AudioRoutes.label(it)}
+     val routed=if(oboe!=null)preferredIn else rec?.routedDevice;actualInput=routed?.let{AudioRoutes.label(it)};actualInputType=routed?.type
      if(preferredIn!=null){check(routed?.id==preferredIn.id || (routed==null&&inputChecks<40)){"Entrada solicitada não é a rota real; captura interrompida"}}
      var peak=0f
      for(j in 0 until n){val v=if(bits==24)floatMic[j].also{check(it.isFinite()){"PCM Float inválido; captura interrompida sem substituir amostras por silêncio"}}.coerceIn(-1f,1f)*32768f else mic[j].toFloat();floatMic[j]=v;PcmSamples.write(rawMic,j*(bits/8),v,bits);peak=max(peak,abs(v))}
@@ -173,7 +180,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      for(j in 0 until count){val k=begin-position+j;val p=j*info.frameBytes;val g=gain*envelope.gainAt(begin-c.start+c.trimIn+j);left[i][k]=sample(p)*g;right[i][k]=if(info.channels==2)sample(p+info.sampleBytes)*g else left[i][k]}
     }
     if(micIndex>=0)for(j in 0 until n){left[micIndex][j]=floatMic[j];right[micIndex][j]=floatMic[j]}
-    val routedOut=if(oboe!=null)preferredOut else track?.routedDevice;actualOutput=routedOut?.let{AudioRoutes.label(it)}
+    val routedOut=if(oboe!=null)preferredOut else track?.routedDevice;actualOutput=routedOut?.let{AudioRoutes.label(it)};actualOutputType=routedOut?.type
     if(preferredOut!=null){check(routedOut?.id==preferredOut.id || (routedOut==null&&routeChecks<40)){"Saída solicitada não é a rota real; sessão interrompida"}}
     routeChecks++
     val safe=if(oboe!=null)preferredOut!=null else safeRoute(track!!)
@@ -197,13 +204,16 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     }
     if(click!=null&&!listenOnly&&(micId==null||safe))click.mix(mixed,n,position)
     if((preferredOut!=null&&routedOut==null)||(listenOnly&&!monitorActive))mixed.fill(0,0,n*2)
-    diagnostic.work(System.nanoTime()-workStart,n)
+    val workNs=System.nanoTime()-workStart
+    diagnostic.work(workNs,n)
+    if(workNs>worstWorkNs){worstWorkNs=workNs;worstWorkPositionMs=position/48}
     var sent=0;var writeTimeouts=0
     while(sent<n*2&&!stopping){
      val k=if(oboe!=null)oboe.write(mixed,sent,n*2-sent)else track!!.write(mixed,sent,n*2-sent,AudioTrack.WRITE_BLOCKING)
      if(k==0&&oboe!=null){check(++writeTimeouts<20){"Oboe: saída sem resposta"};continue}
      check(k>0){"Saída interrompida: $k"};writeTimeouts=0;sent+=k
     }
+    if(sent>0)renderedDiagnostic.capture(mixed,sent)
     writtenFrames+=sent/2;position+=n
     val consumedNow=if(oboe!=null)(head()-headBase).coerceAtLeast(0L)else (head()-headBase) and 0xffffffffL
     positionMs=(origin+consumedNow.coerceIn(0L,writtenFrames)).toInt()/48
@@ -219,7 +229,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      oboe.timestamps()?.let{t->if(t.size==4&&t[0]>=firstSavedInputFrame)TakeTiming.timestampOffset(t[0],t[1],t[2],t[3],firstSavedInputFrame)?.let(nativeClock::add)}
     }
     if(track!=null)underruns=track.underrunCount
-    if(meterTick==0){quality=diagnostic.snapshot();cacheStats=CacheStats(readers.sumOf{it.fills},readers.sumOf{it.diskBytes},readers.sumOf{it.requestedBytes},readers.sumOf{it.readNs},readers.maxOfOrNull{it.maxReadNs}?:0L,readers.sumOf{it.prefetchHits},readers.sumOf{it.synchronousFills});val consumed=if(oboe!=null)(head()-headBase).coerceAtLeast(0)else (head()-headBase) and 0xffffffffL;reportBuffer(writtenFrames-consumed)}
+    if(meterTick==0){quality=diagnostic.snapshot();renderedQuality=renderedDiagnostic.snapshot();cacheStats=CacheStats(readers.sumOf{it.fills},readers.sumOf{it.diskBytes},readers.sumOf{it.requestedBytes},readers.sumOf{it.readNs},readers.maxOfOrNull{it.maxReadNs}?:0L,readers.sumOf{it.prefetchHits},readers.sumOf{it.synchronousFills});val consumed=if(oboe!=null)(head()-headBase).coerceAtLeast(0)else (head()-headBase) and 0xffffffffL;reportBuffer(writtenFrames-consumed)}
    }
    if(peakFrames>0)peakFrame=dsp.peakFrame(if(micIndex>=0)micPeaks.read()else null)
    // Let queued playback finish on natural completion, not on user stop.
@@ -241,7 +251,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    try{dry?.finish()?.let{saved->captured=saved.frames;if(saved.error!=null)error=saved.error}}catch(e:Exception){error="Falha ao finalizar take; parcial preservado: "+e.message;captured=0}
    prefetch.shutdownNow();files.forEach{try{it.close()}catch(_:Exception){}}
    // DryTakeWriter owns the temporary file and never deletes an existing take.
-   quality=diagnostic.snapshot();done(Result(captured,error,quality,actualCapture,underruns,if(error==null&&underruns==0)TakeTiming.stableOffset(offsets)else null))
+   quality=diagnostic.snapshot();renderedQuality=renderedDiagnostic.snapshot();done(Result(captured,error,quality,actualCapture,underruns,if(error==null&&underruns==0)TakeTiming.stableOffset(offsets)else null))
   }
  }
 }

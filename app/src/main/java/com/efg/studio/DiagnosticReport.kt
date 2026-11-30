@@ -15,6 +15,9 @@ internal object DiagnosticReport {
   val out=ByteArrayOutputStream()
   var records=0
   val seen=HashSet<String>()
+  data class Entry(val utc:Long,val mono:Long,val bytes:ByteArray)
+  val events=ArrayList<Entry>()
+  var totalBytes=0
   fun add(raw:String){
    if(raw.isBlank())return
    val objectLine=runCatching{JSONObject(raw)}.getOrNull()?:return
@@ -22,13 +25,16 @@ internal object DiagnosticReport {
    val normalized=objectLine.toString()
    if(objectLine.optString("event") in setOf("incident_context_begin","incident_context_end")||!seen.add(normalized))return
    val bytes=(normalized+"\n").toByteArray(Charsets.UTF_8)
-   require(out.size()+bytes.size<=MAX_BYTES){"report_too_large"}
-   out.write(bytes);records++
+   require(totalBytes+bytes.size<=MAX_BYTES){"report_too_large"}
+   totalBytes+=bytes.size
+   if(records==0)out.write(bytes)else events.add(Entry(objectLine.optLong("utc_ms",Long.MAX_VALUE),objectLine.optLong("elapsed_ms",Long.MAX_VALUE),bytes))
+   records++
   }
   add(header)
   require(records==1){"report_header_invalid"}
   for(file in files)if(file.isFile)file.bufferedReader(Charsets.UTF_8).useLines{lines->lines.forEach{add(it)}}
   if(records==1)memory.forEach{add(it)}
+  events.sortedWith(compareBy<Entry>{it.utc}.thenBy{it.mono}).forEach{out.write(it.bytes)}
   return Snapshot(out.toByteArray(),records-1)
  }
  fun writeVerified(snapshot:Snapshot,open:()->OutputStream?,read:()->InputStream?):Result{

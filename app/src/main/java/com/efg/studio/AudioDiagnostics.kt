@@ -49,7 +49,7 @@ internal class AudioDiagnostics private constructor(private val directory:File,p
  private fun append(kind:String,data:Map<String,Any?>,incident:Boolean,utc:Long,mono:Long){
    directory.mkdirs();rotate(current,previous,4*1024*1024)
    val entry=line(kind,data,utc,mono)
-   val context=recent.takeLast(32)
+   val context=if(incident)recent.takeLast(32)else emptyList()
    if(recent.size>=64)recent.removeFirst();recent.addLast(entry)
    if(incident){
     rotate(incidents,oldIncidents,1024*1024)
@@ -61,7 +61,7 @@ internal class AudioDiagnostics private constructor(private val directory:File,p
   try{executor.execute{
    val result=runCatching{
     val snapshot=synchronized(lock){
-     val header=line("report",mapOf("schema" to 3,"retention" to "rotating local history; old records may expire","android_sdk" to Build.VERSION.SDK_INT,"privacy" to "no audio content","diagnostic_dropped" to dropped.get()))
+     val header=line("report",mapOf("schema" to 4,"retention" to "rotating local history; old records may expire","android_sdk" to Build.VERSION.SDK_INT,"privacy" to "no audio content","diagnostic_dropped" to dropped.get()))
      DiagnosticReport.build(header,listOf(oldIncidents,incidents,previous,current,crash),recent.toList())
     }
     DiagnosticReport.writeVerified(snapshot,open,read)
