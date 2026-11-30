@@ -23,7 +23,9 @@ import androidx.compose.ui.unit.sp
  var confirmDelete by remember{mutableStateOf<String?>(null)}
  var message by remember{mutableStateOf("")}
  val valid=initial.isSuccess
- val chosen=entries.firstOrNull{it.id==selected}
+ val references=remember{ReferenceMixPresets.entries()}
+ val available=references+entries
+ val chosen=available.firstOrNull{it.id==selected}
  val duplicate=MixChainPresets.duplicate(entries,name)
  fun persist(next:List<MixChainPresets.Entry>):Boolean{
   val success=valid&&runCatching{write(MixChainPresets.encode(next))}.getOrDefault(false)
@@ -45,6 +47,10 @@ import androidx.compose.ui.unit.sp
     OutlinedTextField(name,{name=it.take(64);message=""},label={Text("Nome do preset")},placeholder={Text("Ex.: Vocal principal")},singleLine=true,modifier=Modifier.fillMaxWidth(),isError=duplicate)
     if(duplicate)Text("Já existe um preset com este nome.",fontSize=11.sp,color=c.error)
     Button(onClick={runCatching{MixChainPresets.capture(entries,name,state.inserts)}.onSuccess{p->if(persist(entries+p)){selected=p.id;name="";message="Preset salvo."}}.onFailure{message="Não foi possível salvar a cadeia."}},enabled=canSave&&state.inserts.isNotEmpty()&&name.isNotBlank()&&!duplicate&&entries.size<MixChainPresets.MAX_PRESETS,modifier=Modifier.fillMaxWidth()){Text("Salvar cadeia")}
+    HorizontalDivider()
+    Text("Presets EFG · suas referências",fontWeight=FontWeight.SemiBold)
+    Text("Cadeias reconstruídas com DSP EFG. Alguns parâmetros usam equivalências aproximadas.",fontSize=11.sp,color=c.onSurfaceVariant)
+    references.forEach{p->TextButton(onClick={selected=p.id;message=""},modifier=Modifier.fillMaxWidth().background(if(p.id==selected)c.primaryContainer else c.surfaceContainerLow,RoundedCornerShape(6.dp))){Column(Modifier.fillMaxWidth()){Text(p.name,fontWeight=FontWeight.SemiBold);Text(p.slots.size.toString()+" plugins · "+p.slots.count{it.enabled}+" ativos",fontSize=11.sp)}}}
     HorizontalDivider()
     Text("Meus presets · "+entries.size,fontWeight=FontWeight.SemiBold)
     if(entries.isEmpty())Text("Seus presets estarão disponíveis em todos os projetos.",fontSize=11.sp,color=c.onSurfaceVariant)
@@ -71,6 +77,6 @@ import androidx.compose.ui.unit.sp
    if(message.isNotEmpty())Text(message,fontSize=11.sp,color=c.primary)
   }
  },confirmButton={TextButton(onClick=close){Text("Fechar")}})
- confirmReplace?.let{id->entries.firstOrNull{it.id==id}?.let{p->AlertDialog(onDismissRequest={confirmReplace=null},title={Text("Substituir a cadeia?")},text={Text("Os "+state.inserts.size+" efeitos atuais serão substituídos por “"+p.name+"”. Use Desfazer para recuperar a cadeia anterior.")},confirmButton={TextButton(onClick={confirmReplace=null;load(p,false)},enabled=canApply){Text("Substituir")}},dismissButton={TextButton(onClick={confirmReplace=null}){Text("Cancelar")}})}}
+ confirmReplace?.let{id->available.firstOrNull{it.id==id}?.let{p->AlertDialog(onDismissRequest={confirmReplace=null},title={Text("Substituir a cadeia?")},text={Text("Os "+state.inserts.size+" efeitos atuais serão substituídos por “"+p.name+"”. Use Desfazer para recuperar a cadeia anterior.")},confirmButton={TextButton(onClick={confirmReplace=null;load(p,false)},enabled=canApply){Text("Substituir")}},dismissButton={TextButton(onClick={confirmReplace=null}){Text("Cancelar")}})}}
  confirmDelete?.let{id->entries.firstOrNull{it.id==id}?.let{p->AlertDialog(onDismissRequest={confirmDelete=null},title={Text("Excluir preset?")},text={Text("“"+p.name+"” será removido da biblioteca. Os canais que já usam essa cadeia não serão alterados.")},confirmButton={TextButton(onClick={if(persist(entries.filterNot{it.id==id})){if(selected==id)selected=null;message="Preset excluído."};confirmDelete=null},enabled=canSave){Text("Excluir",color=c.error)}},dismissButton={TextButton(onClick={confirmDelete=null}){Text("Cancelar")}})}}
 }

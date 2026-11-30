@@ -36,6 +36,7 @@ object FxSuite {
   private val lo=FloatArray(2);private val hi=FloatArray(2)
   private val z1=DoubleArray(2);private val z2=DoubleArray(2)
   private val damp=FloatArray(2)
+  private val delayHighPass=FloatArray(2)
   private val roomNetwork=if(kind==Inserts.Kind.REVERB)StereoRoom(model)else null
   private var delaySmoothed=0f
   private val wetRamp=ParameterRamp(240);private val feedbackRamp=ParameterRamp(480);private val widthRamp=ParameterRamp(240)
@@ -103,14 +104,20 @@ object FxSuite {
      };env=gains.minOrNull()?:1f
     }
     Inserts.Kind.DELAY->{
-     val delay=(s.a.coerceIn(10f,6000f)*48);ensureDelay(ceil(delay).toInt());val feedback=s.b.coerceIn(0f,.8f);val ping=s.c>=.5f
+     val delay=(s.a.coerceIn(10f,6000f)*48);val filtered=model==ReferenceMixPresets.FILTERED_DELAY
+     val spread=if(filtered)s.extra.coerceIn(0f,1f)*576f else 0f
+     ensureDelay(ceil(delay+spread).toInt());val feedback=s.b.coerceIn(0f,.8f);val ping=!filtered&&s.c>=.5f
+     val hp=if(filtered)exp(-2f*PI.toFloat()*s.attack.coerceIn(20f,2000f)/48000f)else 0f
+     val lp=if(filtered)exp(-2f*PI.toFloat()*s.release.coerceIn(1000f,20000f)/48000f)else 0f
+     val output=if(filtered)db(s.c.coerceIn(-18f,6f))else 1f
      val damping=s.extra.coerceIn(0f,.95f)
      if(delaySmoothed==0f)delaySmoothed=delay
      wetRamp.target(wet);feedbackRamp.target(feedback)
-     for(i in 0 until n){val wet=wetRamp.next();val feedback=feedbackRamp.next();delaySmoothed+=.001f*(delay-delaySmoothed);val x=l[i];val y=r[i];val a=read(dl,delaySmoothed);val b=read(dr,delaySmoothed)
-      damp[0]=damping*damp[0]+(1-damping)*a;damp[1]=damping*damp[1]+(1-damping)*b
+     for(i in 0 until n){val wet=wetRamp.next();val feedback=feedbackRamp.next();delaySmoothed+=.001f*(delay-delaySmoothed);val x=l[i];val y=r[i];val a=read(dl,delaySmoothed);val b=read(dr,delaySmoothed+spread)
+      if(filtered){delayHighPass[0]=hp*delayHighPass[0]+(1-hp)*a;delayHighPass[1]=hp*delayHighPass[1]+(1-hp)*b;damp[0]=lp*damp[0]+(1-lp)*(a-delayHighPass[0]);damp[1]=lp*damp[1]+(1-lp)*(b-delayHighPass[1])}
+      else{damp[0]=damping*damp[0]+(1-damping)*a;damp[1]=damping*damp[1]+(1-damping)*b}
       dl[pos]=x+feedback*(if(ping)damp[1]else damp[0]);dr[pos]=y+feedback*(if(ping)damp[0]else damp[1]);if(model=="tape"){dl[pos]=32768f*tanh(dl[pos]/32768f);dr[pos]=32768f*tanh(dr[pos]/32768f)}
-      l[i]=x*(1-wet)+a*wet;r[i]=y*(1-wet)+b*wet;step()}
+      if(filtered){l[i]=(x+damp[0]*wet)*output;r[i]=(y+damp[1]*wet)*output}else{l[i]=x*(1-wet)+a*wet;r[i]=y*(1-wet)+b*wet};step()}
     }
     Inserts.Kind.REVERB->roomNetwork!!.process(s,l,r,n)
     Inserts.Kind.CHORUS->{

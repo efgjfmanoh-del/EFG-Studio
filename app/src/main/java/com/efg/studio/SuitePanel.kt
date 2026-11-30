@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.sp
   Inserts.Kind.GATE->emptyList()
   Inserts.Kind.LIMITER->listOf(a("Ceiling",-12f..-.1f,"dBFS"),b("Input",0f..18f,"dB"),release)
   Inserts.Kind.REVERB->listOf(K("Room",s.a*100,10f..100f,"%"){s.copy(a=it/100)},b("Decay",.1f..5f,"s"),K("Damping",s.c*100,0f..95f,"%"){s.copy(c=it/100)},mix)
-  Inserts.Kind.DELAY->(if(DelaySync.mode(s)==0)listOf(a("Time",10f..2000f,"ms"))else emptyList())+listOf(K("Feedback",s.b*100,0f..80f,"%"){s.copy(b=it/100)},K("Damping",s.extra*100,0f..95f,"%"){s.copy(extra=it/100)},mix)
+  Inserts.Kind.DELAY->(if(DelaySync.mode(s)==0)listOf(a("Time",10f..2000f,"ms"))else emptyList())+listOf(K("Feedback",s.b*100,0f..80f,"%"){s.copy(b=it/100)})+(if(s.model==ReferenceMixPresets.FILTERED_DELAY)listOf(K("High Pass",s.attack,20f..2000f,"Hz"){s.copy(attack=it)},K("Low Pass",s.release,1000f..20000f,"Hz"){s.copy(release=it)},K("Wet",s.mix*100,0f..100f,"%"){s.copy(mix=it/100)},c("Volume",-18f..6f,"dB"),K("Spread",s.extra*100,0f..100f,"%"){s.copy(extra=it/100)})else listOf(K("Damping",s.extra*100,0f..95f,"%"){s.copy(extra=it/100)},mix))
   Inserts.Kind.CHORUS->listOf(a("Rate",.1f..5f,"Hz"),b("Depth",1f..12f,"ms"),mix)
   Inserts.Kind.SATURATOR->listOf(a("Drive",0f..24f,"dB"),b("Output",-18f..6f,"dB"),mix)
   Inserts.Kind.WIDTH->listOf(K("Width",s.a*100,0f..200f,"%"){s.copy(a=it/100)},mix)
@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.sp
    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){DelaySync.labels.drop(1).forEachIndexed{i,label->FilterChip(DelaySync.mode(s)==i+1,{change{it.copy(extra2=(i+1).toFloat())}},{Text(label)},enabled=on)}}
    Text("Tempo: "+String.format(java.util.Locale.ROOT,"%.2f ms",DelaySync.resolve(s,bpm).a),fontSize=12.sp)
   }
-  Row{Switch(s.c>=.5f,{v->change{it.copy(c=if(v)1f else 0f)}},enabled=on);Text("Ping-pong")}
+  if(s.model==ReferenceMixPresets.FILTERED_DELAY)Text("Dry 100% · Wet independente · spread por diferença temporal estéreo",fontSize=11.sp) else Row{Switch(s.c>=.5f,{v->change{it.copy(c=if(v)1f else 0f)}},enabled=on);Text("Ping-pong")}
  }
  if(s.kind==Inserts.Kind.SATURATOR){
   Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Soft","Round","Clip","Válvula","Console","Fita").forEachIndexed{i,n->FilterChip(selected=s.c.toInt()==i,onClick={change{it.copy(c=i.toFloat())}},label={Text(n)},enabled=on)}}
