@@ -8,17 +8,20 @@ import org.json.JSONObject
 
 /** Bounded, validated JSONL snapshot and exact post-close readback. */
 internal object DiagnosticReport {
- const val MAX_BYTES=2*1024*1024
+ const val MAX_BYTES=16*1024*1024
  data class Result(val bytes:Int=0,val records:Int=0,val error:String?=null){val ok get()=error==null&&bytes>0}
  data class Snapshot(val data:ByteArray,val records:Int)
  fun build(header:String,files:List<File>,memory:List<String> = emptyList()):Snapshot{
   val out=ByteArrayOutputStream()
   var records=0
+  val seen=HashSet<String>()
   fun add(raw:String){
    if(raw.isBlank())return
    val objectLine=runCatching{JSONObject(raw)}.getOrNull()?:return
    if(!objectLine.has("event"))return
-   val bytes=(objectLine.toString()+"\n").toByteArray(Charsets.UTF_8)
+   val normalized=objectLine.toString()
+   if(objectLine.optString("event") in setOf("incident_context_begin","incident_context_end")||!seen.add(normalized))return
+   val bytes=(normalized+"\n").toByteArray(Charsets.UTF_8)
    require(out.size()+bytes.size<=MAX_BYTES){"report_too_large"}
    out.write(bytes);records++
   }

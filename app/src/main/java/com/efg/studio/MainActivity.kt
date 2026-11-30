@@ -116,6 +116,14 @@ class MainActivity:ComponentActivity(){
  private var routeInterrupted=false
  private val diagnostics by lazy{AudioDiagnostics.get(this)}
  private var diagnosticSession=""
+ private var diagnosticPage="Projetos"
+ private fun trace(action:String,vararg fields:Pair<String,Any?>){diagnostics.event("ui_action","action" to action,"screen" to diagnosticPage,"session" to diagnosticSession,"position_ms" to cursor,"project" to DiagnosticTrail.identifier(projectId),"selected" to DiagnosticTrail.identifier(selected),*fields)}
+ override fun dispatchTouchEvent(ev:android.view.MotionEvent):Boolean{
+  if(ev.actionMasked==android.view.MotionEvent.ACTION_DOWN||ev.actionMasked==android.view.MotionEvent.ACTION_UP||ev.actionMasked==android.view.MotionEvent.ACTION_CANCEL){
+   val decor=window.decorView;trace("touch","phase" to ev.actionMasked,"x_percent" to (ev.x*100/decor.width.coerceAtLeast(1)).toInt(),"y_percent" to (ev.y*100/decor.height.coerceAtLeast(1)).toInt(),"pointers" to ev.pointerCount)
+  }
+  return super.dispatchTouchEvent(ev)
+ }
  private var diagnosticLastTick=0L
  private var diagnosticCounters=AudioIncidentCounters()
  private var diagnosticMessage by mutableStateOf("")
@@ -194,7 +202,7 @@ class MainActivity:ComponentActivity(){
   override fun onAudioDevicesAdded(addedDevices:Array<out AudioDeviceInfo>){refreshDevices()}
   override fun onAudioDevicesRemoved(removedDevices:Array<out AudioDeviceInfo>){refreshDevices()}
  }
- private fun saveProjectInfo(){prefs.edit().putString(projectKey("lyrics"),lyrics).putInt(projectKey("bpm"),bpm).putString(projectKey("exactBpm"),exactBpm.toString()).putInt(projectKey("meter"),projectMeter).putString(projectKey("firstBarOffset"),firstBarOffset.toString()).putBoolean(projectKey("musicalRuler"),musicalRuler).putString(projectKey("snapMode"),snapMode.name).putBoolean(projectKey("metronome"),metronome).putString(projectKey("songKey"),songKey).putString(projectKey("beatImportNote"),beatImportNote).putString(projectKey("inputChoice"),inputChoice).putString(projectKey("outputChoice"),outputChoice).putInt(projectKey("latencyMs"),latencyMs).putBoolean(projectKey("manualTimingOverride"),manualTimingOverride).putBoolean(projectKey("autoTakeTiming"),autoTakeTiming).putInt(projectKey("bufferFrames"),bufferFrames).putString(projectKey("captureMode"),captureMode.name).putString(projectKey("audioBackend"),audioBackend.name).putBoolean(projectKey("automaticAudio"),automaticAudio).putBoolean(projectKey("capture24"),capture24).putBoolean(projectKey("autoStableBuffer"),autoStableBuffer).apply()}
+ private fun saveProjectInfo(){trace("project_settings","bpm" to exactBpm,"meter" to projectMeter,"latency_ms" to latencyMs,"buffer_frames" to bufferFrames,"capture_mode" to captureMode.name,"backend" to audioBackend.name,"capture24" to capture24,"automatic_audio" to automaticAudio,"auto_stable_buffer" to autoStableBuffer,"snap" to snapMode.name,"metronome" to metronome);prefs.edit().putString(projectKey("lyrics"),lyrics).putInt(projectKey("bpm"),bpm).putString(projectKey("exactBpm"),exactBpm.toString()).putInt(projectKey("meter"),projectMeter).putString(projectKey("firstBarOffset"),firstBarOffset.toString()).putBoolean(projectKey("musicalRuler"),musicalRuler).putString(projectKey("snapMode"),snapMode.name).putBoolean(projectKey("metronome"),metronome).putString(projectKey("songKey"),songKey).putString(projectKey("beatImportNote"),beatImportNote).putString(projectKey("inputChoice"),inputChoice).putString(projectKey("outputChoice"),outputChoice).putInt(projectKey("latencyMs"),latencyMs).putBoolean(projectKey("manualTimingOverride"),manualTimingOverride).putBoolean(projectKey("autoTakeTiming"),autoTakeTiming).putInt(projectKey("bufferFrames"),bufferFrames).putString(projectKey("captureMode"),captureMode.name).putString(projectKey("audioBackend"),audioBackend.name).putBoolean(projectKey("automaticAudio"),automaticAudio).putBoolean(projectKey("capture24"),capture24).putBoolean(projectKey("autoStableBuffer"),autoStableBuffer).apply()}
 
  private var masterOn by mutableStateOf(false)
  private var masterGain by mutableFloatStateOf(0f)
@@ -563,6 +571,7 @@ class MainActivity:ComponentActivity(){
   prefs.edit().putString(projectKey("rack"),JSONObject().put("channels",busJson).put("assign",assign).toString()).apply()
   val arr=JSONArray()
   lanes.forEach{l->arr.put(encodeLane(l))}
+  diagnostics.actionState(projectId,diagnosticSession,cursor,arr.toString(),busJson.toString(),assign.toString(),JSONObject().put("masterOn",masterOn).put("masterGain",masterGain.toDouble()).put("masterCeiling",masterCeiling.toDouble()).put("masterMode",masterMode.name).put("theme",paletteIndex).toString())
   prefs.edit().putString(projectKey("lanes"),arr.toString()).putString(projectKey("selected"),selected).putBoolean(projectKey("masterOn"),masterOn).putFloat(projectKey("masterGain"),masterGain).putFloat(projectKey("masterCeiling"),masterCeiling).putString(projectKey("masterMode"),masterMode.name).putInt("theme",paletteIndex).putString("motion",motion).apply()
  }
  private fun load(){
@@ -635,9 +644,9 @@ class MainActivity:ComponentActivity(){
  private fun toggleReturnPoint(){if(busy||recording)return;returnPoint=TransportReturn.toggle(returnPoint,cursor);prefs.edit().putInt(projectKey("returnPoint"),returnPoint?:-1).apply()}
  private fun rewindTransport(){seekTo(TransportReturn.target(returnPoint))}
  private fun stopPlayer(){recordAfterStop=null;playbackAfterStop=null;monitorAfterStop=false;live?.stop()}
- private fun stopTransport(){if(busy)return;rewindAfterStop=true;if(live!=null)stopPlayer()else{cursor=TransportReturn.target(returnPoint);rewindAfterStop=false}}
- private fun pauseTransport(){if(playing){rewindAfterStop=false;if(monitor){monitorAfterStop=true;live?.stop()}else stopPlayer()}}
- private fun seekTo(ms:Int){if(recording||busy)return;val at=ms.coerceIn(0,599999);if(playing){live?.seek(at);cursor=at}else cursor=at}
+ private fun stopTransport(){trace("stop");if(busy)return;rewindAfterStop=true;if(live!=null)stopPlayer()else{cursor=TransportReturn.target(returnPoint);rewindAfterStop=false}}
+ private fun pauseTransport(){trace("pause");if(playing){rewindAfterStop=false;if(monitor){monitorAfterStop=true;live?.stop()}else stopPlayer()}}
+ private fun seekTo(ms:Int){if(recording||busy)return;val at=ms.coerceIn(0,599999);trace("seek","from_ms" to cursor,"to_ms" to at);if(playing){live?.seek(at);cursor=at}else cursor=at}
  private fun startLive(micId:String?,listenOnly:Boolean=false,playWithMonitor:Boolean=false){
   if(!idle)return
   val at=cursor.coerceIn(0,599000)
@@ -708,7 +717,7 @@ class MainActivity:ComponentActivity(){
    }
   }else session.start()
  }
- private fun preview(){if(busy||recording)return;if(monitorOnly){playbackAfterStop=cursor;live?.stop();return};if(!idle)return;if(monitor&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){val id=selected.takeIf{v->lanes.any{it.id==v}};if(id!=null){startLive("monitor:"+id,true,true);return}};startLive(null)}
+ private fun preview(){trace("play");if(busy||recording)return;if(monitorOnly){playbackAfterStop=cursor;live?.stop();return};if(!idle)return;if(monitor&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){val id=selected.takeIf{v->lanes.any{it.id==v}};if(id!=null){startLive("monitor:"+id,true,true);return}};startLive(null)}
  private data class AudioImportResult(val frames:Int,val analysis:BeatIntelligence.Result?)
  private var pendingNewBeatTitle:String?=null
  private fun chooseNewBeat(name:String){
@@ -729,6 +738,7 @@ class MainActivity:ComponentActivity(){
  }
  private fun importAudio(uri:android.net.Uri,lane:Lane?=null,newTitle:String?=null,asBeat:Boolean=false){
   if(!idle||(lane==null&&newTitle==null&&lanes.size>=32))return
+  trace("audio_import_start","beat" to asBeat,"new_project" to (newTitle!=null))
   val previous=projectId;val filename="audio-"+UUID.randomUUID()+".wav";val dest=File(filesDir,filename)
   val inputFile=File(cacheDir,filename+".import")
   busy=true;status=if(asBeat)"Importando beat…" else "Importando áudio…"
@@ -749,7 +759,7 @@ class MainActivity:ComponentActivity(){
     busy=false
     val result=outcome.getOrNull()
     if(result==null||projectId!=previous||!idle||(lane!=null&&!lanes.contains(lane))||(lane==null&&newTitle==null&&lanes.size>=32)){
-     dest.delete();status="Erro: "+(outcome.exceptionOrNull()?.message?:"Sessão alterada.");return@runOnUiThread
+     trace("audio_import_failed","beat" to asBeat,"error_type" to outcome.exceptionOrNull()?.javaClass?.simpleName);dest.delete();status="Erro: "+(outcome.exceptionOrNull()?.message?:"Sessão alterada.");return@runOnUiThread
     }
     val imported=(lane?:Lane(UUID.randomUUID().toString(),"Beat",color=0xFF4FB0D8L,isBeat=asBeat)).copy(file=filename,frames=result.frames,start=0,trimIn=0,trimOut=0,clipGainDb=0f,envelope=ClipEnvelope())
     val analysis=result.analysis
@@ -772,6 +782,7 @@ class MainActivity:ComponentActivity(){
      }
      save()
     }
+    trace("audio_import_completed","beat" to asBeat,"frames" to result.frames,"lane" to DiagnosticTrail.identifier(imported.id),"bpm" to exactBpm)
     status=if(asBeat)beatImportNote else "Áudio importado."
     if(asBeat)android.widget.Toast.makeText(this@MainActivity,beatImportNote,android.widget.Toast.LENGTH_LONG).show()
    }
@@ -883,6 +894,7 @@ class MainActivity:ComponentActivity(){
   if(idle)startMonitor()
  }
  private fun requestRecord(){
+  trace("record_request")
   if((playing||monitorOnly)&&!busy){if(recordAfterStop==null){recordAfterStop=cursor;status="Preparando gravação…";live?.stop()};return}
   if(!idle)return
   if(lanes.none{it.id==selected}||lanes.firstOrNull{it.id==selected}?.frames!=0){if(lanes.size>=32){status="Limite de 32 pistas.";return};add("Voz "+(lanes.size+1))}
@@ -1024,6 +1036,7 @@ class MainActivity:ComponentActivity(){
   var tuneOutput by remember{mutableStateOf<TuneOutputMeter.Reading?>(null)}
   var rename by remember{mutableStateOf("")}
   var title by remember{mutableStateOf("")}
+  LaunchedEffect(page,fx,meterSlot,rackSelected,selected){diagnosticPage=page;trace("view_context","fx_owner" to DiagnosticTrail.identifier(fx),"slot" to DiagnosticTrail.identifier(meterSlot),"channel" to rackSelected)}
   var intro by remember{mutableStateOf(motion=="Suave")}
   var reveal by remember{mutableStateOf(false)}
   val progress by animateFloatAsState(if(reveal)1f else 0f,tween(1400),label="intro")
@@ -1530,6 +1543,7 @@ class MainActivity:ComponentActivity(){
    val state=rack.channel(channel)
    MixChainPresetDialog(channel,state,canMix,idle,{prefs.getString("mix-chain-presets-v1",null)},{raw->prefs.edit().putString("mix-chain-presets-v1",raw).commit()},{preset,append->
     if(!idle)false else runCatching{
+     trace("chain_preset_apply","channel" to channel,"append" to append)
      val next=MixChainPresets.apply(rack,channel,preset,append)
      updateRack(next)
      rack==next
@@ -1540,7 +1554,7 @@ class MainActivity:ComponentActivity(){
    val key="fx-presets-"+slot.kind.name
    val customs=remember(key){mutableStateOf(prefs.getString(key,"[]")?:"[]")}
    val saved=runCatching{JSONArray(customs.value)}.getOrElse{JSONArray()}
-   fun applyPreset(value:Inserts.Slot){editSlots(laneId){list->list.map{if(it.id==slot.id)FxPresets.apply(it,value)else it}};presetTarget=null}
+   fun applyPreset(value:Inserts.Slot){trace("plugin_preset_apply","owner" to DiagnosticTrail.identifier(laneId),"slot" to DiagnosticTrail.identifier(slot.id),"kind" to slot.kind.name);editSlots(laneId){list->list.map{if(it.id==slot.id)FxPresets.apply(it,value)else it}};presetTarget=null}
    AlertDialog(onDismissRequest={presetTarget=null},title={Text("Presets · "+FxPresets.label(slot))},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())){
     Text("De fábrica",fontWeight=FontWeight.Bold)
     FxPresets.forSlot(slot).forEach{p->TextButton(onClick={applyPreset(p.slot)},modifier=Modifier.fillMaxWidth()){Text(p.name)}}

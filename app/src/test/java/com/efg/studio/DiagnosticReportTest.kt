@@ -17,6 +17,10 @@ class DiagnosticReportTest {
    assertTrue(result.ok);assertTrue(result.bytes>0);assertEquals(2,result.records);assertArrayEquals(snap.data,out.toByteArray())
   }finally{file.delete()}
  }
+ @Test fun repeatedIncidentContextIsExportedOnlyOnce(){
+  val file=File.createTempFile("efg-duplicate",".jsonl")
+  try{val entry="""{"event":"audio_incident","utc_ms":10}""";file.writeText("""{"event":"incident_context_begin"}"""+"\n"+entry+"\n"+entry+"\n"+"""{"event":"incident_context_end"}""");val snap=DiagnosticReport.build(header,listOf(file));assertEquals(1,snap.records)}finally{file.delete()}
+ }
  @Test fun silentDiscardAndTruncationNeverReportSuccess(){
   val snap=DiagnosticReport.build(header,emptyList())
   val discard=object:OutputStream(){override fun write(b:Int){}}
