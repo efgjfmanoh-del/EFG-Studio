@@ -813,25 +813,32 @@ class MainActivity:ComponentActivity(){
    }
   }
  }
- private fun diagnosticTake():File? {
-  val name=prefs.getString(projectKey("diagnosticTake"),"").orEmpty()
-  if(!name.matches(Regex("take-[0-9a-fA-F-]+[.]wav")))return null
-  return File(filesDir,name).takeIf{it.isFile}
+ private fun diagnosticSources(selectedOnly:Boolean=false):List<DiagnosticAudioComparison.Source>{
+  val active=audio().map{it.id}.toSet()
+  val scope=lanes.firstOrNull{it.id==selected}?.trackId
+  return lanes.filter{!it.isBeat&&it.frames>0&&(!selectedOnly||it.trackId==scope)}.mapNotNull{lane->
+   val unfrozen=if(lane.file.startsWith("freeze-"))lane.frozen?:lane else lane
+   val source=DiagnosticAudioComparison.resolveSource(filesDir,unfrozen.file,unfrozen.tuneSource)?:return@mapNotNull null
+   source.copy(clipIds=listOf(lane.id),trackIds=listOf(lane.trackId),activeClipIds=if(lane.id in active)listOf(lane.id)else emptyList())
+  }.groupBy{it.file.canonicalPath}.values.map{group->group.first().copy(clipIds=group.flatMap{it.clipIds}.distinct(),trackIds=group.flatMap{it.trackIds}.distinct(),activeClipIds=group.flatMap{it.activeClipIds}.distinct())}
  }
+ private var comparisonSelectedOnly by mutableStateOf(false)
  private fun comparisonFile():File=File(File(filesDir,"diagnostic-audio"),"comparison-"+java.security.MessageDigest.getInstance("SHA-256").digest(projectId.toByteArray(Charsets.UTF_8)).joinToString(""){ "%02x".format(it.toInt() and 255) }+".zip")
  private var comparisonRevision by mutableIntStateOf(0)
  private fun saveAudioComparison(share:Boolean){
   if(!idle||diagnosticExporting)return
-  val raw=diagnosticTake()?:return
+  val sources=diagnosticSources(comparisonSelectedOnly)
   val tracks=audio()
-  if(tracks.none{it.file.canonicalFile==raw.canonicalFile}){if(share)diagnosticMessage="O take original não está na mix ativa. Selecione a gravação correspondente.";return}
+  if(sources.isEmpty()||tracks.isEmpty()){if(share)diagnosticMessage="Nenhuma fonte vocal disponível ou mix vazia.";return}
+  if(sources.none{it.activeClipIds.isNotEmpty()}){if(share)diagnosticMessage="Ative pelo menos uma pista vocal selecionada na mix.";return}
   val routing=TuneInsert.rack(DelaySync.rack(rack,exactBpm),songKey);val mastering=master()
   val destination=comparisonFile()
-  val meta=JSONObject().put("take_session",prefs.getString(projectKey("diagnosticTakeSession"),"")).put("source_reported",prefs.getString(projectKey("diagnosticTakeSource"),"UNKNOWN")).put("input_reported",prefs.getString(projectKey("diagnosticTakeInput"),"UNKNOWN")).put("render_utc_ms",System.currentTimeMillis()).put("render_type","offline_current_graph").put("raw_track_ids",JSONArray(tracks.filter{it.file.canonicalFile==raw.canonicalFile}.map{it.id}))
+  val last=prefs.getString(projectKey("diagnosticTake"),"")
+  val meta=JSONObject().put("render_utc_ms",System.currentTimeMillis()).put("render_type","offline_current_graph").put("selected_only",comparisonSelectedOnly).put("latest_capture",if(sources.any{it.file.name==last})JSONObject().put("source_index",sources.indexOfFirst{it.file.name==last}+1).put("session",prefs.getString(projectKey("diagnosticTakeSession"),"")).put("source_reported",prefs.getString(projectKey("diagnosticTakeSource"),"UNKNOWN")).put("input_reported",prefs.getString(projectKey("diagnosticTakeInput"),"UNKNOWN")) else JSONObject.NULL)
   busy=true;diagnosticExporting=true;diagnosticMessage="Salvando comparação de áudio fora da reprodução…"
   thread{
    val result=runCatching{
-    DiagnosticAudioComparison.render(raw,tracks,mastering,routing,meta,destination,cacheDir)
+    DiagnosticAudioComparison.render(sources,tracks,mastering,routing,meta,destination,cacheDir)
    }
    if(result.isFailure||!share){
     runOnUiThread{busy=false;diagnosticExporting=false;diagnosticMessage=if(result.isSuccess)"Comparação local salva: original + mix processada." else "Comparação não salva; original preservado: "+result.exceptionOrNull()?.message}
@@ -1442,8 +1449,11 @@ class MainActivity:ComponentActivity(){
          Text("Caixa-preta: histórico técnico sem áudio por padrão. Comparação PCM opcional, local, com original intacto e render atual após efeitos; só compartilha mediante sua ação.",fontSize=11.sp)
          val audioOptIn=remember(projectId,comparisonRevision){prefs.getBoolean(projectKey("diagnosticAudioOptIn"),false)}
          Row(verticalAlignment=Alignment.CenterVertically){Switch(audioOptIn,{enabled->prefs.edit().putBoolean(projectKey("diagnosticAudioOptIn"),enabled).apply();comparisonRevision++},enabled=idle);Text("Salvar comparação após reprodução",fontSize=11.sp)}
-         OutlinedButton(onClick={saveAudioComparison(true)},enabled=idle&&!diagnosticExporting&&diagnosticTake()!=null,modifier=Modifier.fillMaxWidth()){Text("Gerar e compartilhar ZIP com áudio",fontSize=11.sp)}
-         Text("Original = PCM recebido do Android, sem FX do EFG. A origem RAW depende do dispositivo. Render offline inclui canais e Master; não captura falhas exclusivas da saída física.",fontSize=10.sp)
+         val vocalSources=diagnosticSources(comparisonSelectedOnly)
+         Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){FilterChip(selected=!comparisonSelectedOnly,onClick={comparisonSelectedOnly=false},label={Text("Todas as vozes",fontSize=11.sp)},enabled=idle);FilterChip(selected=comparisonSelectedOnly,onClick={comparisonSelectedOnly=true},label={Text("Pista selecionada",fontSize=11.sp)},enabled=idle)}
+         Text("${vocalSources.size} fontes vocais disponíveis · antigas e novas. Fontes sem original comprovado serão identificadas como tal.",fontSize=11.sp)
+         OutlinedButton(onClick={saveAudioComparison(true)},enabled=idle&&!diagnosticExporting&&vocalSources.any{it.activeClipIds.isNotEmpty()},modifier=Modifier.fillMaxWidth()){Text("Gerar e compartilhar ZIP com áudio",fontSize=11.sp)}
+         Text("Take original = PCM salvo na gravação. Arquivos importados ou editados sem fonte recuperável não são rotulados como RAW. Render offline inclui todos os canais ativos e Master; não captura falhas exclusivas da saída física.",fontSize=10.sp)
          val signals=AudioDiagnosticPolicy.signals(dropouts,actualBuffer?.lostCaptureFrames?:0,captureStats.overBudget,captureStats.blocks,captureStats.clipped)
          Text(if(signals.isEmpty())"Sem indicadores de falha nos dados disponíveis." else "Indicadores: "+signals.joinToString(", "),fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
          Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){OutlinedButton(onClick={diagnosticMark()},modifier=Modifier.weight(1f)){Text("Marcar chiado/estalo",fontSize=11.sp)};Button(onClick={deliverDiagnostic(true)},enabled=!diagnosticExporting,modifier=Modifier.weight(1f)){Text(if(diagnosticExporting)"Verificando…" else "Compartilhar relatório",fontSize=11.sp)}}
