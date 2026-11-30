@@ -78,7 +78,7 @@ object MixRack {
    captured=false
   }
   fun add(index:Int,j:Int,a:Float,b:Float){if(allowed[index]&&(index!=0||!soloActive)){l[index][j]+=a;r[index][j]+=b}}
-  fun process(state:State,n:Int,masterInputs:Array<FloatArray>?=null,timelineFrame:Int=-1){
+  fun process(state:State,n:Int,masterInputs:Array<FloatArray>?=null,timelineFrame:Int=-1,trackLatencyFrames:Int=0){
    for(i in 0 until COUNT)directAlign[i].process(l[i],r[i],n)
    if(masterInputs!=null){require(masterInputs.size==COUNT&&masterInputs.all{it.size>=n*2});masterInputs.forEach{it.fill(0f,0,n*2)};for(j in 0 until n){masterInputs[0][j*2]=l[0][j];masterInputs[0][j*2+1]=r[0][j]}}
    for(i in order){
@@ -92,9 +92,10 @@ object MixRack {
     val gl=g*min(1f,1-pan);val rr=g*min(1f,1+pan);val fromL=if(initialized)prevL[i]else gl;val fromR=if(initialized)prevR[i]else rr
     var pl=0f;var pr=0f
     val automated=timelineFrame>=0&&(c.gainAutomation.isNotEmpty()||c.panAutomation.isNotEmpty())
+    val automationDelay=trackLatencyFrames+(priorPlan?.output?.get(i)?.coerceAtLeast(0)?:0)
     var finalL=gl;var finalR=rr
     for(j in 0 until n){val t=(j+1f)/n
-     if(automated){val frame=timelineFrame+j;val ag=if(c.mute||!allowed[i])0f else MixAutomation.value(c.gainAutomation,frame,g);val ap=MixAutomation.value(c.panAutomation,frame,pan);finalL=ag*min(1f,1-ap);finalR=ag*min(1f,1+ap);l[i][j]*=finalL;r[i][j]*=finalR}
+     if(automated){val frame=timelineFrame+j-automationDelay;val ag=if(c.mute||!allowed[i])0f else MixAutomation.value(c.gainAutomation,frame,g);val ap=MixAutomation.value(c.panAutomation,frame,pan);finalL=ag*min(1f,1-ap);finalR=ag*min(1f,1+ap);l[i][j]*=finalL;r[i][j]*=finalR}
      else{l[i][j]*=fromL+(gl-fromL)*t;r[i][j]*=fromR+(rr-fromR)*t}
      pl=max(pl,abs(l[i][j])/32768f);pr=max(pr,abs(r[i][j])/32768f)}
     if(i!=0)peakWindows[i].add(pl*32768f,pr*32768f)

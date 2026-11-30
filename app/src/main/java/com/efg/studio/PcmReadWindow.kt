@@ -15,6 +15,8 @@ class PcmReadWindow(private val file:RandomAccessFile,private val start:Long,pri
  private fun poll(){val task=pending?:return;if(!task.isDone)return;pending=null;ready=runCatching{task.get()}.getOrNull()?.also{fills++;diskBytes+=it.data.size;readNs+=it.ns;maxReadNs=maxOf(maxReadNs,it.ns)}}
  private fun schedule(next:Long){val worker=executor?:return;if(next>=end||pending!=null||ready?.base==next)return;ready=null;pending=runCatching{worker.submit<Ahead>{val begin=System.nanoTime();val data=ByteArray(min(bytes.size.toLong(),end-next).toInt());val buffer=java.nio.ByteBuffer.wrap(data);var offset=next;while(buffer.hasRemaining()){val n=file.channel.read(buffer,offset);if(n<=0)throw java.io.EOFException();offset+=n};Ahead(next,data,System.nanoTime()-begin)}}.getOrNull()}
  var fills=0L;private set
+ var prefetchHits=0L;private set
+ var synchronousFills=0L;private set
  var diskBytes=0L;private set
  var requestedBytes=0L;private set
  var readNs=0L;private set
@@ -31,8 +33,8 @@ class PcmReadWindow(private val file:RandomAccessFile,private val start:Long,pri
   while(written<count){
    if(at<base||at-base>=available){
     poll();val next=ready
-    if(next!=null&&at>=next.base&&at-next.base<next.data.size){base=next.base;available=next.data.size;next.data.copyInto(bytes);ready=null}
-    else{base=at;available=min(bytes.size.toLong(),end-at).toInt();val started=System.nanoTime();file.seek(base);file.readFully(bytes,0,available);val ns=System.nanoTime()-started;fills++;diskBytes+=available;readNs+=ns;maxReadNs=maxOf(maxReadNs,ns)}
+    if(next!=null&&at>=next.base&&at-next.base<next.data.size){base=next.base;available=next.data.size;next.data.copyInto(bytes);ready=null;prefetchHits++}
+    else{base=at;available=min(bytes.size.toLong(),end-at).toInt();val started=System.nanoTime();file.seek(base);file.readFully(bytes,0,available);val ns=System.nanoTime()-started;fills++;synchronousFills++;diskBytes+=available;readNs+=ns;maxReadNs=maxOf(maxReadNs,ns)}
    }
    val index=(at-base).toInt();val n=min(count-written,available-index)
    bytes.copyInto(destination,written,index,index+n)

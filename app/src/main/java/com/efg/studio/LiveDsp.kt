@@ -37,6 +37,7 @@ object LiveDsp {
   private var priorMicIndex=Int.MIN_VALUE
   private val trackAlign=Array(ids.size){AlignmentDelay()}
   private var rackPlan:MixLatency.Plan?=null
+  private var trackLatencyFrames=0
   var nominalLatencyFrames=0;private set
   var masterInputLatencyFrames=0;private set
   private var hasSolo=false
@@ -88,6 +89,7 @@ object LiveDsp {
      trackAlign[i].configure(if(compensate&&isLeader)maxTrack-MixLatency.frames(slotLists[i]) else 0)
      if(isLeader)direct[destinations[i]]=true
     }
+    trackLatencyFrames=maxTrack
     rackPlan=if(compensate)MixLatency.plan(snapshot.rack,direct)else null
     nominalLatencyFrames=maxTrack+(rackPlan?.master?:0)
     masterInputLatencyFrames=maxTrack+(rackPlan?.input?.get(0)?.coerceAtLeast(0)?:0)
@@ -136,7 +138,7 @@ object LiveDsp {
      if(i!=micIndex||(monitor&&!snapshot.monitorDry)){rackEngine.add(destinations[i],j,postL,postR)}
     }
    }
-   rackEngine.process(snapshot.rack,frames,masterInputs,timelineFrame)
+   rackEngine.process(snapshot.rack,frames,masterInputs,timelineFrame,trackLatencyFrames)
    var peakOut=0f;var finalL=0f;var finalR=0f;var legacyMinGain=1f
    for(j in 0 until frames){
     var l=rackEngine.left(j);var r=rackEngine.right(j)

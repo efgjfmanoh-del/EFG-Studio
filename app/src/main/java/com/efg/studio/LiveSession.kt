@@ -24,7 +24,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var backendFallback:String?=null;private set
  @Volatile var actualBits:Int?=null;private set
  @Volatile var quality=CaptureQuality.Stats();private set
- data class CacheStats(val fills:Long=0,val diskBytes:Long=0,val requestedBytes:Long=0,val readNs:Long=0,val maxReadNs:Long=0)
+ data class CacheStats(val fills:Long=0,val diskBytes:Long=0,val requestedBytes:Long=0,val readNs:Long=0,val maxReadNs:Long=0,val prefetchHits:Long=0,val synchronousFills:Long=0)
  @Volatile var cacheStats=CacheStats();private set
  @Volatile var actualInput:String?=null;private set
  @Volatile var actualOutput:String?=null;private set
@@ -219,7 +219,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
      oboe.timestamps()?.let{t->if(t.size==4&&t[0]>=firstSavedInputFrame)TakeTiming.timestampOffset(t[0],t[1],t[2],t[3],firstSavedInputFrame)?.let(nativeClock::add)}
     }
     if(track!=null)underruns=track.underrunCount
-    if(meterTick==0){quality=diagnostic.snapshot();cacheStats=CacheStats(readers.sumOf{it.fills},readers.sumOf{it.diskBytes},readers.sumOf{it.requestedBytes},readers.sumOf{it.readNs},readers.maxOfOrNull{it.maxReadNs}?:0L);val consumed=if(oboe!=null)(head()-headBase).coerceAtLeast(0)else (head()-headBase) and 0xffffffffL;reportBuffer(writtenFrames-consumed)}
+    if(meterTick==0){quality=diagnostic.snapshot();cacheStats=CacheStats(readers.sumOf{it.fills},readers.sumOf{it.diskBytes},readers.sumOf{it.requestedBytes},readers.sumOf{it.readNs},readers.maxOfOrNull{it.maxReadNs}?:0L,readers.sumOf{it.prefetchHits},readers.sumOf{it.synchronousFills});val consumed=if(oboe!=null)(head()-headBase).coerceAtLeast(0)else (head()-headBase) and 0xffffffffL;reportBuffer(writtenFrames-consumed)}
    }
    if(peakFrames>0)peakFrame=dsp.peakFrame(if(micIndex>=0)micPeaks.read()else null)
    // Let queued playback finish on natural completion, not on user stop.

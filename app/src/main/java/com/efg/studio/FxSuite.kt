@@ -16,9 +16,10 @@ object FxSuite {
   private val combs=Array(2){ch->(if(model=="plate")intArrayOf(853,1091,1297,1559,1867,2089,2477,2903)else intArrayOf(1493,1601,1747,1867,1999,2131,2281,2473)).map{Line(it+ch*23)}.toTypedArray()}
   private val allpass=Array(2){ch->intArrayOf(347,113,53).map{Line(it+ch*11)}.toTypedArray()}
   private val feedback=Array(2){FloatArray(8)}
+  private var priorDecay=Float.NaN
   fun process(s:Inserts.Slot,l:FloatArray,r:FloatArray,n:Int){
    val room=s.a.coerceIn(.1f,1f);val decay=s.b.coerceIn(.1f,5f);val damping=s.c.coerceIn(0f,.95f);val wet=s.mix.coerceIn(0f,1f)
-   for(ch in 0..1)for(k in 0..7)feedback[ch][k]=10f.pow(-3f*combs[ch][k].length/(48000f*decay)).coerceAtMost(.96f)
+   if(decay!=priorDecay){for(ch in 0..1)for(k in 0..7)feedback[ch][k]=10f.pow(-3f*combs[ch][k].length/(48000f*decay)).coerceAtMost(.96f);priorDecay=decay}
    for(i in 0 until n){val x=l[i];val y=r[i];val cross=.35f*room
     for(ch in 0..1){val dry=if(ch==0)x else y;val other=if(ch==0)y else x;val input=(dry*(1-cross)+other*cross)*.25f
      var sum=0f;for(k in 0..7)sum+=combs[ch][k].comb(input,feedback[ch][k],damping)
@@ -40,6 +41,8 @@ object FxSuite {
   private val wetRamp=ParameterRamp(240);private val feedbackRamp=ParameterRamp(480);private val widthRamp=ParameterRamp(240)
   private val character=if(model in PluginVariants.names&&kind in listOf(Inserts.Kind.SATURATOR,Inserts.Kind.CHORUS))CharacterDsp.Processor(model)else null
   private val gains=FloatArray(3){1f}
+  private var previousBands:Inserts.Slot?=null
+  private val thresholds=FloatArray(3);private val ratios=FloatArray(3);private val makeup=FloatArray(3);private val attacks=FloatArray(3);private val releases=FloatArray(3);private val bandEnabled=BooleanArray(3)
   private var env=1f;private var hold=0;private var gateOpen=false
   var reduction=0f;private set
   fun bandReduction(index:Int)=if(kind==Inserts.Kind.MULTIBAND&&index in gains.indices)(-20f*log10(gains[index].coerceAtLeast(.000001f))).coerceAtLeast(0f)else 0f
@@ -89,14 +92,13 @@ object FxSuite {
     }
     Inserts.Kind.MULTIBAND->{
      val crossoverL=exp(-2f*PI.toFloat()*s.extra.coerceIn(100f,500f)/48000);val crossoverH=exp(-2f*PI.toFloat()*s.extra2.coerceIn(1500f,8000f)/48000)
-     val bands=List(3){Inserts.bandDynamics(s,it)}
-     val thresholds=FloatArray(3){db(bands[it].threshold.coerceIn(-48f,0f))*32768f};val ratios=FloatArray(3){bands[it].ratio.coerceIn(1f,20f)};val makeup=FloatArray(3){db(bands[it].makeup.coerceIn(-6f,12f))};val attacks=FloatArray(3){smoothing(bands[it].attack.coerceIn(.1f,100f))};val releases=FloatArray(3){smoothing(bands[it].release.coerceIn(10f,1000f))}
+     if(previousBands!=s){for(k in 0..2){val band=Inserts.bandDynamics(s,k);thresholds[k]=db(band.threshold.coerceIn(-48f,0f))*32768f;ratios[k]=band.ratio.coerceIn(1f,20f);makeup[k]=db(band.makeup.coerceIn(-6f,12f));attacks[k]=smoothing(band.attack.coerceIn(.1f,100f));releases[k]=smoothing(band.release.coerceIn(10f,1000f));bandEnabled[k]=band.enabled};previousBands=s}
      for(i in 0 until n){val x=l[i];val y=r[i]
       lo[0]=crossoverL*lo[0]+(1-crossoverL)*x;lo[1]=crossoverL*lo[1]+(1-crossoverL)*y
       hi[0]=crossoverH*hi[0]+(1-crossoverH)*x;hi[1]=crossoverH*hi[1]+(1-crossoverH)*y
       var outL=0f;var outR=0f
       for(k in 0..2){val a=when(k){0->lo[0];1->hi[0]-lo[0];else->x-hi[0]};val b=when(k){0->lo[1];1->hi[1]-lo[1];else->y-hi[1]}
-       val t=if(bands[k].enabled)target(max(abs(a),abs(b)),thresholds[k],ratios[k])else 1f;val g=gains[k];val coef=if(t<g)attacks[k] else releases[k];gains[k]=if(bands[k].enabled)coef*g+(1-coef)*t else 1f;val gain=if(bands[k].enabled)gains[k]*makeup[k] else 1f;outL+=a*gain;outR+=b*gain}
+       val t=if(bandEnabled[k])target(max(abs(a),abs(b)),thresholds[k],ratios[k])else 1f;val g=gains[k];val coef=if(t<g)attacks[k] else releases[k];gains[k]=if(bandEnabled[k])coef*g+(1-coef)*t else 1f;val gain=if(bandEnabled[k])gains[k]*makeup[k] else 1f;outL+=a*gain;outR+=b*gain}
       l[i]=x*(1-wet)+outL*wet;r[i]=y*(1-wet)+outR*wet
      };env=gains.minOrNull()?:1f
     }
