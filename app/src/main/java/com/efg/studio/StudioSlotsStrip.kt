@@ -8,11 +8,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.*
@@ -31,7 +29,7 @@ import kotlin.math.*
    Text(if(state.fxBypass)"FX OFF" else state.inserts.size.toString()+"/10",fontSize=10.sp,color=if(state.fxBypass)c.error else c.primary)
    Text("▤ Presets",Modifier.clickable(enabled=enabled){onPresets()}.semantics{contentDescription="Presets da cadeia de efeitos"}.padding(horizontal=6.dp,vertical=4.dp),fontSize=10.sp,color=c.primary,fontWeight=FontWeight.SemiBold)
   }
-  BoxWithConstraints(Modifier.fillMaxWidth()){
+  Box(Modifier.fillMaxWidth()){
    val width=92.dp
    val step=with(LocalDensity.current){(width+2.dp).toPx()}
    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(2.dp)){

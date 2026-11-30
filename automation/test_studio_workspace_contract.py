@@ -13,5 +13,6 @@ assert "scroll.animateScrollTo" in m and "state.assigned(it.first)==selected" in
 assert "Strip(0,dense,faderHeight)" in m
 assert "TunePluginViewport(Modifier.weight(1f)" in a and "modifier.verticalScroll(rememberScrollState())" in v
 assert "val width=92.dp" in s and "rotationZ=-90f" not in s
+assert "BoxWithConstraints" not in s, "Fixed-width slot strip must not use an unused constraints scope"
 assert "detectDragGesturesAfterLongPress" in s and "Inserts.intensity" in s
 print("Studio workspace structural contract OK; device validation pending")
