@@ -4,7 +4,7 @@ import java.io.RandomAccessFile
 import kotlin.math.*
 
 /** Offline PCM16/24 48 kHz meter. BS.1770 K-weighting + 400 ms / 100 ms gated blocks.
- * Cubic 4x intersample estimate is NOT a compliant true-peak meter. */
+ * 4x FIR interpolation follows the example in ITU-R BS.1770-5 Annex 2; compliance suite pending. */
 object MasterMeter {
  data class Result(val integrated:Double?,val shortTerm:Double?,val samplePeak:Double?,val estimatedPeak:Double?,val frames:Int)
  private class Biquad(val b0:Double,val b1:Double,val b2:Double,val a1:Double,val a2:Double){
@@ -28,7 +28,7 @@ object MasterMeter {
  }
  fun analyze(file:File):Result{
   val info=Wav.info(file);val channels=info.channels;val filters=Array(channels){KWeight()}
-  val hist=Array(channels){DoubleArray(4)};val blocks=ArrayList<Double>();val hundred=4800;val bins=ArrayList<Double>()
+  val truePeak=Array(channels){TruePeakFir()};val blocks=ArrayList<Double>();val hundred=4800;val bins=ArrayList<Double>()
   var sum=0.0;var count=0;var sp=0.0;var tp=0.0;var pos=0
   RandomAccessFile(file,"r").use{f->
    f.seek(info.offset);val data=ByteArray(4096*info.frameBytes)
@@ -36,8 +36,7 @@ object MasterMeter {
     for(i in 0 until n){
      for(ch in 0 until channels){val k=(i*channels+ch)*info.sampleBytes
       val x=PcmSamples.read(data,k,info.bits)/32768.0
-      sp=max(sp,abs(x));val h=hist[ch];h[0]=h[1];h[1]=h[2];h[2]=h[3];h[3]=x
-      if(pos+i>=3)for(j in 1..3)tp=max(tp,abs(cubic(h[0],h[1],h[2],h[3],j*.25)))
+      sp=max(sp,abs(x));truePeak[ch].push(x)
       val y=filters[ch].step(x);sum+=y*y
      }
      count++
@@ -45,6 +44,7 @@ object MasterMeter {
     };pos+=n
    }
   }
+  tp=truePeak.maxOf{it.finish()}
   val short=if(bins.size>=30)loud(bins.takeLast(30).average())else null
   return Result(integrated(blocks),short,peak(sp),peak(max(sp,tp)),info.frames)
  }

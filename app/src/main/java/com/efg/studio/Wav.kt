@@ -96,7 +96,7 @@ object Wav {
        for(j in 0 until count){val k=begin-pos+j;val p=j*info.frameBytes;val g=clipGains[i]*t.envelope.gainAt(begin-start+t.trimIn+j);left[i][k]=sample(p)*g;right[i][k]=if(ch==2)sample(p+info.sampleBytes)*g else left[i][k]}
       }
      }
-     mixer.render(left,right,n,state,-1,false,output,floatOutput,masterInputs)
+     mixer.render(left,right,n,state,-1,false,output,floatOutput,masterInputs,pos)
      if(stemSink!=null&&masterInputs!=null)stemSink.block(pos,n,mixer.masterInputLatencyFrames,masterInputs)
      val skip=(latency-pos).coerceIn(0,n)
      for(j in skip*2 until n*2){encoder.write(bytes,j*format.bytes,floatOutput[j])}

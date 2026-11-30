@@ -1,0 +1,7 @@
+# v105 — lote de pendências da pesquisa
+Base v104 4f1607e: native-dsp, test, apk e lint aprovados; signed-qa em execução no início da rodada. Implementação única; mantém assinatura e dados.
+- True Peak offline: FIR polifásico 4x/48 taps com coeficientes do ITU-R BS.1770-5 Anexo 2, 48 kHz, flush da cauda, medição por canal. A interface indica dBTP; testes de sinal e silêncio. Não equivale a certificação BS.2217 ou limiter true peak.
+- Automação editável de ganho e pan dos canais e Master, pontos em milissegundos, interpolação linear por sample, edição/remover/limpar, persistência retrocompatível no JSON do projeto; processamento no grafo comum playback e export, posição absoluta. Curvas substituem fader manual, sem gravação touch/latch, automação de todos os plugins ou correção de tempo por PDC ainda.
+- Cache PCM: prefetch assíncrono com executor único por sessão, um Future por janela e leitura posicional; fallback síncrono exato sem perda de áudio em miss. Memória limitada por clipes, limpeza no encerramento; teste de leituras sequenciais e seeks. Não é pipeline totalmente sem I/O bloqueante. Medições físicas de I/O pendentes.
+- Restantes: pYIN completo, auditoria por plugin, PDC dinâmica/alteração de topologia, conformidade com suíte oficial, automação de parâmetros FX, cache sem fallback bloqueante, capturas reais e ensaio físico. Não declarar concluído. Dev Center sync pendente.
+- Referência https://www.itu.int/rec/R-REC-BS.1770-5-202311-I/en

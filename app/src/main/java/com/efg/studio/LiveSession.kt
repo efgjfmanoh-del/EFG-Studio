@@ -54,6 +54,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
   val ids=clips.map{it.id}+listOfNotNull(micId)
   val micIndex=if(micId==null)-1 else ids.lastIndex
   val files=ArrayList<RandomAccessFile>()
+  val prefetch=java.util.concurrent.Executors.newSingleThreadExecutor{r->Thread(r,"EFG-pcm-prefetch").apply{isDaemon=true}}
   val captureEffects=mutableListOf<android.media.audiofx.AudioEffect>()
   var output:AudioTrack?=null;var input:AudioRecord?=null;var native:OboeIo?=null;var dry:DryTakeWriter?=null
   var captured=0;var error:String?=null
@@ -69,7 +70,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val lengths=clips.indices.map{Wav.clipLength(infos[it].frames,clips[it].trimIn,clips[it].trimOut)}
    clips.forEach{files.add(RandomAccessFile(it.file,"r"))}
    val clipGains=clips.map{ClipGain.linear(it.clipGainDb)}
-   val readers=infos.mapIndexed{i,info->PcmReadWindow(files[i],info.offset,info.offset+info.frames.toLong()*info.frameBytes,PcmReadWindow.capacityFor(infos.size))}
+   val readers=infos.mapIndexed{i,info->PcmReadWindow(files[i],info.offset,info.offset+info.frames.toLong()*info.frameBytes,PcmReadWindow.capacityFor(infos.size),prefetch)}
    val end=sessionLimit?.coerceIn(1,Wav.MAX_FRAMES)?:if(micId!=null&&!monitorPlayback)Wav.MAX_FRAMES else ((clips.indices.maxOfOrNull{clips[it].start+lengths[it]}?:startFrame)+max(snapshot.channels.values.maxOfOrNull{FxSuite.tailFrames(it.inserts)}?:0,snapshot.rack.tailFrames())+snapshot.rack.channels.sumOf{FxSuite.tuneTail(it.inserts)}).coerceAtMost(Wav.MAX_FRAMES)
    require(startFrame in 0..Wav.MAX_FRAMES)
    if(backend==AudioBackend.OBOE){
@@ -184,7 +185,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
     val requestedSlot=analysisSlot
     dsp.requestedSlot=requestedSlot
     dsp.requestedTap=analysisLane
-    outputPeak=dsp.render(left,right,n,state,micIndex,monitorActive,mixed)
+    outputPeak=dsp.render(left,right,n,state,micIndex,monitorActive,mixed,timelineFrame=position)
     peakFrames+=n
     if(peakFrames>=3072){peakFrame=dsp.peakFrame(if(micIndex>=0)micPeaks.read()else null);peakFrames=0}
     if(++meterTick>=max(1,3072/block)){rackMeters=dsp.rackMeters();meterTick=0}
@@ -238,7 +239,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    try{input?.stop()}catch(_:Exception){};captureEffects.forEach{runCatching{it.release()}};try{input?.release()}catch(_:Exception){}
    try{output?.pause();output?.flush()}catch(_:Exception){};try{output?.release()}catch(_:Exception){}
    try{dry?.finish()?.let{saved->captured=saved.frames;if(saved.error!=null)error=saved.error}}catch(e:Exception){error="Falha ao finalizar take; parcial preservado: "+e.message;captured=0}
-   files.forEach{try{it.close()}catch(_:Exception){}}
+   prefetch.shutdownNow();files.forEach{try{it.close()}catch(_:Exception){}}
    // DryTakeWriter owns the temporary file and never deletes an existing take.
    quality=diagnostic.snapshot();done(Result(captured,error,quality,actualCapture,underruns,if(error==null&&underruns==0)TakeTiming.stableOffset(offsets)else null))
   }
