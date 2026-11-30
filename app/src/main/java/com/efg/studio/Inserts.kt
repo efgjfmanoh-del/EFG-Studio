@@ -44,6 +44,7 @@ object Inserts {
   private class State(val kind:Kind,val model:String){
    val low=FloatArray(2);val high=FloatArray(2);val prior=FloatArray(2);val hp=FloatArray(2)
    var gain=1f;var detectorPower=0f;val detectorLow=FloatArray(2)
+   val blendRamp=ParameterRamp(240)
    val detectorAlign=if(kind==Kind.COMP||kind==Kind.OPTO||analogCompressor(kind))AlignmentDelay() else null
    val analog=if(analogCompressor(kind))AnalogCompressor.Processor(kind) else null
    val opto=if(kind==Kind.OPTO)OptoCompressor.Processor() else null
@@ -74,9 +75,11 @@ object Inserts {
     if(!s.enabled){states.remove(s.id)?.close();if(capture!=null){left.copyInto(capture.postL,0,0,n);right.copyInto(capture.postR,0,0,n);capture.found=true};continue}
     val old=states[s.id];val state=if(old?.kind==s.kind&&old.model==s.model)old else State(s.kind,s.model).also{old?.close();states[s.id]=it}
     val blend=s.blend.coerceIn(0f,1f)
+    state.blendRamp.target(blend)
+    val needsBlend=state.blendRamp.value!=1f||blend!=1f
     // Always advance the delayed dry path, including at 100%, for seamless blend edits.
     if(state.dryAlign!=null){if(n>dryL.size){dryL=FloatArray(n);dryR=FloatArray(n)};left.copyInto(dryL,0,0,n);right.copyInto(dryR,0,0,n);state.dryAlign.process(dryL,dryR,n)}
-    if(blend<1f&&state.dryAlign==null){if(n>dryL.size){dryL=FloatArray(n);dryR=FloatArray(n)};left.copyInto(dryL,0,0,n);right.copyInto(dryR,0,0,n)}
+    if(needsBlend&&state.dryAlign==null){if(n>dryL.size){dryL=FloatArray(n);dryR=FloatArray(n)};left.copyInto(dryL,0,0,n);right.copyInto(dryR,0,0,n)}
     when(s.kind){
      Kind.TUNE->{state.tune!!.process(s,left,right,n);prefixLatency+=LiveTuneShift.DELAY}
      Kind.FILTER->{val alpha=coefficient(s.a.coerceIn(20f,500f))
@@ -111,7 +114,7 @@ object Inserts {
       for(i in 0 until n){left[i]=(tanh(left[i]/32768.0*amount)/divisor*32767).toFloat();right[i]=(tanh(right[i]/32768.0*amount)/divisor*32767).toFloat()}
      }}
     }
-    if(blend<1f)for(i in 0 until n){left[i]=dryL[i]+(left[i]-dryL[i])*blend;right[i]=dryR[i]+(right[i]-dryR[i])*blend}
+    if(needsBlend)for(i in 0 until n){val b=state.blendRamp.next();left[i]=dryL[i]+(left[i]-dryL[i])*b;right[i]=dryR[i]+(right[i]-dryR[i])*b}
     if(capture!=null){left.copyInto(capture.postL,0,0,n);right.copyInto(capture.postR,0,0,n);capture.found=true}
    }
   }

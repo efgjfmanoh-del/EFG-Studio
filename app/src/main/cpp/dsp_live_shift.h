@@ -8,8 +8,8 @@ public:
  void reset() noexcept;
  double process(double dry,double wet,double strength) noexcept;
 private:
- std::array<double,3> dryLow_{},wetLow_{};
- std::array<double,4> dryEnergy_{},wetEnergy_{},gain_{1,1,1,1},goal_{1,1,1,1};
+ std::array<double,5> dryLow_{},wetLow_{};
+ std::array<double,6> dryEnergy_{},wetEnergy_{},gain_{1,1,1,1,1,1},goal_{1,1,1,1,1,1};
  unsigned count_=0;
 };
 // Causal monitor-only shifter. Fixed storage, no allocations in process().
@@ -23,6 +23,7 @@ private:
  std::array<float,size> ring_{};
  uint64_t written_=0;
  double phase_=0,shift_=0,period_=240,blend_=0;
+ double fastEnergy_=0,slowEnergy_=0,transientHold_=0;
  LiveEnvelope envelope_{};
  bool envelopeActive_=false;
  double read(double delayFrames) const noexcept;

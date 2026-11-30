@@ -7,31 +7,32 @@ void LiveEnvelope::reset() noexcept {
  dryLow_.fill(0);wetLow_.fill(0);dryEnergy_.fill(0);wetEnergy_.fill(0);gain_.fill(1);goal_.fill(1);count_=0;
 }
 double LiveEnvelope::process(double dry,double wet,double strength) noexcept {
- constexpr std::array<double,3> poles{.936646,.854636,.675232};
+ // Approximate 350, 700, 1400, 2800, 5600 Hz one-pole bands at 48 kHz.
+ constexpr std::array<double,5> poles{.955218,.912434,.832535,.693115,.480409};
  constexpr double energyAlpha=.0006942;
- std::array<double,4> d{},w{};
- for(unsigned j=0;j<3;++j){
+ std::array<double,6> d{},w{};
+ for(unsigned j=0;j<5;++j){
   dryLow_[j]+=(1-poles[j])*(dry-dryLow_[j]);wetLow_[j]+=(1-poles[j])*(wet-wetLow_[j]);
   d[j]=dryLow_[j]-(j?dryLow_[j-1]:0);w[j]=wetLow_[j]-(j?wetLow_[j-1]:0);
  }
- d[3]=dry-dryLow_[2];w[3]=wet-wetLow_[2];
+ d[5]=dry-dryLow_[4];w[5]=wet-wetLow_[4];
  double de=0,we=0;
- for(unsigned j=0;j<4;++j){
+ for(unsigned j=0;j<6;++j){
   dryEnergy_[j]+=energyAlpha*(d[j]*d[j]-dryEnergy_[j]);wetEnergy_[j]+=energyAlpha*(w[j]*w[j]-wetEnergy_[j]);
   de+=dryEnergy_[j];we+=wetEnergy_[j];
  }
  if(++count_%64==0){
-  for(unsigned j=0;j<4;++j){
+  for(unsigned j=0;j<6;++j){
    goal_[j]=1;
    if(de>1024&&we>1024&&dryEnergy_[j]>de*.015&&wetEnergy_[j]>we*.015)
     goal_[j]=std::clamp(std::pow((dryEnergy_[j]/de)/(wetEnergy_[j]/we),.25),.794328,1.258925);
   }
  }
  double delta=0;
- for(unsigned j=0;j<4;++j){gain_[j]+=.001*(goal_[j]-gain_[j]);delta+=w[j]*(gain_[j]-1);}
+ for(unsigned j=0;j<6;++j){gain_[j]+=.001*(goal_[j]-gain_[j]);delta+=w[j]*(gain_[j]-1);}
  return wet+std::clamp(strength,0.,1.)*delta;
 }
-void LiveShift::reset() noexcept {ring_.fill(0);written_=0;phase_=0;shift_=0;period_=240;blend_=0;envelope_.reset();envelopeActive_=false;}
+void LiveShift::reset() noexcept {ring_.fill(0);written_=0;phase_=0;shift_=0;period_=240;blend_=0;fastEnergy_=0;slowEnergy_=0;transientHold_=0;envelope_.reset();envelopeActive_=false;}
 double LiveShift::read(double d) const noexcept {
  const double p=static_cast<double>(written_)-d;
  if(p<0)return 0;
@@ -63,8 +64,15 @@ void LiveShift::process(const float* in,float* out,int n,double hz,double semito
   const double w=.5-.5*std::cos(2*pi*phase_);
   const double a=read(delay+(phase_-.5)*span),b=read(delay+(other-.5)*span);
   const double dry=read(delay);
-  const double shifted=dry+(a*w+b*(1-w)-dry)*blend_;
-  const double result=preserve?envelope_.process(dry,shifted,blend_):shifted;
+  // Natural modes protect short energy attacks on the aligned dry signal.
+  // Hard Tune remains unchanged; a decaying hold avoids abrupt switching.
+  const double e=dry*dry;
+  fastEnergy_+=.035*(e-fastEnergy_);slowEnergy_+=.0007*(e-slowEnergy_);
+  const double onset=(slowEnergy_>256&&fastEnergy_>slowEnergy_*5)?1.:0.;
+  transientHold_=std::max(onset,transientHold_*.9985);
+  const double effectiveBlend=blend_*(speedMs>15.?1.-.35*transientHold_:1.);
+  const double shifted=dry+(a*w+b*(1-w)-dry)*effectiveBlend;
+  const double result=preserve?envelope_.process(dry,shifted,effectiveBlend):shifted;
   out[i]=static_cast<float>(std::clamp(result,-32768.,32767.));
   ++written_;
  }

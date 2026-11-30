@@ -43,6 +43,10 @@ int main(){
  p.reset();for(size_t at=0;at<x.size();){const auto n=std::min<size_t>(137,x.size()-at);p.process(x.data()+at,z.data()+at,n,220,1,5,true);at+=n;}
  check(y==z,"envelope block invariance");
  check(std::all_of(y.begin(),y.end(),[](float a){return std::isfinite(a)&&a>=-32768&&a<=32767;}),"envelope finite");
+ // Natural transient protection must not modify unvoiced audio or add delay.
+ p.reset();std::fill(x.begin(),x.end(),0);x[2000]=12000;
+ p.process(x.data(),y.data(),x.size(),0,0,60,true);
+ check(y[2000+LiveShift::delay]==12000&&std::count_if(y.begin(),y.end(),[](float a){return a!=0;})==1,"natural transient dry identity");
  std::vector<double> times;times.reserve(2000);
  for(int i=0;i<256;++i)x[i]=float(8000*std::sin(2*pi*220*i/48000));
  p.reset();for(int i=0;i<2000;++i){const auto a=std::chrono::steady_clock::now();p.process(x.data(),y.data(),256,220,1,5,true);const auto b=std::chrono::steady_clock::now();times.push_back(std::chrono::duration<double,std::milli>(b-a).count());}

@@ -21,6 +21,7 @@ object TuneInsert{
   fun process(s:Inserts.Slot,l:FloatArray,r:FloatArray,n:Int){
    if(n>mid.size){mid=FloatArray(n);lout=FloatArray(n);rout=FloatArray(n)}
    val set=settings(s);for(i in 0 until n)mid[i]=(l[i]+r[i])*.5f
+   pitch.stablePitch=set.speedMs>15f
    pitch.push(mid,n);val p=pitch.reading;val note=target.update(p,set)
    if(note==null||note!=heldNote){heldNote=note;heldFrames=0}else heldFrames+=n
    val semi=if(p==null||note==null)0.0 else correction(note-p.midi,set.amount,s.tuneExpression)

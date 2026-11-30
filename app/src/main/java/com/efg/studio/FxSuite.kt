@@ -37,6 +37,7 @@ object FxSuite {
   private val damp=FloatArray(2)
   private val roomNetwork=if(kind==Inserts.Kind.REVERB)StereoRoom(model)else null
   private var delaySmoothed=0f
+  private val wetRamp=ParameterRamp(240);private val feedbackRamp=ParameterRamp(480);private val widthRamp=ParameterRamp(240)
   private val character=if(model in PluginVariants.names&&kind in listOf(Inserts.Kind.SATURATOR,Inserts.Kind.CHORUS))CharacterDsp.Processor(model)else null
   private val gains=FloatArray(3){1f}
   private var env=1f;private var hold=0;private var gateOpen=false
@@ -103,7 +104,8 @@ object FxSuite {
      val delay=(s.a.coerceIn(10f,6000f)*48);ensureDelay(ceil(delay).toInt());val feedback=s.b.coerceIn(0f,.8f);val ping=s.c>=.5f
      val damping=s.extra.coerceIn(0f,.95f)
      if(delaySmoothed==0f)delaySmoothed=delay
-     for(i in 0 until n){delaySmoothed+=.001f*(delay-delaySmoothed);val x=l[i];val y=r[i];val a=read(dl,delaySmoothed);val b=read(dr,delaySmoothed)
+     wetRamp.target(wet);feedbackRamp.target(feedback)
+     for(i in 0 until n){val wet=wetRamp.next();val feedback=feedbackRamp.next();delaySmoothed+=.001f*(delay-delaySmoothed);val x=l[i];val y=r[i];val a=read(dl,delaySmoothed);val b=read(dr,delaySmoothed)
       damp[0]=damping*damp[0]+(1-damping)*a;damp[1]=damping*damp[1]+(1-damping)*b
       dl[pos]=x+feedback*(if(ping)damp[1]else damp[0]);dr[pos]=y+feedback*(if(ping)damp[0]else damp[1]);if(model=="tape"){dl[pos]=32768f*tanh(dl[pos]/32768f);dr[pos]=32768f*tanh(dr[pos]/32768f)}
       l[i]=x*(1-wet)+a*wet;r[i]=y*(1-wet)+b*wet;step()}
@@ -128,8 +130,8 @@ object FxSuite {
      }
     }
     Inserts.Kind.WIDTH->{
-     val width=s.a.coerceIn(0f,2f);val g=1-wet+wet*width
-     for(i in 0 until n){val mid=(l[i]+r[i])*.5f;val side=(l[i]-r[i])*.5f*g;l[i]=mid+side;r[i]=mid-side}
+     val width=s.a.coerceIn(0f,2f);widthRamp.target(1-wet+wet*width)
+     for(i in 0 until n){val g=widthRamp.next();val mid=(l[i]+r[i])*.5f;val side=(l[i]-r[i])*.5f*g;l[i]=mid+side;r[i]=mid-side}
     }
     else->Unit
    }
