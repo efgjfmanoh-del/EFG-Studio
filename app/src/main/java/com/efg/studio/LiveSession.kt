@@ -129,7 +129,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    val micPeaks=PeakMeter.Accumulator(rawInput=true)
    val left=Array(ids.size){FloatArray(block)};val right=Array(ids.size){FloatArray(block)}
    val raw=ByteArray(block*6);val rawMic=ByteArray(block*(bits/8));val mic=ShortArray(block);val floatMic=FloatArray(block);val mixed=ShortArray(block*2)
-   val tap=FloatArray(FxAnalysis.N);val preL=FloatArray(tap.size);val preR=FloatArray(tap.size);val postL=FloatArray(tap.size);val postR=FloatArray(tap.size);var tapOffset=0;var tapLane="";var tapSlot=""
+   val tap=FloatArray(TuneOutputMeter.FRAMES);val preL=FloatArray(tap.size);val preR=FloatArray(tap.size);val postL=FloatArray(tap.size);val postR=FloatArray(tap.size);var tapOffset=0;var tapLane="";var tapSlot=""
    var position=startFrame;var origin=startFrame;var writtenFrames=0L;var headBase=0L
    track?.play()
    fun head():Long=oboe?.head()?:((track!!.playbackHeadPosition.toLong()) and 0xffffffffL)

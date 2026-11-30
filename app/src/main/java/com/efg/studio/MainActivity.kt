@@ -982,6 +982,7 @@ class MainActivity:ComponentActivity(){
   var postLevel by remember{mutableStateOf<SignalMeter.Level?>(null)}
   var reductions by remember{mutableStateOf<Map<String,Float>>(emptyMap())}
   var tuneReading by remember{mutableStateOf<TuneInsert.Reading?>(null)}
+  var tuneOutput by remember{mutableStateOf<TuneOutputMeter.Reading?>(null)}
   var rename by remember{mutableStateOf("")}
   var title by remember{mutableStateOf("")}
   var intro by remember{mutableStateOf(motion=="Suave")}
@@ -992,12 +993,12 @@ class MainActivity:ComponentActivity(){
     val now=SystemClock.elapsedRealtime();val q=it.quality;val b=it.actualBuffer;val changes=diagnosticCounters.observe(it.underruns,b?.lostCaptureFrames?:0,q.overBudget,q.blocks,q.clipped,now);if(changes.isNotEmpty())diagnostics.incident("audio_incident","session" to diagnosticSession,"position_ms" to it.positionMs,"backend" to it.actualBackend.name,"signals" to changes.joinToString(","),"xruns" to it.underruns,"fifo_loss" to b?.lostCaptureFrames,"input_queue" to b?.captureQueued,"output_queue" to b?.queued,"max_ms" to q.maxMs,"over_budget" to q.overBudget,"clipped" to q.clipped);if(now-diagnosticLastTick>=2000L||changes.isNotEmpty()){diagnosticLastTick=now;diagnostics.event("audio_snapshot","session" to diagnosticSession,"position_ms" to it.positionMs,"backend" to it.actualBackend.name,"source" to it.actualCapture?.name,"wav_bits" to it.actualBits,"xruns" to it.underruns,"input_xruns" to b?.inputXruns,"fifo_loss" to b?.lostCaptureFrames,"input_queue" to b?.captureQueued,"output_queue" to b?.queued,"input_buffer" to b?.input,"output_buffer" to b?.output,"block" to b?.block,"sample_rate" to b?.rate,"p95_ms" to q.p95Ms,"p99_ms" to q.p99Ms,"max_ms" to q.maxMs,"over_budget" to q.overBudget,"blocks" to q.blocks,"clipped" to q.clipped,"peak" to q.peak,"rms" to q.rms,"dc" to q.dc,"signals" to AudioDiagnosticPolicy.signals(it.underruns,b?.lostCaptureFrames?:0,q.overBudget,q.blocks,q.clipped).joinToString(","))}
    };delay(60)}}
   LaunchedEffect(page,fx,meterSlot,floatingSlot,playing,recording,monitorOnly){
-   spectrum=null;inputSpectrum=null;preLevel=null;postLevel=null;reductions=emptyMap();tuneReading=null
+   spectrum=null;inputSpectrum=null;preLevel=null;postLevel=null;reductions=emptyMap();tuneReading=null;tuneOutput=null
    val session=live
    if((page=="FX"||floatingSlot!=null)&&(playing||recording||monitorOnly)&&session!=null){
     session.analysisSlot=meterSlot;session.analysisLane=fx
     var previous:LiveSession.AnalysisFrame?=null
-    try{while(true){val frame=session.analysisFrame;if(frame!=null&&frame.lane==fx&&frame.slot==meterSlot&&frame!==previous){previous=frame;reductions=frame.reduction;tuneReading=frame.tuneReading;val selectedKind=MixRack.index(fx)?.let{rack.channel(it).inserts}?.firstOrNull{it.id==meterSlot}?.kind?:lanes.firstOrNull{it.id==fx}?.let{slots(it).firstOrNull{item->item.id==meterSlot}?.kind};val isOpto=selectedKind==Inserts.Kind.OPTO||selectedKind?.let{Inserts.analogCompressor(it)}==true||selectedKind in setOf(Inserts.Kind.GATE,Inserts.Kind.LIMITER,Inserts.Kind.TUNE,Inserts.Kind.DELAY,Inserts.Kind.REVERB,Inserts.Kind.CHORUS,Inserts.Kind.WIDTH,Inserts.Kind.DRIVE,Inserts.Kind.SATURATOR);val measured=withContext(Dispatchers.Default){Pair((if(isOpto)null else SignalMeter.spectrum(frame.preL,frame.preR)) to (if(isOpto)null else SignalMeter.spectrum(frame.postL,frame.postR)),SignalMeter.measure(frame.preL,frame.preR) to SignalMeter.measure(frame.postL,frame.postR))};inputSpectrum=measured.first.first;spectrum=measured.first.second;preLevel=measured.second.first;postLevel=measured.second.second};delay(80)}}
+    try{while(true){val frame=session.analysisFrame;if(frame!=null&&frame.lane==fx&&frame.slot==meterSlot&&frame!==previous){previous=frame;reductions=frame.reduction;tuneReading=frame.tuneReading;val selectedKind=MixRack.index(fx)?.let{rack.channel(it).inserts}?.firstOrNull{it.id==meterSlot}?.kind?:lanes.firstOrNull{it.id==fx}?.let{slots(it).firstOrNull{item->item.id==meterSlot}?.kind};val isOpto=selectedKind==Inserts.Kind.OPTO||selectedKind?.let{Inserts.analogCompressor(it)}==true||selectedKind in setOf(Inserts.Kind.GATE,Inserts.Kind.LIMITER,Inserts.Kind.TUNE,Inserts.Kind.DELAY,Inserts.Kind.REVERB,Inserts.Kind.CHORUS,Inserts.Kind.WIDTH,Inserts.Kind.DRIVE,Inserts.Kind.SATURATOR);val measured=withContext(Dispatchers.Default){Triple((if(isOpto)null else SignalMeter.spectrum(frame.preL.copyOf(FxAnalysis.N),frame.preR.copyOf(FxAnalysis.N))) to (if(isOpto)null else SignalMeter.spectrum(frame.postL.copyOf(FxAnalysis.N),frame.postR.copyOf(FxAnalysis.N))),SignalMeter.measure(frame.preL,frame.preR) to SignalMeter.measure(frame.postL,frame.postR),if(selectedKind==Inserts.Kind.TUNE)TuneOutputMeter.measure(frame.postL,frame.postR)else null)};inputSpectrum=measured.first.first;spectrum=measured.first.second;preLevel=measured.second.first;postLevel=measured.second.second;tuneOutput=measured.third};delay(80)}}
     finally{session.analysisLane="";session.analysisSlot=""}
    }
   }
@@ -1041,7 +1042,7 @@ class MainActivity:ComponentActivity(){
            Inserts.Kind.COMP->DigitalCompressorPanel(s,pre,post,if(analyzing)reductions[s.id]else null,if(analyzing)preLevel else null,if(analyzing)postLevel else null,canMix&&s.enabled){f->editSlot(lane.id,s.id,f)}
            Inserts.Kind.MULTIBAND->MultibandProPanel(s,pre,post,reductions,canMix&&s.enabled){f->editSlot(lane.id,s.id,f)}
            Inserts.Kind.TUNE->{
-            TuneInsertPanel(s,songKey,canMix,if(analyzing)tuneReading else null,analyzing,monitorDry&&(recording||monitorOnly||playing&&monitorLane.isNotEmpty())){f->editSlot(lane.id,s.id,f)}
+            TuneInsertPanel(s,songKey,canMix,if(analyzing)tuneReading else null,analyzing,monitorDry&&(recording||monitorOnly||playing&&monitorLane.isNotEmpty()),output=if(analyzing)tuneOutput else null){f->editSlot(lane.id,s.id,f)}
             OutlinedButton(onClick={openTuneGraph(lane.id,s)},enabled=idle&&graphLane(lane.id)!=null,modifier=Modifier.fillMaxWidth()){Text("EFG Tune Graph · editar notas")}
             if(graphLane(lane.id)==null)Text("Selecione um clipe vocal mono ligado a este canal.",fontSize=11.sp)
            }

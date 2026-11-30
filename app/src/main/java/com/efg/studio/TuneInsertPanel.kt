@@ -24,7 +24,7 @@ import kotlin.math.*
 import java.util.Locale
 
 /** EFG original face: signed pitch rail, live target, pitch-class keyboard and sound controls. */
-@Composable fun TuneInsertPanel(s:Inserts.Slot,key:String,enabled:Boolean,reading:TuneInsert.Reading?=null,analyzing:Boolean=false,dryMonitor:Boolean=false,change:((Inserts.Slot)->Inserts.Slot)->Unit){
+@Composable fun TuneInsertPanel(s:Inserts.Slot,key:String,enabled:Boolean,reading:TuneInsert.Reading?=null,analyzing:Boolean=false,dryMonitor:Boolean=false,output:TuneOutputMeter.Reading?=null,change:((Inserts.Slot)->Inserts.Slot)->Unit){
  val on=enabled&&s.enabled;val auto=s.c>=.5f;val effective=TuneInsert.resolve(s,key);val set=TuneInsert.settings(effective)
  val accent=MaterialTheme.colorScheme.primary;val fg=MaterialTheme.colorScheme.onSurface;val muted=MaterialTheme.colorScheme.onSurfaceVariant
  var advanced by remember{mutableStateOf(false)}
@@ -51,7 +51,13 @@ import java.util.Locale
      Text(reading?.let{String.format(Locale.ROOT,"%.1f Hz",it.inputHz)}?:"Sem leitura",fontSize=11.sp,color=muted)
      Text(reading?.let{String.format(Locale.ROOT,"Comando %+.0f¢",it.correctionCents)}?:"Aguardando",fontSize=11.sp,color=accent)
     }
-    Text(if(!analyzing)"Ative Analisar este FX" else "Desvio da entrada em relação ao alvo · não é medição da saída",fontSize=10.sp,color=muted)
+    HorizontalDivider(color=muted.copy(alpha=.20f))
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+     Column{Text("SAÍDA MEDIDA · YIN",fontSize=10.sp,color=muted);Text(output?.let{String.format(Locale.ROOT,"%.1f Hz · %+.0f¢",it.hz,it.cents)}?:"Sem nota estável",fontSize=11.sp,color=fg)}
+     Text(output?.let{VocalPitch.note(it.midi.roundToInt())}?:"—",fontSize=30.sp,fontWeight=FontWeight.Black,color=accent)
+    }
+    Text(if(!analyzing)"Ative Analisar este FX" else "Trilho: entrada versus alvo. Saída: frequência do áudio pós-FX, janela 50 ms.",fontSize=10.sp,color=muted)
+    if(reading!=null&&abs(reading.inputMidi-reading.targetMidi)>2.0)Text("Alvo além do limite atual de correção (±2 semitons).",fontSize=10.sp,color=MaterialTheme.colorScheme.error)
    }
   }
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
