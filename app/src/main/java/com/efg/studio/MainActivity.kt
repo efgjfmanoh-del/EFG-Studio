@@ -1119,7 +1119,7 @@ class MainActivity:ComponentActivity(){
          if(clipSelected==l.id&&l.frames>0&&l.frozen==null){ClipActions(Modifier.fillMaxWidth(),l.name,col,idle,idle&&lanes.size<32&&TimelineMath.split(l.start,l.frames,l.trimIn,l.trimOut,snapFrame(cursor*48))!=null,idle&&lanes.size<32,{split(l);clipSelected=selected},{duplicateClip(l);clipSelected=selected},{removeClipId=l.id},{normalizeClip(l)},{controlLane=l.id;clipControl="Ganho do clipe";editValue=l.clipGainDb},{controlLane=l.id;clipControl="Deslocamento";editValue=l.start/48f},{fadeLane=l.id;fadeInMs=l.envelope.inFrames/48f;fadeOutMs=l.envelope.outFrames/48f},{noiseLane=l.id;noiseStrength=.65f},{clipSelected=""},canGain=canMix)}
          Box(Modifier.fillMaxWidth().height(StudioLayoutPolicy.trackHeight(androidx.compose.ui.platform.LocalDensity.current.fontScale).dp)){
          Row(Modifier.fillMaxWidth().fillMaxHeight(),verticalAlignment=Alignment.CenterVertically){
-          StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()},{fx=l.id;fxFrom="Estúdio";page="FX"},{selected=l.id;clipSelected=l.id;save()},l.frames>0,panelWidth=panelWidth,peak=peakFrame.tracks[l.id],metersLive=metersLive,onDelete={removeTrackId=l.trackId},canDelete=idle,pan=l.pan,onPan={v->change(l.id){it.copy(pan=v)}})
+          StudioTrackHeader(i+1,l.name,l.icon,col,selected==l.id,l.muted,l.solo,canMix,{selected=l.id;clipSelected="";save()},{change(l.id){it.copy(muted=!it.muted)}},{change(l.id){it.copy(solo=!it.solo)}},idle&&l.frames==0,{target=l.id;importer.launch(arrayOf("audio/*","application/octet-stream"))},{rename=l.id;title=l.name},{selected=l.id;mixOpen=true;rackDock=false;save()},{fx=l.id;fxFrom="Estúdio";page="FX"},{selected=l.id;clipSelected=l.id;save()},l.frames>0,panelWidth=panelWidth,peak=peakFrame.tracks[l.id],metersLive=metersLive,onDelete={removeTrackId=l.trackId},canDelete=idle,pan=l.pan,onPan={v->change(l.id){it.copy(pan=v)}},routeLabel=rack.assigned(l.id).let{if(it==0)"M" else "%02d".format(it)},fxCount=slots(l).size)
           val liveLane by rememberUpdatedState(l);val liveGroup by rememberUpdatedState(group)
           Canvas(Modifier.weight(1f).fillMaxHeight().clipToBounds().pointerInput(l.id,seekEnabled,panelWidth){
            if(busy)return@pointerInput
@@ -1188,16 +1188,22 @@ class MainActivity:ComponentActivity(){
            StudioSlotsStrip(channel,rack.channel(channel),canMix,Modifier.fillMaxWidth(),{editSlots(MixRack.id(channel),it)},{sid->openFloating(MixRack.id(channel),sid)},{chainPresetChannel=channel})
           }
          }
-         MixRackPanel(rack,rackSelected,{rackSelected=it;studioSlotsVisible=true},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1f).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(10.dp)).padding(2.dp),{updateRack(it)},{i->rackSelected=i;studioSlotsVisible=true},compact=true,masterPeak=peakFrame.master,metersLive=metersLive,rackPeaks=peakFrame.rack,inlineControls=true)
+         MixRackPanel(rack,rackSelected,{rackSelected=it},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1f).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(10.dp)).padding(2.dp),{updateRack(it)},{i->rackSelected=i;studioSlotsVisible=true},compact=true,masterPeak=peakFrame.master,metersLive=metersLive,rackPeaks=peakFrame.rack,inlineControls=true)
         }
        }
 
       }
       "Projetos"->{ProjectLibraryPanel(projects.toList(),projectId,idle,playing,cursor,{projectTitle="";projectDialog=true},{id->historyProject=id},{id->listenProject(id)},{pauseTransport()},{organizeEntry=it},{id->projects.firstOrNull{it.id==id}?.let{updateLibraryEntry(it.copy(favorite=!it.favorite))}},Modifier.weight(1f))}
       "Mix"->{
-       Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-        MixRackPanel(rack,rackSelected,{rackSelected=it;slotsDock=true;showChannelWave=false},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1f),{updateRack(it)},{i->rackSelected=i;slotsDock=true},masterPeak=peakFrame.master,metersLive=playing||recording||monitorOnly,rackPeaks=peakFrame.rack,channelPreview=if(showChannelWave&&!slotsDock){{SelectedBusWave()}}else null)
-        if(slotsDock)MixerSlotsDock(rackSelected,rack.channel(rackSelected),canMix,Modifier.width(if(wide)224.dp else 150.dp).fillMaxHeight(),{slotsDock=false},{editSlots(MixRack.id(rackSelected),it)},{sid->openFloating(MixRack.id(rackSelected),sid)},{chainPresetChannel=rackSelected})
+       Column(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+         MixRackPanel(rack,rackSelected,{rackSelected=it;showChannelWave=false},rackMeters,lanes.map{it.id to it.name},canMix,Modifier.weight(1f),{updateRack(it)},{i->rackSelected=i;slotsDock=true},masterPeak=peakFrame.master,metersLive=playing||recording||monitorOnly,rackPeaks=peakFrame.rack,channelPreview=if(showChannelWave&&!slotsDock){{SelectedBusWave()}}else null)
+         if(slotsDock&&wide)MixerSlotsDock(rackSelected,rack.channel(rackSelected),canMix,Modifier.width(224.dp).fillMaxHeight(),{slotsDock=false},{editSlots(MixRack.id(rackSelected),it)},{sid->openFloating(MixRack.id(rackSelected),sid)},{chainPresetChannel=rackSelected})
+        }
+        if(slotsDock&&!wide){
+         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Cadeia FX · "+rack.channel(rackSelected).name,Modifier.weight(1f),fontSize=12.sp,color=theme.primary);TextButton(onClick={slotsDock=false},contentPadding=PaddingValues(2.dp)){Text("Recolher ▴",fontSize=11.sp)}}
+         StudioSlotsStrip(rackSelected,rack.channel(rackSelected),canMix,Modifier.fillMaxWidth(),{editSlots(MixRack.id(rackSelected),it)},{sid->openFloating(MixRack.id(rackSelected),sid)},{chainPresetChannel=rackSelected})
+        }
        }
       }
       "FX"->{
@@ -1454,7 +1460,9 @@ class MainActivity:ComponentActivity(){
         TextButton(onClick={closeFloating()},contentPadding=PaddingValues(2.dp)){Text("×",fontSize=23.sp)}
        }
        HorizontalDivider()
-       PluginViewport(Modifier.weight(1f).fillMaxWidth()){
+       if(s.kind==Inserts.Kind.TUNE){
+        TunePluginViewport(Modifier.weight(1f).fillMaxWidth()){PluginFaceTheme(s){PluginControls(lane,s,true,true)}}
+       }else PluginViewport(Modifier.weight(1f).fillMaxWidth()){
         PluginFaceTheme(s){PluginControls(lane,s,true,true)}
        }
        Column(Modifier.fillMaxWidth()){

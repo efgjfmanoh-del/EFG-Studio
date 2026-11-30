@@ -235,7 +235,7 @@ object StudioTimelineInk {
   }
  }
 }
-@Composable fun StudioTrackHeader(index:Int,name:String,kind:String,tint:Color,selected:Boolean,muted:Boolean,solo:Boolean,enabled:Boolean,onSelect:()->Unit,onMute:()->Unit,onSolo:()->Unit,canImport:Boolean,onImport:()->Unit,onRename:()->Unit,onMix:()->Unit,onFx:()->Unit,onEdit:()->Unit,canEdit:Boolean,panelWidth:Dp=104.dp,peak:PeakMeter.Reading?=null,metersLive:Boolean=false,onDelete:()->Unit={},canDelete:Boolean=false,pan:Float=0f,onPan:(Float)->Unit={}){
+@Composable fun StudioTrackHeader(index:Int,name:String,kind:String,tint:Color,selected:Boolean,muted:Boolean,solo:Boolean,enabled:Boolean,onSelect:()->Unit,onMute:()->Unit,onSolo:()->Unit,canImport:Boolean,onImport:()->Unit,onRename:()->Unit,onMix:()->Unit,onFx:()->Unit,onEdit:()->Unit,canEdit:Boolean,panelWidth:Dp=104.dp,peak:PeakMeter.Reading?=null,metersLive:Boolean=false,onDelete:()->Unit={},canDelete:Boolean=false,pan:Float=0f,onPan:(Float)->Unit={},routeLabel:String="M",fxCount:Int=0){
  val c=MaterialTheme.colorScheme
  val shape=RoundedCornerShape(7.dp)
  Row(Modifier.width(panelWidth).clipToBounds().fillMaxHeight().background(c.surface,shape).border(1.dp,if(selected)tint else c.outline,shape).padding(3.dp),verticalAlignment=Alignment.CenterVertically){
@@ -253,7 +253,7 @@ object StudioTimelineInk {
    Row(verticalAlignment=Alignment.CenterVertically){
     Column(Modifier.weight(1f).clickable(onClick=onSelect)){
      Text(String.format(java.util.Locale.ROOT,"%02d",index),fontSize=9.sp,color=tint,fontWeight=FontWeight.Bold)
-     Text(name,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=c.onSurface)
+     Text(name,fontSize=11.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis,color=c.onSurface)
     }
     var open by remember{mutableStateOf(false)}
     Box{Text("▾",fontSize=15.sp,color=c.primary,modifier=Modifier.clickable{open=true}.padding(3.dp).semantics{contentDescription="Opções de $name"})
@@ -268,7 +268,11 @@ object StudioTimelineInk {
     }
    }
    var panOpen by remember{mutableStateOf(false)}
-   Text("PAN "+(pan*100).toInt()+"%",fontSize=9.sp,color=c.primary,maxLines=1,modifier=Modifier.clickable(enabled=enabled){panOpen=true})
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp),verticalAlignment=Alignment.CenterVertically){
+    Box(Modifier.weight(1f).height(24.dp).background(c.background,RoundedCornerShape(4.dp)).clickable(onClick=onMix).semantics{contentDescription="Canal de saída de "+name},contentAlignment=Alignment.Center){Text(routeLabel,fontSize=10.sp,color=c.primary,maxLines=1)}
+    Box(Modifier.weight(1f).height(24.dp).background(if(fxCount>0)tint.copy(alpha=.18f)else c.background,RoundedCornerShape(4.dp)).clickable(onClick=onFx).semantics{contentDescription="Efeitos de "+name},contentAlignment=Alignment.Center){Text(if(fxCount>0)"FX "+fxCount else "FX",fontSize=10.sp,color=c.primary,maxLines=1)}
+   }
+   Text("PAN "+(pan*100).toInt()+"%",fontSize=9.sp,color=c.onSurfaceVariant,maxLines=1,modifier=Modifier.clickable(enabled=enabled){panOpen=true})
    if(panOpen)AlertDialog(onDismissRequest={panOpen=false},title={Text("Pan · "+name)},text={FxKnob("Pan",pan*100f,-100f..100f,"%",enabled){onPan(it/100f)}},confirmButton={TextButton(onClick={panOpen=false}){Text("Fechar")}})
    Spacer(Modifier.height(2.dp))
    Row(horizontalArrangement=Arrangement.spacedBy(3.dp)){

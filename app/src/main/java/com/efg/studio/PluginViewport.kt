@@ -1,5 +1,7 @@
 package com.efg.studio
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -51,4 +53,11 @@ val LocalCompactPlugin = compositionLocalOf { false }
   }
  }
  MaterialTheme(colorScheme=c.copy(primary=ink),content=content)
+}
+
+/** Tune keeps native touch target sizes. Only content scrolls; transport stays fixed. */
+@Composable fun TunePluginViewport(modifier:Modifier=Modifier,content:@Composable ()->Unit){
+ CompositionLocalProvider(LocalCompactPlugin provides false){
+  Column(modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){content()}
+ }
 }

@@ -1,5 +1,6 @@
 package com.efg.studio
 import androidx.compose.foundation.*
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -60,6 +61,8 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
  var renameOpen by remember{mutableStateOf(false)}
  var rename by remember(selected,ch.name){mutableStateOf(ch.name)}
  val scroll=rememberScrollState()
+ val scope=rememberCoroutineScope();val densityForJump=LocalDensity.current
+ var channelPicker by remember{mutableStateOf(false)}
  val stripWidth=if(inlineControls)76.dp else if(compact)88.dp else 92.dp
  val gap=4.dp
 
@@ -111,10 +114,16 @@ private fun rackDb(g:Float)=if(g<=.00001f)"−∞" else String.format(java.util.
   val faderHeight=(if(inlineControls)StudioLayoutPolicy.inlineFaderHeight(maxHeight.value) else StudioLayoutPolicy.mixerFaderHeight(maxHeight.value-(if(channelPreview!=null)80f else 24f),compact)).dp
   Column(Modifier.fillMaxWidth().then(if(inlineControls)Modifier else Modifier.verticalScroll(rememberScrollState())),verticalArrangement=Arrangement.spacedBy(3.dp)){
    Row(Modifier.fillMaxWidth().heightIn(min=if(inlineControls)22.dp else 32.dp),verticalAlignment=Alignment.CenterVertically){
-    Text(if(inlineControls)"Canais de Mix" else if(compact)ch.name else "Mix · Master + 16",fontSize=if(dense)12.sp else 15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
+    Text(if(selected==0)"MASTER" else "%02d · %s".format(selected,ch.name),fontSize=if(dense)12.sp else 15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
+    Box{Text("Canais ▾",fontSize=11.sp,color=c.primary,modifier=Modifier.clickable{channelPicker=true}.padding(6.dp));DropdownMenu(channelPicker,{channelPicker=false},modifier=Modifier.heightIn(max=320.dp)){state.channels.forEachIndexed{i,bus->DropdownMenuItem(text={Text((if(i==0)"M" else "%02d".format(i))+" · "+bus.name)},onClick={channelPicker=false;select(i);if(i>0){val offset=with(densityForJump){((stripWidth+gap)*(i-1).toFloat()).roundToPx()};scope.launch{scroll.animateScrollTo(offset.coerceIn(0,scroll.maxValue))}}})}}}
     Box(Modifier.height(if(inlineControls)22.dp else 32.dp).clickable{details=true}.padding(horizontal=7.dp),contentAlignment=Alignment.Center){Text("Detalhes",fontSize=11.sp,color=c.primary)}
     if(!dense)HelpDot("Roteamento","Selecione a origem e toque na seta de outro canal. Verde: envio de áudio. Roxo tracejado: sidechain.")
    }
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+   val assigned=lanes.filter{state.assigned(it.first)==selected}.map{it.second}.distinct()
+   Text(if(assigned.isEmpty())"Sem pistas diretas" else assigned.joinToString(" · "),fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f),color=c.onSurfaceVariant)
+   Text("FX "+ch.inserts.size+" ›",fontSize=11.sp,color=c.primary,modifier=Modifier.clickable{fx(selected)}.padding(horizontal=5.dp,vertical=3.dp))
+  }
   if(channelPreview!=null)channelPreview()
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(gap)){Strip(0,dense,faderHeight);Row(Modifier.weight(1f).horizontalScroll(scroll),horizontalArrangement=Arrangement.spacedBy(gap)){for(i in 1 until MixRack.COUNT)Strip(i,dense,faderHeight)}}
   val density=LocalDensity.current

@@ -32,14 +32,14 @@ import kotlin.math.*
    Text("▤ Presets",Modifier.clickable(enabled=enabled){onPresets()}.semantics{contentDescription="Presets da cadeia de efeitos"}.padding(horizontal=6.dp,vertical=4.dp),fontSize=10.sp,color=c.primary,fontWeight=FontWeight.SemiBold)
   }
   BoxWithConstraints(Modifier.fillMaxWidth()){
-   val width=((maxWidth-18.dp)/10).coerceAtLeast(26.dp)
+   val width=92.dp
    val step=with(LocalDensity.current){(width+2.dp).toPx()}
    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(2.dp)){
     for(i in 0 until MixRack.SLOTS){
      val s=state.inserts.getOrNull(i)
      key(s?.id?:"empty-$i"){
       val label=s?.let{FxPresets.label(it)}?:"Slot "+(i+1)
-      Column(Modifier.width(width).height(100.dp).background(c.background,RoundedCornerShape(5.dp)).border(1.dp,if(s?.enabled==true)c.primary else c.outline,RoundedCornerShape(5.dp)),horizontalAlignment=Alignment.CenterHorizontally){
+      Column(Modifier.width(width).height(72.dp).background(c.background,RoundedCornerShape(5.dp)).border(1.dp,if(s?.enabled==true)c.primary else c.outline,RoundedCornerShape(5.dp)),horizontalAlignment=Alignment.CenterHorizontally){
        Box(Modifier.fillMaxWidth().height(20.dp).clickable(enabled=enabled){if(s==null){library=true}else edit{all->all.map{if(it.id==s.id)it.copy(enabled=!it.enabled)else it}}}.semantics{contentDescription=if(s==null)"Adicionar plugin no slot "+(i+1) else if(s.enabled)"Desativar "+label else "Ativar "+label},contentAlignment=Alignment.Center){
         Text(if(s==null)"+" else if(s.enabled)"●" else "○",fontSize=16.sp,lineHeight=18.sp,color=if(s==null||s.enabled)c.primary else c.onSurfaceVariant)
        }
@@ -50,10 +50,7 @@ import kotlin.math.*
          if(from>=0){val to=(from+(travel/step).roundToInt()).coerceIn(0,latestSlots.lastIndex);latestEdit{all->all.toMutableList().also{a->val at=a.indexOfFirst{it.id==s.id};if(at>=0){val moved=a.removeAt(at);a.add(to.coerceIn(0,a.size),moved)}}}}
         }){p,d->p.consume();travel+=d.x}
        }else Modifier).semantics{contentDescription=label},contentAlignment=Alignment.Center){
-        Text(label,fontSize=10.sp,maxLines=1,softWrap=false,modifier=Modifier.layout{measurable,constraints->
-         val p=measurable.measure(Constraints(maxWidth=constraints.maxHeight,maxHeight=constraints.maxWidth))
-         layout(p.height,p.width){p.placeWithLayer((p.height-p.width)/2,(p.width-p.height)/2){rotationZ=-90f}}
-        }.basicMarquee())
+        Text(label,fontSize=11.sp,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,modifier=Modifier.padding(horizontal=4.dp))
        }
        if(s!=null)Box(Modifier.fillMaxWidth().height(17.dp).clickable(enabled=enabled&&s.enabled){levelId=s.id}.semantics{contentDescription="Mix do slot de "+label},contentAlignment=Alignment.Center){Text((Inserts.intensity(s)*100).roundToInt().toString()+"%",fontSize=9.sp,lineHeight=10.sp,color=c.primary)}
       }
