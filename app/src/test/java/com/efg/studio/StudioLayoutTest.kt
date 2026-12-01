@@ -5,7 +5,7 @@ class StudioLayoutTest {
  @Test fun independentTimelineStartsAtCompactPanelAndExpandsOnlyForMix(){
   val compact=StudioLayoutPolicy.trackPanelWidth(false);val expanded=StudioLayoutPolicy.trackPanelWidth(true)
   assertEquals(104f,compact,.001f);assertEquals(144f,expanded,.001f)
-  for(header in listOf(compact,expanded))for(cursor in listOf(0,1000,18000,599999)){
+  for(header in listOf(compact,expanded))for(cursor in listOf(0,1000,18000,599999,2700000,Wav.MAX_MS-1)){
    val window=TimelineMath.window(cursor,30000)
    assertEquals(cursor,window)
    assertEquals(header,TimelineMath.surfaceAnchorX(360f,header),.001f)
@@ -31,7 +31,11 @@ class StudioLayoutTest {
   assertEquals(TimelineMath.atX(0f,width-header,window,span),TimelineMath.surfaceAtX(5f,width,header,window,span))
   assertEquals(TimelineMath.pan(cursor,50f,width-header,span),TimelineMath.surfacePan(cursor,50f,width,header,span))
   assertEquals(0,TimelineMath.surfacePan(0,50f,width,header,span))
-  assertEquals(599999,TimelineMath.surfacePan(599999,-50f,width,header,span))
+  // The former 10-minute boundary is now an ordinary timeline position.
+  assertEquals(605858,TimelineMath.surfacePan(599999,-50f,width,header,span))
+  // Preserve the upper-bound regression at the new 60-minute limit.
+  assertEquals(Wav.MAX_MS-1,TimelineMath.surfacePan(Wav.MAX_MS-1,-50f,width,header,span))
+  assertEquals(Wav.MAX_MS-1,TimelineMath.surfaceAtX(width,width,header,Wav.MAX_MS-1000,span))
  }
  @Test fun densityIndependentClipHandlesDoNotStealBlankGestures(){
   assertEquals(-1,TimelineMath.clipDragMode(10f,100f,250f,24f))
