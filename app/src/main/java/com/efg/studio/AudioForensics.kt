@@ -57,6 +57,8 @@ internal object AudioForensics {
   val sum=DoubleArray(channels);val sq=DoubleArray(channels);val peak=DoubleArray(channels)
   val clip=LongArray(channels);val impulses=LongArray(channels)
   val zeroRuns=LongArray(channels)
+  // PCM24 lattice evidence, not ADC bit depth or ENOB. Ignore zeros.
+  val nonzero=LongArray(channels);val off16=LongArray(channels)
   val bands=DoubleArray(edges.size-1);val re=DoubleArray(N);val im=DoubleArray(N)
   val hann=DoubleArray(N){0.5-0.5*cos(2*PI*it/(N-1))}
   val windows=ArrayList<Double>();var windowSq=0.0;var windowFrames=0
@@ -72,6 +74,7 @@ internal object AudioForensics {
      for(c in 0 until channels){
       val at=i*info.frameBytes+c*info.sampleBytes
       val v=if(info.floating)Float.fromBits((raw[at].toInt() and 255) or ((raw[at+1].toInt() and 255) shl 8) or ((raw[at+2].toInt() and 255) shl 16) or (raw[at+3].toInt() shl 24)).toDouble() else PcmSamples.read(raw,at,info.bits).toDouble()/32768.0
+      if(info.bits==24&&!info.floating&&v!=0.0){nonzero[c]++;if((raw[at].toInt() and 255)!=0)off16[c]++}
       require(v.isFinite()){"Amostra inválida na análise"}
       loudness.sample(c,v)
       val a=abs(v);sum[c]+=v;sq[c]+=v*v;peak[c]=max(peak[c],a);mono+=v
@@ -98,9 +101,9 @@ internal object AudioForensics {
   if(windowFrames>0)windows.add(sqrt(windowSq/(windowFrames*channels)))
   val sorted=windows.sorted();val quiet=sorted[(sorted.lastIndex*0.1).toInt()];val loud=sorted[(sorted.lastIndex*0.9).toInt()]
   val perChannel=JSONArray()
-  for(c in 0 until channels)perChannel.put(JSONObject().put("channel",c+1).put("peak_dbfs",number(db(peak[c]))).put("rms_dbfs",number(db(sqrt(sq[c]/frames)))).put("dc_offset",sum[c]/frames).put("clipped_samples",clip[c]).put("crest_factor_db",number(if(sq[c]>0)db(peak[c]/sqrt(sq[c]/frames))else null)).put("isolated_impulse_candidates",impulses[c]).put("zero_runs_at_least_5ms",zeroRuns[c]).put("longest_zero_run_frames",longest[c]))
+  for(c in 0 until channels)perChannel.put(JSONObject().put("channel",c+1).put("peak_dbfs",number(db(peak[c]))).put("rms_dbfs",number(db(sqrt(sq[c]/frames)))).put("dc_offset",sum[c]/frames).put("clipped_samples",clip[c]).put("crest_factor_db",number(if(sq[c]>0)db(peak[c]/sqrt(sq[c]/frames))else null)).put("isolated_impulse_candidates",impulses[c]).put("zero_runs_at_least_5ms",zeroRuns[c]).put("longest_zero_run_frames",longest[c]).put("pcm24_nonzero_samples",if(info.bits==24)nonzero[c] else JSONObject.NULL).put("pcm24_off_pcm16_grid_samples",if(info.bits==24)off16[c] else JSONObject.NULL).put("pcm24_consistent_with_pcm16_grid",if(info.bits==24&&nonzero[c]>0)off16[c]==0L else JSONObject.NULL))
   val total=bands.sum();val spectrum=JSONArray()
   for(i in bands.indices)spectrum.put(JSONObject().put("from_hz",edges[i]).put("to_hz",min(edges[i+1],24000)).put("relative_energy",if(total>0)bands[i]/total else JSONObject.NULL))
-  return JSONObject().put("schema",1).put("sha256",sha(file)).put("bytes",file.length()).put("frames",frames).put("sample_rate",Wav.RATE).put("bits",info.bits).put("format",if(info.floating)"IEEE_FLOAT"else "PCM_INTEGER").put("channels",perChannel).put("quiet_window_p10_dbfs",number(db(quiet))).put("loud_window_p90_dbfs",number(db(loud))).put("window_level_spread_db",number(if(quiet>0&&loud>0)db(loud/quiet)else null)).put("spectral_windows",spectra).put("spectrum_bin_hz",Wav.RATE.toDouble()/N).put("mono_band_energy",spectrum).put("integrated_lufs",number(loudness.integrated())).put("true_peak_estimate_dbtp",number(loudness.truePeakEstimate())).put("loudness_method","BS.1770 48 kHz mono/stereo gating, not externally certified").put("limitations","Quiet-window level is not calibrated noise floor; level spread is not SNR; zero runs and impulses are candidates, not proof of transport loss. Mono spectrum may cancel stereo signals. True peak is estimated by 4x interpolation; LUFS/true peak require reference-vector validation. Float samples at or above full scale indicate output headroom risk, not necessarily clipping in Float32. Not THD or AGC detection.")
+  return JSONObject().put("schema",1).put("sha256",sha(file)).put("bytes",file.length()).put("frames",frames).put("sample_rate",Wav.RATE).put("bits",info.bits).put("format",if(info.floating)"IEEE_FLOAT"else "PCM_INTEGER").put("channels",perChannel).put("quiet_window_p10_dbfs",number(db(quiet))).put("loud_window_p90_dbfs",number(db(loud))).put("window_level_spread_db",number(if(quiet>0&&loud>0)db(loud/quiet)else null)).put("spectral_windows",spectra).put("spectrum_bin_hz",Wav.RATE.toDouble()/N).put("mono_band_energy",spectrum).put("integrated_lufs",number(loudness.integrated())).put("true_peak_estimate_dbtp",number(loudness.truePeakEstimate())).put("loudness_method","BS.1770 48 kHz mono/stereo gating, not externally certified").put("limitations","PCM24 grid alignment is evidence of sample quantization only, not proof of ADC resolution; quiet-window level is not calibrated noise floor; level spread is not SNR; zero runs and impulses are candidates, not proof of transport loss. Mono spectrum may cancel stereo signals. True peak is estimated by 4x interpolation; LUFS/true peak require reference-vector validation. Float samples at or above full scale indicate output headroom risk, not necessarily clipping in Float32. Not THD or AGC detection.")
  }
 }

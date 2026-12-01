@@ -110,7 +110,11 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    if(native!=null){
     actualOutput=preferredOut?.let{AudioRoutes.label(it)};actualInput=preferredIn?.let{AudioRoutes.label(it)}
     floatOutput=true;outputPrecision="FLOAT32"
-    if(micId!=null){actualCapture=captureMode;actualBits=bits}
+    if(micId!=null){
+     actualCapture=captureMode;actualBits=bits
+     // Native open verifies client format, rate and channel count. HAL format/effects are unknown.
+     recordingConfiguration=org.json.JSONObject().put("backend","OBOE").put("client_rate",Wav.RATE).put("client_encoding",inputEncoding).put("client_channels",1).put("device_encoding",org.json.JSONObject.NULL).put("device_rate",org.json.JSONObject.NULL).put("device_channels",org.json.JSONObject.NULL).put("device_effects",org.json.JSONObject.NULL).put("source_requested",captureMode.name).put("physical_resolution_verified",false).toString()
+    }
    }else{
    fun openTrack(encoding:Int):AudioTrack{
     val outMin=AudioTrack.getMinBufferSize(Wav.RATE,AudioFormat.CHANNEL_OUT_STEREO,encoding)
@@ -198,8 +202,8 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    }
    fun head():Long=oboe?.head()?:((track!!.playbackHeadPosition.toLong()) and 0xffffffffL)
    fun reportBuffer(queued:Long?){
-    if(oboe!=null){val v=oboe.info();underruns=v[5];actualBuffer=AudioBufferConfig.Actual(requestedBuffer,block,v[0].takeIf{it>=0},v[1],v[2],v[3],v[4]==1,v[6].takeIf{it in 0..v[7]},v[8].takeIf{it>=0},v[9],v[10].takeIf{it>=0},nativeClock.estimate().takeIf{v[5]==0},nativeClock.spread().takeIf{v[5]==0})}
-    else {val t=track!!;underruns=t.underrunCount;actualBuffer=AudioBufferConfig.Actual(requestedBuffer,block,input?.bufferSizeInFrames,t.bufferSizeInFrames,t.bufferCapacityInFrames,t.sampleRate,t.performanceMode==AudioTrack.PERFORMANCE_MODE_LOW_LATENCY,queued?.takeIf{it in 0..t.bufferCapacityInFrames.toLong()}?.toInt())}
+    if(oboe!=null){val v=oboe.info();underruns=v[5];actualBuffer=AudioBufferConfig.Actual(requestedBuffer,block,v[0].takeIf{it>=0},v[1],v[2],v[3],v[4]==1,v[6].takeIf{it in 0..v[7]},v[8].takeIf{it>=0},v[9],v[10].takeIf{it>=0},nativeClock.estimate().takeIf{v[5]==0},nativeClock.spread().takeIf{v[5]==0},v[11].takeIf{it>=0},v[12])}
+    else {val t=track!!;underruns=t.underrunCount;actualBuffer=AudioBufferConfig.Actual(requestedBuffer,block,input?.bufferSizeInFrames,t.bufferSizeInFrames,t.bufferCapacityInFrames,t.sampleRate,t.performanceMode==AudioTrack.PERFORMANCE_MODE_LOW_LATENCY,queued?.takeIf{it in 0..t.bufferCapacityInFrames.toLong()}?.toInt(),outputXruns=t.underrunCount)}
    }
    headBase=head()
    reportBuffer(null)
@@ -314,8 +318,10 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
    pump?.requestStop();try{input?.stop()}catch(_:Exception){};var captureJoined=true;try{pump?.awaitStop()}catch(e:Exception){captureJoined=false;if(error==null)error=e.message}
    if(error==null)error=pump?.failureReason()
    try{ownedMixer?.close()}catch(_:Exception){}
-   try{native?.let{val v=it.info();underruns=v[5];actualBuffer=actualBuffer?.copy(queued=v[6].takeIf{q->q in 0..v[7]},inputXruns=v[8].takeIf{q->q>=0},lostCaptureFrames=v[9],captureQueued=v[10].takeIf{q->q>=0})}}catch(_:Exception){};if(!captureJoined)pump?.joinForCleanup();try{native?.close()}catch(_:Exception){}
+   try{native?.let{val v=it.info();underruns=v[5];actualBuffer=actualBuffer?.copy(queued=v[6].takeIf{q->q in 0..v[7]},inputXruns=v[8].takeIf{q->q>=0},lostCaptureFrames=v[9],captureQueued=v[10].takeIf{q->q>=0},outputXruns=v[11].takeIf{q->q>=0},outputStarvation=v[12])}}catch(_:Exception){};if(!captureJoined)pump?.joinForCleanup();try{native?.close()}catch(_:Exception){}
    try{input?.stop()}catch(_:Exception){};captureEffects.forEach{runCatching{it.release()}};try{input?.release()}catch(_:Exception){}
+   // Read the final Standard output counter before pause/flush/release.
+   output?.let{t->runCatching{underruns=t.underrunCount;actualBuffer=actualBuffer?.copy(outputXruns=underruns)}}
    try{output?.pause();output?.flush()}catch(_:Exception){};try{output?.release()}catch(_:Exception){}
    try{dry?.finish()?.let{saved->captured=saved.frames;pcmPayloadVerified=saved.payloadVerified;pcmPayloadSha256=saved.payloadSha256;if(saved.error!=null)error=saved.error else if(saved.frames.toLong()!=acceptedDryFrames)error="Integridade PCM: frames aceitos e persistidos divergentes"}}catch(e:Exception){error="Falha ao finalizar take; parcial preservado: "+e.message;captured=0}
    prefetch.shutdownNow();files.forEach{try{it.close()}catch(_:Exception){}}

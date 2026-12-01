@@ -21,5 +21,5 @@ object AudioBufferConfig {
  fun milliseconds(frames:Int,rate:Int=RATE):Double{
   require(frames>=0&&rate>0);return frames*1000.0/rate
  }
- data class Actual(val requested:Int,val block:Int,val input:Int?,val output:Int,val capacity:Int,val rate:Int,val lowLatency:Boolean,val queued:Int?,val inputXruns:Int?=null,val lostCaptureFrames:Int=0,val captureQueued:Int?=null,val clockOffsetFrames:Int?=null,val clockSpreadFrames:Int?=null)
+ data class Actual(val requested:Int,val block:Int,val input:Int?,val output:Int,val capacity:Int,val rate:Int,val lowLatency:Boolean,val queued:Int?,val inputXruns:Int?=null,val lostCaptureFrames:Int=0,val captureQueued:Int?=null,val clockOffsetFrames:Int?=null,val clockSpreadFrames:Int?=null,val outputXruns:Int?=null,val outputStarvation:Int?=null)
 }

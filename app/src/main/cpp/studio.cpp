@@ -184,8 +184,8 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_efg_studio_OboeNative_info(JNIEn
  const int inX=ix?std::max(0,ix.value()):-1;
  const int known=(xr?std::max(0,xr.value()):0)+starvation+std::max(0,inX)+(lost>0?1:0);
  const int combined=known>0?known:((!xr||(s->input&&!ix))?-1:0);
- jint v[]={s->input?s->input->getBufferSizeInFrames():-1,o.getBufferSizeInFrames(),o.getBufferCapacityInFrames(),o.getSampleRate(),o.getPerformanceMode()==PerformanceMode::LowLatency?1:0,combined,static_cast<jint>(s->callback->queue.queued()),static_cast<jint>(s->queueLimit),inX,lost,s->capture?static_cast<jint>(s->capture->queued()):-1};
- auto a=env->NewIntArray(11);if(a)env->SetIntArrayRegion(a,0,11,v);return a;
+ jint v[]={s->input?s->input->getBufferSizeInFrames():-1,o.getBufferSizeInFrames(),o.getBufferCapacityInFrames(),o.getSampleRate(),o.getPerformanceMode()==PerformanceMode::LowLatency?1:0,combined,static_cast<jint>(s->callback->queue.queued()),static_cast<jint>(s->queueLimit),inX,lost,s->capture?static_cast<jint>(s->capture->queued()):-1,xr?std::max(0,xr.value()):-1,starvation};
+ auto a=env->NewIntArray(13);if(a)env->SetIntArrayRegion(a,0,13,v);return a;
 }
 extern "C" JNIEXPORT jlongArray JNICALL Java_com_efg_studio_OboeNative_timestamps(JNIEnv* env,jclass,jlong h){
  auto* s=ptr(h);

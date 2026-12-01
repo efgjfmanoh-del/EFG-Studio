@@ -9,6 +9,15 @@ object CaptureQuality {
   Mode.VOICE->listOf(Mode.VOICE)
   Mode.RAW->if(rawSupported)listOf(Mode.RAW,Mode.VOICE)else listOf(Mode.VOICE)
  }
+ enum class GainStatus { NO_SIGNAL, LOW, HEADROOM, HOT, CLIPPED }
+ /** Peak guidance only. Never scales or modifies input. */
+ fun gainStatus(peak:Float,clipped:Long=0):GainStatus=when {
+  clipped>0||peak>=1f->GainStatus.CLIPPED
+  !peak.isFinite()||peak<=0f->GainStatus.NO_SIGNAL
+  peak<0.12589254f->GainStatus.LOW // -18 dBFS
+  peak<=0.50118724f->GainStatus.HEADROOM // -6 dBFS
+  else->GainStatus.HOT
+ }
  data class Stats(val blocks:Long=0,val p95Ms:Double=0.0,val p99Ms:Double=0.0,val maxMs:Double=0.0,val overBudget:Long=0,val samples:Long=0,val clipped:Long=0,val peak:Float=0f,val rms:Double=0.0,val dc:Double=0.0)
  class Meter{
   // 0.1 ms bins, last bin represents >= 100 ms; no per-block allocation.
