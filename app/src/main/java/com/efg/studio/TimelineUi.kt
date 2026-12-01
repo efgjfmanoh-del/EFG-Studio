@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.sp
    detectHorizontalDragGestures(onDragStart={origin=win;delta=0f;width=TimelineMath.surfaceWidth(size.width.toFloat(),header.toPx());n=range}){c,dx->c.consume();delta+=dx;pan(TimelineMath.browseWindow(origin,delta,width,n,limit))}
   }})
 }
-@Composable fun TimelineRuler(window:Int,span:Int,cursor:Int,enabled:Boolean,modifier:Modifier=Modifier,musicalBpm:Int?=null,exactBpm:Double=musicalBpm?.toDouble()?:120.0,meter:Int=4,offsetSeconds:Double=0.0,duration:Int=600000,onPan:(Int)->Unit,onSeek:(Int)->Unit){
+@Composable fun TimelineRuler(window:Int,span:Int,cursor:Int,enabled:Boolean,modifier:Modifier=Modifier,musicalBpm:Int?=null,exactBpm:Double=musicalBpm?.toDouble()?:120.0,meter:Int=4,offsetSeconds:Double=0.0,duration:Int=Wav.MAX_MS,onPan:(Int)->Unit,onSeek:(Int)->Unit){
  val c=MaterialTheme.colorScheme
  Box(modifier.clipToBounds()){
   Canvas(Modifier.fillMaxSize()){

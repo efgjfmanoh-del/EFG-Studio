@@ -12,6 +12,8 @@ object StemExport{
   val lengths=tracks.indices.map{Wav.clipLength(infos[it].frames,tracks[it].trimIn,tracks[it].trimOut)}
   val total=tracks.indices.maxOf{tracks[it].start.toLong()+lengths[it]}.also{require(it in 1..Wav.MAX_FRAMES.toLong())}.toInt()
   require(out.canonicalFile!=work.canonicalFile&&tracks.none{it.file.canonicalFile==out.canonicalFile||it.file.canonicalFile==work.canonicalFile})
+  val scratch=infos.maxOf{total.toLong()*it.frameBytes+45L};val archiveBudget=infos.sumOf{total.toLong()*it.frameBytes+45L}+1048576L
+  require((work.parentFile?:File(".")).usableSpace>=scratch+archiveBudget+Wav.STORAGE_RESERVE){"Espaço insuficiente para stems"}
   try{ZipOutputStream(BufferedOutputStream(out.outputStream())).use{zip->
    zip.putNextEntry(ZipEntry("LEIA-ME.txt"));zip.write("EFG Studio: stems WAV PCM16/24 48 kHz (resolução da fonte), alinhados ao tempo zero, mesma duração, ganho e fades do clipe; sem fader, pan, mute/solo, inserts ou efeitos de bus. Não equivalem ao master processado.\n".toByteArray());zip.closeEntry()
    tracks.forEachIndexed{i,t->

@@ -13,7 +13,7 @@ class TransportReturnTest{
  @Test fun zeroIsValidAndLegacyUnlocked(){
   assertEquals(0,TransportReturn.decode(0))
   assertNull(TransportReturn.decode(-1))
-  assertNull(TransportReturn.decode(600000))
-  assertEquals(599999,TransportReturn.target(900000))
+  assertNull(TransportReturn.decode(Wav.MAX_MS))
+  assertEquals(Wav.MAX_MS-1,TransportReturn.target(Wav.MAX_MS+300000))
  }
 }

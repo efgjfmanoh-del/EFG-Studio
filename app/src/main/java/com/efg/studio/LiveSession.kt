@@ -53,7 +53,7 @@ class LiveSession(private val clips:List<Clip>,private val startFrame:Int,privat
  @Volatile var snapshot=initial
  @Volatile private var stopping=false
  private val seekRequest=AtomicInteger(-1)
- fun seek(ms:Int){if(take==null&&!stopping)seekRequest.set(ms.coerceIn(0,599999)*48)}
+ fun seek(ms:Int){if(take==null&&!stopping)seekRequest.set(ms.coerceIn(0,(Wav.MAX_MS-1))*48)}
  @Volatile var positionMs=startFrame/48;private set
  @Volatile var inputPeak=0f;private set
  @Volatile var outputPeak=0f;private set

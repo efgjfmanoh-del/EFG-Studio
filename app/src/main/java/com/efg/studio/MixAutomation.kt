@@ -6,7 +6,7 @@ import org.json.JSONObject
 object MixAutomation{
  data class Point(val ms:Int,val value:Float)
  const val LIMIT=128
- fun valid(points:List<Point>,lo:Float,hi:Float)=points.size<=LIMIT&&points.all{it.ms in 0..599999&&it.value.isFinite()&&it.value in lo..hi}&&points.zipWithNext().all{(a,b)->a.ms<b.ms}
+ fun valid(points:List<Point>,lo:Float,hi:Float)=points.size<=LIMIT&&points.all{it.ms in 0..(Wav.MAX_MS-1)&&it.value.isFinite()&&it.value in lo..hi}&&points.zipWithNext().all{(a,b)->a.ms<b.ms}
  fun put(points:List<Point>,point:Point):List<Point>{val next=(points.filter{it.ms!=point.ms}+point).sortedBy{it.ms};require(next.size<=LIMIT);return next}
  fun value(points:List<Point>,frame:Int,fallback:Float):Float{
   if(points.isEmpty())return fallback

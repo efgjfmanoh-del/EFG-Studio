@@ -40,7 +40,7 @@ object AudioImport {
      }else if(o>=0){
       try{if(info.size>0&&info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG==0){
        val b=codec.getOutputBuffer(o)?:error("Buffer");b.position(info.offset);b.limit(info.offset+info.size)
-       val chunk=ByteArray(minOf(65536,info.size));while(b.hasRemaining()){val n=minOf(chunk.size,b.remaining());b.get(chunk,0,n);bytes+=n;require(bytes<=rate.toLong()*channels*2*600){"Limite de 10 minutos"};out.write(chunk,0,n)}
+       val chunk=ByteArray(minOf(65536,info.size));while(b.hasRemaining()){val n=minOf(chunk.size,b.remaining());b.get(chunk,0,n);bytes+=n;require(bytes<=rate.toLong()*channels*2*Wav.MAX_SECONDS){"Limite de 60 minutos"};if(bytes/1048576!=(bytes-n)/1048576)require(raw.parentFile!!.usableSpace>=Wav.STORAGE_RESERVE+n){"Espaço insuficiente na decodificação"};out.write(chunk,0,n)}
       };outputDone=info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM!=0}
       finally{codec.releaseOutputBuffer(o,false)}
       advanced=true
@@ -51,12 +51,13 @@ object AudioImport {
    require(channels in 1..2&&rate in 8000..192000&&bytes>0&&bytes%(channels*2)==0L)
    val frames=bytes/(channels*2);val outputFrames=(frames*Wav.RATE/rate).toInt()
    require(outputFrames in 1..Wav.MAX_FRAMES)
+   require(dest.parentFile!!.usableSpace>=outputFrames.toLong()*channels*2+Wav.STORAGE_RESERVE){"Espaço insuficiente para WAV"}
    RandomAccessFile(dest,"rw").use{f->f.setLength(0);Wav.header(f,channels,outputFrames)}
    raw.inputStream().buffered().use{input->FileOutputStream(dest,true).buffered().use{out->
-    fun readFrame()=IntArray(channels){val a=input.read();val b=input.read();if(a<0||b<0)throw EOFException();(a or (b shl 8)).toShort().toInt()}
-    var prev=readFrame();var next=if(frames>1)readFrame()else prev;var index=0L
+    fun readFrame(target:IntArray){for(c in 0 until channels){val a=input.read();val b=input.read();if(a<0||b<0)throw EOFException();target[c]=(a or (b shl 8)).toShort().toInt()}}
+    var prev=IntArray(channels);var next=IntArray(channels);readFrame(prev);if(frames>1)readFrame(next)else prev.copyInto(next);var index=0L
     for(i in 0 until outputFrames){val pos=i.toLong()*rate.toDouble()/Wav.RATE;val target=floor(pos).toLong().coerceAtMost(frames-1)
-     while(index<target){prev=next;index++;next=if(index+1<frames)readFrame()else prev}
+     while(index<target){val swap=prev;prev=next;next=swap;index++;if(index+1<frames)readFrame(next)else prev.copyInto(next)}
      val frac=(pos-target).coerceIn(0.0,1.0)
      for(c in 0 until channels){val v=(prev[c]+(next[c]-prev[c])*frac).roundToInt().coerceIn(-32768,32767);out.write(v and 255);out.write((v shr 8) and 255)}
     }

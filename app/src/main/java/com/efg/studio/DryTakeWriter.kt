@@ -21,6 +21,7 @@ internal class DryTakeWriter(private val target:File,private val bits:Int,privat
  private var ended=false
  init{
   require(bits==16||bits==24);require(blockFrames>0&&capacity>0)
+  require(target.parentFile!!.usableSpace>=Wav.STORAGE_RESERVE+blockFrames*(bits/8)){"Espaço insuficiente para gravar"}
   require(!target.exists()&&partial.createNewFile()){"Take já existe"}
   RandomAccessFile(partial,"rw").use{Wav.header(it,1,0,bits);it.fd.sync()}
   repeat(capacity){free.add(Block(blockFrames*(bits/8)))}
@@ -28,9 +29,10 @@ internal class DryTakeWriter(private val target:File,private val bits:Int,privat
    try{
     RandomAccessFile(partial,"rw").use{file->
      file.seek(44)
+     var written=0L;var nextCheck=0L
      while(accepting||ready.isNotEmpty()){
       val item=ready.poll(20,TimeUnit.MILLISECONDS)?:continue
-      try{val size=item.frames*(bits/8);file.write(item.bytes,0,size);digest.update(item.bytes,0,size)}finally{free.add(item)}
+      try{val size=item.frames*(bits/8);if(written>=nextCheck){require(target.parentFile!!.usableSpace>=Wav.STORAGE_RESERVE+1048576L){"Espaço insuficiente; take parcial preservado"};nextCheck=written+1048576L};file.write(item.bytes,0,size);digest.update(item.bytes,0,size);written+=size}finally{free.add(item)}
      }
      file.fd.sync()
     }

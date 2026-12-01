@@ -18,7 +18,7 @@ object TimelineMath {
  fun browseWindow(origin:Int,delta:Float,width:Float,span:Int,duration:Int):Int=pan(origin,delta,width,span).coerceIn(0,(duration-span.coerceAtLeast(1)).coerceAtLeast(0))
  fun viewportForCursor(current:Int,cursor:Int,span:Int,duration:Int,following:Boolean):Int=(if(following)followWindow(current,cursor,span)else current).coerceIn(0,(duration-span.coerceAtLeast(1)).coerceAtLeast(0))
  fun playheadFraction(cursor:Int,window:Int,span:Int)=(cursor-window).toFloat()/span.coerceAtLeast(1)
- fun atX(x:Float,width:Float,window:Int,span:Int)=(window+x/width.coerceAtLeast(1f)*span).roundToInt().coerceIn(0,599999)
+ fun atX(x:Float,width:Float,window:Int,span:Int)=(window+x/width.coerceAtLeast(1f)*span).roundToInt().coerceIn(0,(Wav.MAX_MS-1))
  fun surfaceAnchorX(width:Float,header:Float,anchor:Float=ANCHOR):Float{
   val w=width.coerceAtLeast(0f);val left=header.coerceIn(0f,w)
   return left+(w-left)*anchor.coerceIn(0f,1f)
@@ -36,7 +36,7 @@ object TimelineMath {
   if(right-left<=edge*2)return if(x in left..right)0 else -1
   return when{abs(x-left)<=edge->1;abs(x-right)<=edge->2;else->0}
  }
- fun pan(cursor:Int,delta:Float,width:Float,span:Int)=(cursor-delta/width.coerceAtLeast(1f)*span).roundToInt().coerceIn(0,599999)
+ fun pan(cursor:Int,delta:Float,width:Float,span:Int)=(cursor-delta/width.coerceAtLeast(1f)*span).roundToInt().coerceIn(0,(Wav.MAX_MS-1))
  data class TimeTick(val ms:Int,val major:Boolean)
  /** Absolute nonnegative ticks shared by ruler and lane grid. */
  fun timeTicks(window:Int,span:Int):List<TimeTick>{

@@ -89,7 +89,7 @@ class MainActivity:ComponentActivity(){
  private var projectId by mutableStateOf("legacy")
  private var markers by mutableStateOf<List<SongArrangement.Marker>>(emptyList())
  private fun saveMarkers(){val a=JSONArray();markers.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("ms",it.ms))};prefs.edit().putString(projectKey("markers"),a.toString()).apply()}
- private fun loadMarkers(){markers=emptyList();try{val a=JSONArray(prefs.getString(projectKey("markers"),"[]")?:"[]");markers=SongArrangement.ordered((0 until minOf(a.length(),SongArrangement.MAX)).mapNotNull{i->val o=a.optJSONObject(i)?:return@mapNotNull null;val id=o.optString("id");val name=o.optString("name");if(id.isBlank()||name.isBlank())null else SongArrangement.Marker(id,name.take(48),o.optInt("ms").coerceIn(0,599999))}.distinctBy{it.id})}catch(_:Exception){status="Erro: marcadores não puderam ser lidos."}}
+ private fun loadMarkers(){markers=emptyList();try{val a=JSONArray(prefs.getString(projectKey("markers"),"[]")?:"[]");markers=SongArrangement.ordered((0 until minOf(a.length(),SongArrangement.MAX)).mapNotNull{i->val o=a.optJSONObject(i)?:return@mapNotNull null;val id=o.optString("id");val name=o.optString("name");if(id.isBlank()||name.isBlank())null else SongArrangement.Marker(id,name.take(48),o.optInt("ms").coerceIn(0,(Wav.MAX_MS-1)))}.distinctBy{it.id})}catch(_:Exception){status="Erro: marcadores não puderam ser lidos."}}
  private var lyrics by mutableStateOf("")
  private var bpm by mutableIntStateOf(120)
  private var exactBpm by mutableDoubleStateOf(120.0)
@@ -341,7 +341,7 @@ class MainActivity:ComponentActivity(){
     val vocal=Lane(UUID.randomUUID().toString(),"Vocal 1",icon="mic")
     val entry=ProjectLibrary.Entry(id,meta.title,updated=System.currentTimeMillis(),durationMs=frames/48,audioCount=1)
     val key="project."+id+"."
-    val markerJson=JSONArray();meta.markers.forEach{m->markerJson.put(JSONObject().put("id",m.id).put("name",m.label).put("ms",(m.seconds*1000).roundToInt().coerceIn(0,599999)))}
+    val markerJson=JSONArray();meta.markers.forEach{m->markerJson.put(JSONObject().put("id",m.id).put("name",m.label).put("ms",(m.seconds*1000).roundToInt().coerceIn(0,(Wav.MAX_MS-1))))}
     val ok=prefs.edit().putString("projects",encodeProjects(projects.toList()+entry)).putString(key+"lanes",JSONArray().put(encodeLane(lane)).put(encodeLane(vocal)).toString()).putString(key+"selected",vocal.id)
       .putString(key+"lyrics",meta.lyrics).putInt(key+"bpm",meta.bpm.roundToInt()).putString(key+"exactBpm",meta.bpm.toString()).putInt(key+"meter",meta.meter).putString(key+"firstBarOffset",meta.offset.toString())
       .putString(key+"songKey",meta.key).putBoolean(key+"musicalRuler",true).putString(key+"markers",markerJson.toString()).putString(key+"connectManifest",meta.raw).putString(key+"connectWorking",meta.raw).putString(key+"connectTransfer",meta.transferId).putString(key+"connectRevision",meta.revisionId).putString(key+"connectOriginal",original.name).commit()
@@ -583,7 +583,7 @@ class MainActivity:ComponentActivity(){
   rack=MixRack.State();prefs.getString(projectKey("rack"),null)?.let{raw->try{val o=JSONObject(raw);val a=o.getJSONArray("channels");require(a.length()==MixRack.COUNT);val channels=List(MixRack.COUNT){i->val c=a.getJSONObject(i);val sends=c.getJSONObject("sends");MixRack.Channel(c.getString("name"),c.optLong("color"),c.optDouble("gain",1.0).toFloat().coerceIn(0f,2f),c.optDouble("pan").takeIf{it.isFinite()}?.toFloat()?.coerceIn(-1f,1f)?:0f,c.optBoolean("mute"),c.optBoolean("solo"),sends.keys().asSequence().associate{it.toInt() to sends.getDouble(it).toFloat()},c.optInt("sidechain",-1).takeIf{it in 1 until MixRack.COUNT},decodeSlots(c).orEmpty().take(MixRack.SLOTS),c.optBoolean("fxBypass"),c.optDouble("sidechainLevel",1.0).toFloat().coerceIn(0f,1f),MixAutomation.decode(c.optJSONArray("gainAutomation"),0f,2f),MixAutomation.decode(c.optJSONArray("panAutomation"),-1f,1f))};val routes=o.getJSONObject("assign");val next=MixRack.State(channels,routes.keys().asSequence().associate{it to routes.getInt(it)});next.order();rack=next}catch(_:Exception){status="Roteamento inválido; usando Master direto."}}
   lyrics=prefs.getString(projectKey("lyrics"),"")?:"";bpm=prefs.getInt(projectKey("bpm"),120).coerceIn(20,300);musicalRuler=prefs.getBoolean(projectKey("musicalRuler"),false);snapMode=MusicalGrid.Snap.parse(prefs.getString(projectKey("snapMode"),"OFF")?:"OFF");metronome=prefs.getBoolean(projectKey("metronome"),false);songKey=prefs.getString(projectKey("songKey"),"Não definida")?:"Não definida";inputChoice=prefs.getString(projectKey("inputChoice"),"")?:"";outputChoice=prefs.getString(projectKey("outputChoice"),"")?:"";latencyMs=prefs.getInt(projectKey("latencyMs"),0).coerceIn(-500,500);manualTimingOverride=prefs.getBoolean(projectKey("manualTimingOverride"),false);autoTakeTiming=prefs.getBoolean(projectKey("autoTakeTiming"),true);takeTimingNote="";bufferFrames=AudioBufferConfig.normalize(prefs.getInt(projectKey("bufferFrames"),0));captureMode=CaptureQuality.mode(prefs.getString(projectKey("captureMode"),"RAW")?:"RAW");audioBackend=AudioBackend.parse(prefs.getString(projectKey("audioBackend"),"STANDARD")?:"STANDARD");automaticAudio=prefs.getBoolean(projectKey("automaticAudio"),true);actualBackend=null;capture24=prefs.getBoolean(projectKey("capture24"),false);autoStableBuffer=prefs.getBoolean(projectKey("autoStableBuffer"),false);actualBits=null;actualCapture=null;captureStats=CaptureQuality.Stats();actualBuffer=null;actualIn=null;actualOut=null
   beatImportNote=prefs.getString(projectKey("beatImportNote"),"")?:""
-  exactBpm=prefs.getString(projectKey("exactBpm"),null)?.toDoubleOrNull()?.takeIf{it.isFinite()&&it in 20.0..300.0}?:bpm.toDouble();projectMeter=prefs.getInt(projectKey("meter"),4).coerceIn(1,16);firstBarOffset=prefs.getString(projectKey("firstBarOffset"),null)?.toDoubleOrNull()?.takeIf{it.isFinite()&&it in 0.0..600.0}?:0.0
+  exactBpm=prefs.getString(projectKey("exactBpm"),null)?.toDoubleOrNull()?.takeIf{it.isFinite()&&it in 20.0..300.0}?:bpm.toDouble();projectMeter=prefs.getInt(projectKey("meter"),4).coerceIn(1,16);firstBarOffset=prefs.getString(projectKey("firstBarOffset"),null)?.toDoubleOrNull()?.takeIf{it.isFinite()&&it in 0.0..Wav.MAX_SECONDS.toDouble()}?:0.0
   masterOn=prefs.getBoolean(projectKey("masterOn"),false);masterGain=prefs.getFloat(projectKey("masterGain"),0f);masterCeiling=prefs.getFloat(projectKey("masterCeiling"),-1f);masterMode=MasterDynamics.mode(prefs.getString(projectKey("masterMode"),"LEGACY")?:"LEGACY")
   val raw=prefs.getString(projectKey("lanes"),null)
   if(raw!=null){try{val a=JSONArray(raw);for(i in 0 until a.length()){val o=a.getJSONObject(i)
@@ -595,7 +595,7 @@ class MainActivity:ComponentActivity(){
   }
   // A new project has no implicit tracks; stored sessions are restored unchanged.
   selected=prefs.getString(projectKey("selected"),null)?.takeIf{v->lanes.any{it.id==v}} ?: lanes.firstOrNull()?.id.orEmpty()
-  cursor=prefs.getInt(projectKey("cursor"),0).coerceIn(0,599999)
+  cursor=prefs.getInt(projectKey("cursor"),0).coerceIn(0,(Wav.MAX_MS-1))
   beatAnalysis=null;masterMeter=null;vocalPitch=null;vocalPitchLane="";graphDraft=null;alignment=null;peakFrame=PeakMeter.Frame()
   resetHistory()
  }
@@ -646,10 +646,10 @@ class MainActivity:ComponentActivity(){
  private fun stopPlayer(){recordAfterStop=null;playbackAfterStop=null;monitorAfterStop=false;live?.stop()}
  private fun stopTransport(){trace("stop");if(busy)return;rewindAfterStop=true;if(live!=null)stopPlayer()else{cursor=TransportReturn.target(returnPoint);rewindAfterStop=false}}
  private fun pauseTransport(){trace("pause");if(playing){rewindAfterStop=false;if(monitor){monitorAfterStop=true;live?.stop()}else stopPlayer()}}
- private fun seekTo(ms:Int){if(recording||busy)return;val at=ms.coerceIn(0,599999);trace("seek","from_ms" to cursor,"to_ms" to at);if(playing){live?.seek(at);cursor=at}else cursor=at}
+ private fun seekTo(ms:Int){if(recording||busy)return;val at=ms.coerceIn(0,(Wav.MAX_MS-1));trace("seek","from_ms" to cursor,"to_ms" to at);if(playing){live?.seek(at);cursor=at}else cursor=at}
  private fun startLive(micId:String?,listenOnly:Boolean=false,playWithMonitor:Boolean=false){
   if(!idle)return
-  val at=cursor.coerceIn(0,599000)
+  val at=cursor.coerceIn(0,(Wav.MAX_MS-1000))
   val clips=if(listenOnly&&!playWithMonitor)emptyList() else lanes.filter{it.frames>0&&it.id!=micId}.map{LiveSession.Clip(it.id,path(it),it.start,it.trimIn,it.trimOut,it.clipGainDb,it.envelope)}
   if(clips.isEmpty()&&micId==null){status="Nenhuma pista para reproduzir.";return}
   val filename=if(micId==null||listenOnly)"" else "take-"+UUID.randomUUID()+".wav"
@@ -750,8 +750,8 @@ class MainActivity:ComponentActivity(){
   busy=true;status=if(asBeat)"Importando beat…" else "Importando áudio…"
   thread{
    val outcome=runCatching{
-    contentResolver.openInputStream(uri)?.use{input->inputFile.outputStream().use{out->val buf=ByteArray(65536);var total=0L;while(true){val n=input.read(buf);if(n<0)break;total+=n;require(total<=120000000){"Arquivo muito grande"};out.write(buf,0,n)}}}?:error("Arquivo indisponível")
-    try{Wav.info(inputFile);inputFile.copyTo(dest,overwrite=false)}catch(_:Exception){dest.delete();AudioImport.decode(inputFile,dest)}
+    contentResolver.openInputStream(uri)?.use{input->inputFile.outputStream().use{out->val buf=ByteArray(65536);var total=0L;while(true){val n=input.read(buf);if(n<0)break;total+=n;require(total<=Wav.MAX_IMPORT_BYTES){"Arquivo muito grande"};if(total/1048576!=(total-n)/1048576)require(cacheDir.usableSpace>=Wav.STORAGE_RESERVE+n){"Espaço insuficiente"};out.write(buf,0,n)}}}?:error("Arquivo indisponível")
+    try{Wav.info(inputFile);require(filesDir.usableSpace>=inputFile.length()+Wav.STORAGE_RESERVE){"Espaço insuficiente para copiar WAV"};inputFile.copyTo(dest,overwrite=false)}catch(_:Exception){dest.delete();AudioImport.decode(inputFile,dest)}
     val info=Wav.info(dest)
     val analysis=if(asBeat){
      runOnUiThread{if(!closed)status="Analisando BPM e tonalidade do beat…"}
@@ -996,7 +996,7 @@ class MainActivity:ComponentActivity(){
   }
  }
 
- private fun duration()=maxOf(30000,(lanes.maxOfOrNull{it.start+length(it)}?:0)/48+5000,cursor+1000).coerceAtMost(600000)
+ private fun duration()=maxOf(30000,(lanes.maxOfOrNull{it.start+length(it)}?:0)/48+5000,cursor+1000).coerceAtMost(Wav.MAX_MS)
  private fun clock(ms:Int)=String.format(java.util.Locale.ROOT,"%02d:%02d",ms/60000,ms/1000%60)
  @Composable private fun Studio(){
   val configuration=LocalConfiguration.current
@@ -1581,7 +1581,7 @@ class MainActivity:ComponentActivity(){
         if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Remover "+FxPresets.label(s)+"?")},confirmButton={TextButton(onClick={editSlots(owner){all->all.filterNot{it.id==sid}};closeFloating()}){Text("Remover")}},dismissButton={TextButton(onClick={remove=false}){Text("Cancelar")}})
        }
        HorizontalDivider()
-       val end=(lanes.maxOfOrNull{it.start+length(it)}?:0).div(48).coerceIn(1,599999)
+       val end=(lanes.maxOfOrNull{it.start+length(it)}?:0).div(48).coerceIn(1,(Wav.MAX_MS-1))
        var seeking by remember{mutableStateOf<Float?>(null)}
        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(TimelineMath.clock((seeking?.toInt()?:cursor)),fontSize=11.sp,color=theme.primary);Text(returnPoint?.let{"Retorno "+TimelineMath.clock(it)}?:"Fixar retorno",Modifier.clickable(enabled=!busy&&!recording){toggleReturnPoint()}.padding(4.dp),fontSize=10.sp,color=if(returnPoint!=null)Color(0xFFFFCE70) else theme.primary);Text(TimelineMath.clock(end),fontSize=11.sp)}
        Slider((seeking?:cursor.toFloat()).coerceIn(0f,end.toFloat()),{seeking=it},enabled=!busy&&!recording,valueRange=0f..end.toFloat(),onValueChangeFinished={seeking?.let{seekTo(it.toInt())};seeking=null},modifier=Modifier.fillMaxWidth().height(30.dp))

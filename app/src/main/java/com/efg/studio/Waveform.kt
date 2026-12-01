@@ -7,16 +7,18 @@ import kotlin.math.*
 /** Signed PCM envelope. No normalization, synthesized peaks or modification of audio. */
 object Waveform {
  const val BIN_FRAMES=128
- data class Envelope(val frames:Int,val low:ShortArray,val high:ShortArray){
-  init{require(frames>0&&low.size==(frames+BIN_FRAMES-1)/BIN_FRAMES&&high.size==low.size)}
+ private const val MAX_BINS=225000
+ fun binFrames(frames:Int):Int{require(frames>0);var size=BIN_FRAMES;while((frames.toLong()+size-1)/size>MAX_BINS)size*=2;return size}
+ data class Envelope(val frames:Int,val low:ShortArray,val high:ShortArray,val binFrames:Int=BIN_FRAMES){
+  init{require(frames>0&&binFrames>=BIN_FRAMES&&binFrames and (binFrames-1)==0&&low.size==(frames+binFrames-1)/binFrames&&high.size==low.size)}
   // Each level stores extrema of pairs from the previous level. Exact range queries are O(log bins).
   private val levels:List<Pair<ShortArray,ShortArray>> by lazy{
    val out=mutableListOf(low to high);var l=low;var h=high
    while(l.size>1){val n=(l.size+1)/2;val a=ShortArray(n);val b=ShortArray(n);for(i in 0 until n){val j=i*2;val k=min(j+1,l.lastIndex);a[i]=minOf(l[j],l[k]);b[i]=maxOf(h[j],h[k])};out.add(a to b);l=a;h=b};out
   }
   fun bounds(from:Int,to:Int):Pair<Float,Float>{
-   val a=from.coerceIn(0,frames-1)/BIN_FRAMES
-   val b=(to.coerceIn(from.coerceIn(0,frames-1)+1,frames)-1)/BIN_FRAMES
+   val a=from.coerceIn(0,frames-1)/binFrames
+   val b=(to.coerceIn(from.coerceIn(0,frames-1)+1,frames)-1)/binFrames
    var lo=32767;var hi=-32768
    var i=a
    while(i<=b){var level=0;while(level+1<levels.size&&i%(1 shl (level+1))==0&&(1 shl (level+1))<=b-i+1)level++
@@ -26,7 +28,7 @@ object Waveform {
   }
  }
  fun read(file:File):Envelope{
-  val meta=Wav.info(file);val bins=(meta.frames+BIN_FRAMES-1)/BIN_FRAMES
+  val meta=Wav.info(file);val binFrames=binFrames(meta.frames);val bins=(meta.frames+binFrames-1)/binFrames
   val low=ShortArray(bins);val high=ShortArray(bins)
   RandomAccessFile(file,"r").use{f->
    f.seek(meta.offset)
@@ -37,15 +39,15 @@ object Waveform {
     val frames=min(32768,meta.frames-offset)
     f.readFully(bytes,0,frames*meta.frameBytes)
     var pos=0
-    for(j in 0 until frames step BIN_FRAMES){
-     val count=min(BIN_FRAMES,frames-j);var lo=32767;var hi=-32768
+    for(j in 0 until frames step binFrames){
+     val count=min(binFrames,frames-j);var lo=32767;var hi=-32768
      repeat(count*meta.channels){val v=PcmSamples.read(bytes,pos,meta.bits).roundToInt().coerceIn(-32768,32767);pos+=meta.sampleBytes;lo=min(lo,v);hi=max(hi,v)}
-     val bin=(offset+j)/BIN_FRAMES;low[bin]=lo.toShort();high[bin]=hi.toShort()
+     val bin=(offset+j)/binFrames;low[bin]=lo.toShort();high[bin]=hi.toShort()
     }
     offset+=frames
    }
   }
-  return Envelope(meta.frames,low,high).also{it.bounds(0,meta.frames)}
+  return Envelope(meta.frames,low,high,binFrames).also{it.bounds(0,meta.frames)}
  }
  /** Screen-column envelope, bounded by the visible portion of the trimmed clip. */
  fun viewport(data:Envelope,trimIn:Int,trimOut:Int,clipX:Float,clipWidth:Float,viewWidth:Int):Columns?{

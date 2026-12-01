@@ -11,15 +11,15 @@ import androidx.compose.ui.unit.sp
  var gain by remember{mutableStateOf(channel.gainAutomation)}
  var pan by remember{mutableStateOf(channel.panAutomation)}
  var isGain by remember{mutableStateOf(true)}
- var ms by remember{mutableStateOf(cursor.coerceIn(0,599999).toString())}
+ var ms by remember{mutableStateOf(cursor.coerceIn(0,(Wav.MAX_MS-1)).toString())}
  var value by remember{mutableFloatStateOf(channel.gain)}
  val points=if(isGain)gain else pan
- val time=ms.toIntOrNull()?.takeIf{it in 0..599999}
+ val time=ms.toIntOrNull()?.takeIf{it in 0..(Wav.MAX_MS-1)}
  AlertDialog(onDismissRequest=close,title={Text("Automação · "+channel.name)},text={
   Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)){
    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){FilterChip(isGain,{isGain=true;value=channel.gain},{Text("Volume")});FilterChip(!isGain,{isGain=false;value=channel.pan},{Text("Pan")})}
    Text("Pontos lineares no tempo do projeto. A curva substitui o controle manual. Sem pontos, volta ao ajuste manual.",fontSize=11.sp)
-   OutlinedTextField(ms,{ms=it.filter{c->c.isDigit()}.take(6)},label={Text("Posição em milissegundos")},singleLine=true,modifier=Modifier.fillMaxWidth())
+   OutlinedTextField(ms,{ms=it.filter{c->c.isDigit()}.take(7)},label={Text("Posição em milissegundos")},singleLine=true,modifier=Modifier.fillMaxWidth())
    Text(if(isGain)"Volume "+(value*100).toInt()+"%" else "Pan "+(value*100).toInt()+"%")
    Slider(value.coerceIn(if(isGain)0f else -1f,if(isGain)2f else 1f),{value=it},valueRange=if(isGain)0f..2f else -1f..1f)
    OutlinedButton(onClick={val p=MixAutomation.Point(time!!,value);if(isGain)gain=MixAutomation.put(gain,p)else pan=MixAutomation.put(pan,p)},enabled=time!=null&&(points.size<MixAutomation.LIMIT||points.any{it.ms==time})){Text("Adicionar / atualizar ponto")}
